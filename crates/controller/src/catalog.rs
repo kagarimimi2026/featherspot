@@ -65,7 +65,7 @@ impl Source {
         parent: Option<&str>,
     ) -> Result<featherplay_ytm::comments::Page, featherplay_ytm::comments::Failure> {
         match self {
-            Source::Unreachable => Err(featherplay_ytm::comments::Failure::Offline),
+            Source::Unreachable | Source::SignedOut(_) => Err(featherplay_ytm::comments::Failure::Offline),
             Source::Spotify(_) => Ok(featherplay_ytm::comments::Page {
                 has_header: false,
                 actor: None,
@@ -79,7 +79,7 @@ impl Source {
                 more: None,
             }),
             Source::Fixtures(_) => Ok(crate::fixtures::comments(at, parent)),
-            Source::Live(api) | Source::SignedOut(api) => api.comments(video, at, parent).await,
+            Source::Live(api) => api.comments(video, at, parent).await,
         }
     }
 
@@ -112,8 +112,9 @@ impl Source {
 
     pub async fn home(&self) -> Result<HomeFeed, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.home().await,
+            Source::Live(api) => api.home().await,
             Source::Spotify(sp) => sp.home().await,
             Source::Fixtures(f) => f.home(),
         }
@@ -122,8 +123,9 @@ impl Source {
     /// The Home feed's first page only, before its first continuation arrives.
     pub async fn home_first(&self) -> Result<HomeFeed, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.home_first().await,
+            Source::Live(api) => api.home_first().await,
             Source::Spotify(sp) => sp.home().await,
             Source::Fixtures(f) => f.home_first(),
         }
@@ -132,8 +134,9 @@ impl Source {
     /// The Home feed's next page, from `HomeFeed::more`.
     pub async fn home_more(&self, token: &str) -> Result<HomeFeed, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.home_more(token).await,
+            Source::Live(api) => api.home_more(token).await,
             Source::Spotify(_) => Ok(HomeFeed::default()),
             Source::Fixtures(f) => f.home_more(token),
         }
@@ -142,8 +145,9 @@ impl Source {
     /// Explore's new releases.
     pub async fn new_releases(&self) -> Result<Vec<HomeShelf>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.new_releases().await,
+            Source::Live(api) => api.new_releases().await,
             Source::Spotify(sp) => sp.new_releases().await,
             Source::Fixtures(f) => f.new_releases(),
         }
@@ -152,8 +156,9 @@ impl Source {
     /// Explore's charts for `country`, or the account's country. Fixtures have one country.
     pub async fn charts(&self, country: Option<&str>) -> Result<Charts, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.charts(country).await,
+            Source::Live(api) => api.charts(country).await,
             Source::Spotify(sp) => sp.charts(country).await,
             Source::Fixtures(f) => f.charts(),
         }
@@ -162,8 +167,9 @@ impl Source {
     /// Explore's moods and genres.
     pub async fn moods(&self) -> Result<Vec<MoodSection>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.moods().await,
+            Source::Live(api) => api.moods().await,
             Source::Spotify(sp) => sp.moods().await,
             Source::Fixtures(f) => f.moods(),
         }
@@ -172,8 +178,9 @@ impl Source {
     /// A mood or genre's playlists. Fixtures have one mood's, for any params.
     pub async fn mood_playlists(&self, params: &str) -> Result<MoodPage, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.mood_playlists(params).await,
+            Source::Live(api) => api.mood_playlists(params).await,
             Source::Spotify(sp) => sp.mood_playlists(params).await,
             Source::Fixtures(f) => f.mood_playlists(),
         }
@@ -326,8 +333,9 @@ impl Source {
 
     pub async fn playlist(&self, id: &PlaylistId) -> Result<Playlist, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.playlist(id).await,
+            Source::Live(api) => api.playlist(id).await,
             Source::Spotify(sp) => sp.playlist(id).await,
             Source::Fixtures(f) => f.playlist(id),
         }
@@ -367,8 +375,9 @@ impl Source {
         id: &PlaylistId,
     ) -> Result<(Playlist, Option<PlaylistRest>), ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.playlist_first(id).await,
+            Source::Live(api) => api.playlist_first(id).await,
             Source::Spotify(sp) => sp.playlist(id).await.map(|p| (p, None)),
             Source::Fixtures(f) => f.playlist_first(id),
         }
@@ -393,8 +402,9 @@ impl Source {
         each: impl FnMut(PlaylistPart) -> ControlFlow<()> + Send,
     ) -> Result<usize, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.playlist_rest(rest, each).await,
+            Source::Live(api) => api.playlist_rest(rest, each).await,
             Source::Spotify(_) => Ok(1),
             Source::Fixtures(f) => f.playlist_rest(rest, each),
         }
@@ -407,8 +417,9 @@ impl Source {
         oldest: bool,
     ) -> Result<(Playlist, Option<PlaylistRest>), ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.show_sorted(id, params, oldest).await,
+            Source::Live(api) => api.show_sorted(id, params, oldest).await,
             Source::Spotify(sp) => sp.playlist(id).await.map(|p| (p, None)),
             Source::Fixtures(f) => f.show_sorted(id, oldest),
         }
@@ -418,8 +429,9 @@ impl Source {
         rest: PlaylistRest,
     ) -> Result<(featherplay_ytm::convert::PageRows, Option<PlaylistRest>), ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.show_more(rest).await,
+            Source::Live(api) => api.show_more(rest).await,
             Source::Spotify(_) => Ok((
                 featherplay_ytm::convert::PageRows {
                     tracks: Vec::new(),
@@ -439,8 +451,9 @@ impl Source {
         id: &TrackId,
     ) -> Result<(Track, featherplay_ytm::convert::Notes), ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.episode(id).await,
+            Source::Live(api) => api.episode(id).await,
             Source::Spotify(sp) => {
                 let track = sp.song(id).await?.ok_or(ApiError::NotFound)?;
                 Ok((track, Default::default()))
@@ -451,8 +464,9 @@ impl Source {
 
     pub async fn album(&self, id: &AlbumId) -> Result<Album, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.album(id).await,
+            Source::Live(api) => api.album(id).await,
             Source::Spotify(sp) => sp.album(id).await,
             Source::Fixtures(f) => f.album(id),
         }
@@ -460,8 +474,9 @@ impl Source {
 
     pub async fn artist(&self, id: &ArtistId) -> Result<Artist, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.artist(id).await,
+            Source::Live(api) => api.artist(id).await,
             Source::Spotify(sp) => sp.artist(id).await,
             Source::Fixtures(f) => f.artist(),
         }
@@ -473,8 +488,9 @@ impl Source {
     /// have one discography, for any page.
     pub async fn artist_releases(&self, at: &BrowseRef) -> Result<Releases, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.artist_releases(at).await,
+            Source::Live(api) => api.artist_releases(at).await,
             Source::Spotify(_) => Ok(Releases::default()),
             Source::Fixtures(f) => f.artist_releases(),
         }
@@ -482,8 +498,9 @@ impl Source {
 
     pub async fn search(&self, q: &str, filter: SearchFilter) -> Result<SearchResults, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.search(q, filter).await,
+            Source::Live(api) => api.search(q, filter).await,
             Source::Spotify(sp) => sp.search(q, filter).await,
             Source::Fixtures(f) => f.search(filter),
         }
@@ -492,8 +509,9 @@ impl Source {
     /// Signed-out video search across YouTube (`www.youtube.com`).
     pub async fn search_youtube_videos(&self, q: &str) -> Result<Vec<Track>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.search_youtube_videos(q).await,
+            Source::Live(api) => api.search_youtube_videos(q).await,
             Source::Spotify(sp) => sp.search(q, SearchFilter::Songs).await.map(|r| r.songs),
             Source::Fixtures(f) => f.search_youtube_videos(),
         }
@@ -503,8 +521,9 @@ impl Source {
     /// "daft pu"), whatever is typed; the demo set has none.
     pub async fn search_suggestions(&self, q: &str) -> Result<SearchSuggestions, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.search_suggestions(q).await,
+            Source::Live(api) => api.search_suggestions(q).await,
             Source::Spotify(sp) => sp.search_suggestions(q).await,
             Source::Fixtures(f) => f.search_suggestions(q),
         }
@@ -512,8 +531,9 @@ impl Source {
 
     pub async fn radio_page(&self, seed: &TrackId) -> Result<RadioPage, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.radio_page(seed).await,
+            Source::Live(api) => api.radio_page(seed).await,
             Source::Spotify(sp) => sp.radio(seed).await,
             Source::Fixtures(f) => f.radio_page(),
         }
@@ -525,8 +545,9 @@ impl Source {
         token: Option<String>,
     ) -> Result<RadioPage, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.tune_radio(choice, token).await,
+            Source::Live(api) => api.tune_radio(choice, token).await,
             Source::Spotify(_) => Ok(RadioPage::default()),
             Source::Fixtures(f) => f.radio_page(),
         }
@@ -534,8 +555,9 @@ impl Source {
 
     pub async fn radio(&self, seed: &TrackId) -> Result<Vec<Track>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.radio(seed).await,
+            Source::Live(api) => api.radio(seed).await,
             Source::Spotify(sp) => sp.radio(seed).await.map(|p| p.tracks),
             Source::Fixtures(f) => f.radio(),
         }
@@ -545,8 +567,9 @@ impl Source {
     /// the tracks of their radio recordings.
     pub async fn track(&self, id: &TrackId) -> Result<Option<Track>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.track(id).await,
+            Source::Live(api) => api.track(id).await,
             Source::Spotify(sp) => sp.song(id).await,
             Source::Fixtures(f) => f.track(id),
         }
@@ -559,7 +582,8 @@ impl Source {
     ) -> Result<featherplay_ytm::LinkedTrack, ApiError> {
         use featherplay_ytm::LinkedTrack;
         match self {
-            Source::Live(api) | Source::SignedOut(api) => api.linked_track(id).await,
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
+            Source::Live(api) => api.linked_track(id).await,
             Source::Spotify(sp) => sp.linked_track(id).await,
             _ => Ok(self
                 .track(id)
@@ -572,8 +596,9 @@ impl Source {
     /// plain. Fixtures have none.
     pub async fn lyrics(&self, id: &TrackId) -> Result<Option<SongLyrics>, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.lyrics(id).await,
+            Source::Live(api) => api.lyrics(id).await,
             Source::Spotify(_) | Source::Fixtures(_) => Ok(None),
         }
     }
@@ -596,8 +621,9 @@ impl Source {
 
     pub async fn playlist_radio_page(&self, id: &PlaylistId) -> Result<RadioPage, ApiError> {
         match self {
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) | Source::SignedOut(api) => api.playlist_radio_page(id).await,
+            Source::Live(api) => api.playlist_radio_page(id).await,
             Source::Spotify(_) => Ok(RadioPage::default()),
             Source::Fixtures(_) if podcast_playlist(&id.0) => Ok(RadioPage::default()),
             Source::Fixtures(f) => f.radio_page(),

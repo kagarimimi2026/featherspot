@@ -32,8 +32,8 @@ pub(super) fn beside(s: &State, width: f32) -> Option<f32> {
 
 pub(super) fn head(s: &State, narrow: bool) -> El {
     let look = &s.look;
-    let title = s.tr(/* tr */ "Start with a song");
-    let line = s.tr(/* tr */ "Everything here plays without an account.");
+    let title = s.tr(/* tr */ "Sign in with Spotify");
+    let line = s.tr(/* tr */ "Sign in to browse your library, search, and stream music.");
     let name = words(&title, Type::PageTitle, look.ink)
         .role("heading")
         .label(&title);

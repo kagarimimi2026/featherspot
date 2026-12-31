@@ -45,7 +45,11 @@ pub(crate) const REFUSED: &str = /* tr */ "The music service refused this reques
 impl Trouble {
     pub(crate) fn of(error: &ApiError) -> Self {
         let (glyph, title, line) = match error {
-            ApiError::SignInRequired => (Glyph::Artist, /* tr */ "Sign in to see this", None),
+            ApiError::SignInRequired => (
+                Glyph::Artist,
+                /* tr */ "Sign in with Spotify",
+                Some(/* tr */ "Sign in to browse your library, search, and stream music."),
+            ),
             ApiError::AuthExpired => (
                 Glyph::Artist,
                 /* tr */ "Your session has ended",
