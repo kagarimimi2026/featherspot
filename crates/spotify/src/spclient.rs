@@ -1393,6 +1393,45 @@ struct SpRecentlyPlayedResp {
     items: Vec<RecentlyPlayedContext>,
 }
 
+fn decode_recently_played_proto(bytes: &[u8]) -> Result<Vec<String>, ApiError> {
+    let mut is = CodedInputStream::from_bytes(bytes);
+    let mut uris = Vec::new();
+    while let Some(tag) = is
+        .read_raw_tag_or_eof()
+        .map_err(|e| ApiError::Parse(format!("recently-played proto tag: {e}")))?
+    {
+        let field = tag >> 3;
+        let wire = protobuf::rt::WireType::new(tag & 0x7)
+            .ok_or_else(|| ApiError::Parse("recently-played wire type".into()))?;
+        if field == 1 && wire == protobuf::rt::WireType::LengthDelimited {
+            let ctx_bytes = is
+                .read_bytes()
+                .map_err(|e| ApiError::Parse(format!("recently-played ctx bytes: {e}")))?;
+            let mut ctx_is = CodedInputStream::from_bytes(&ctx_bytes);
+            while let Some(ctag) = ctx_is
+                .read_raw_tag_or_eof()
+                .map_err(|e| ApiError::Parse(format!("recently-played ctx tag: {e}")))?
+            {
+                let cwire = protobuf::rt::WireType::new(ctag & 0x7)
+                    .ok_or_else(|| ApiError::Parse("recently-played ctx wire type".into()))?;
+                if (ctag >> 3) == 1 && cwire == protobuf::rt::WireType::LengthDelimited {
+                    let uri = ctx_is
+                        .read_string()
+                        .map_err(|e| ApiError::Parse(format!("recently-played uri: {e}")))?;
+                    if !uri.is_empty() {
+                        uris.push(uri);
+                    }
+                } else {
+                    let _ = ctx_is.skip_field(cwire);
+                }
+            }
+        } else {
+            let _ = is.skip_field(wire);
+        }
+    }
+    Ok(uris)
+}
+
 pub async fn history(session: &Session) -> Result<Vec<featherplay_ytm::HistoryDay>, ApiError> {
     let username = session.username();
     if username.is_empty() {
@@ -1401,7 +1440,7 @@ pub async fn history(session: &Session) -> Result<Vec<featherplay_ytm::HistoryDa
     let endpoint = format!("/recently-played/v3/user/{username}/recently-played?limit=50");
     let bytes = match session
         .spclient()
-        .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
+        .request(&reqwest::Method::GET, &endpoint, None, None)
         .await
     {
         Ok(b) => b,
@@ -1410,24 +1449,27 @@ pub async fn history(session: &Session) -> Result<Vec<featherplay_ytm::HistoryDa
             return Ok(Vec::new());
         }
     };
-    let resp: SpRecentlyPlayedResp = match serde_json::from_slice(&bytes) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("spclient recently-played json: {e}");
-            return Ok(Vec::new());
+    let context_uris: Vec<String> = if let Ok(r) = serde_json::from_slice::<SpRecentlyPlayedResp>(&bytes) {
+        r.play_contexts
+            .into_iter()
+            .chain(r.items.into_iter())
+            .map(|c| c.uri)
+            .collect()
+    } else {
+        match decode_recently_played_proto(&bytes) {
+            Ok(uris) => uris,
+            Err(e) => {
+                log::warn!("spclient recently-played decode: {e}");
+                return Ok(Vec::new());
+            }
         }
     };
     let mut track_uris = Vec::new();
     let mut seen = HashSet::new();
-    let contexts = resp
-        .play_contexts
-        .into_iter()
-        .chain(resp.items.into_iter());
-    for ctx in contexts {
+    for u in context_uris {
         if track_uris.len() >= 40 {
             break;
         }
-        let u = ctx.uri;
         if u.starts_with("spotify:track:") {
             if let Some(id) = spotify_uri_to_id(&u)
                 && seen.insert(id.clone())
