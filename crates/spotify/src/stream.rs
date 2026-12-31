@@ -91,7 +91,7 @@ pub async fn resolve_audio(
         SpotifyUri::Track { id: spotify_id }
     };
 
-    let (file_id, duration) = if is_episode {
+    let (_uri, file_id, duration) = if is_episode {
         let ep = Episode::get(session, &uri)
             .await
             .map_err(|e| format!("fetching Spotify episode metadata: {e}"))?;
@@ -100,11 +100,8 @@ pub async fn resolve_audio(
             .find_map(|fmt| ep.audio.get(fmt).copied())
             .ok_or_else(|| "no Ogg Vorbis stream available for this episode".to_string())?;
         let dur = (ep.duration > 0).then(|| Duration::from_millis(ep.duration as u64));
-        (file, dur)
-    } else {
-        let track = Track::get(session, &uri)
-            .await
-            .map_err(|e| format!("fetching Spotify track metadata: {e}"))?;
+        (uri, file, dur)
+    } else if let Ok(track) = Track::get(session, &uri).await {
         let mut chosen = PREFERRED_FORMATS
             .iter()
             .find_map(|fmt| track.files.get(fmt).copied());
@@ -126,7 +123,19 @@ pub async fn resolve_audio(
                 .to_string()
         })?;
         let dur = (track.duration > 0).then(|| Duration::from_millis(track.duration as u64));
-        (file, dur)
+        (uri, file, dur)
+    } else {
+        // Fallback: ID may belong to a Spotify podcast episode.
+        let ep_uri = SpotifyUri::Episode { id: spotify_id };
+        let ep = Episode::get(session, &ep_uri)
+            .await
+            .map_err(|e| format!("fetching Spotify track/episode metadata: {e}"))?;
+        let file = PREFERRED_FORMATS
+            .iter()
+            .find_map(|fmt| ep.audio.get(fmt).copied())
+            .ok_or_else(|| "no Ogg Vorbis stream available for this episode".to_string())?;
+        let dur = (ep.duration > 0).then(|| Duration::from_millis(ep.duration as u64));
+        (ep_uri, file, dur)
     };
 
     let out_path = tmp_dir.join(format!("sp-{id}.ogg"));

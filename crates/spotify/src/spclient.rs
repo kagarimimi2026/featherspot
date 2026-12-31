@@ -19,8 +19,8 @@ use librespot_core::{FileId, Session, SpotifyId, SpotifyUri};
 use librespot_metadata::album::AlbumType;
 use librespot_metadata::image::Images;
 use librespot_metadata::{
-    Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Show as LsShow,
-    Track as LsTrack,
+    Album as LsAlbum, Artist as LsArtist, Episode as LsEpisode, Lyrics as LsLyrics, Metadata,
+    Show as LsShow, Track as LsTrack,
 };
 use librespot_protocol::playlist4_external::SelectedListContent as ProtoSelectedListContent;
 use protobuf::{CodedInputStream, CodedOutputStream, Message};
@@ -382,11 +382,108 @@ async fn fetch_tracks_concurrent(session: &Session, uris: Vec<SpotifyUri>) -> Ve
     out.into_iter().flatten().collect()
 }
 
+async fn show_as_playlist(session: &Session, id: &PlaylistId, sid: SpotifyId) -> Result<Playlist, ApiError> {
+    let uri = SpotifyUri::Show { id: sid };
+    let show = LsShow::get(session, &uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient show: {e}")))?;
+    let show_thumb = best_meta_image(&show.covers);
+    let show_name = show.name.clone();
+    let publisher = (!show.publisher.is_empty()).then(|| show.publisher.clone());
+
+    let ep_uris: Vec<SpotifyUri> = show.episodes.iter().take(50).cloned().collect();
+    let mut out = vec![None; ep_uris.len()];
+    let mut set = JoinSet::new();
+    let mut iter = ep_uris.into_iter().enumerate();
+    loop {
+        while set.len() < MAX_CONCURRENT
+            && let Some((idx, euri)) = iter.next()
+        {
+            let sess = session.clone();
+            let sname = show_name.clone();
+            let sthumb = show_thumb.clone();
+            set.spawn(async move {
+                let ep = LsEpisode::get(&sess, &euri).await.ok()?;
+                let eid = uri_base62(&ep.id)?;
+                let duration = (ep.duration > 0)
+                    .then(|| Duration::from_millis(ep.duration as u64))
+                    .and_then(known_length);
+                let thumb = best_meta_image(&ep.covers).or(sthumb);
+                Some((
+                    idx,
+                    Track {
+                        episode: None,
+                        id: TrackId(eid),
+                        title: ep.name,
+                        artists: vec![ArtistRef {
+                            id: None,
+                            name: if ep.show_name.is_empty() {
+                                sname
+                            } else {
+                                ep.show_name
+                            },
+                        }],
+                        album: None,
+                        duration,
+                        video_type: VideoType::Episode,
+                        thumbnail: thumb,
+                        like: LikeStatus::Indifferent,
+                        like_known: false,
+                        counterpart: None,
+                        library: None,
+                        explicit: ep.is_explicit,
+                    },
+                ))
+            });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        if let Ok(Some((idx, tr))) = res {
+            out[idx] = Some(tr);
+        }
+    }
+    let tracks: Vec<Track> = out.into_iter().flatten().collect();
+    let entries = tracks
+        .iter()
+        .map(|t| Some(EntryId(t.id.0.clone())))
+        .collect();
+    let summary = PlaylistSummary {
+        id: id.clone(),
+        title: show_name,
+        author: publisher,
+        count: Some(show.episodes.len() as u32),
+        views: None,
+        avatar: None,
+        thumbnail: show_thumb,
+        owned: false,
+        web_only: false,
+    };
+    Ok(Playlist {
+        show_order: None,
+        from_show_card: true,
+        summary,
+        tracks,
+        pages: 1,
+        missing_shelf: false,
+        entries,
+        added: Vec::new(),
+        gone: 0,
+        gone_at: Vec::new(),
+        editable: false,
+        privacy: None,
+        saved: None,
+    })
+}
+
 pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, ApiError> {
     let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
     let bytes = match session.spclient().get_playlist(&sid).await {
         Ok(b) => b,
         Err(e) => {
+            if let Ok(show_pl) = show_as_playlist(session, id, sid).await {
+                return Ok(show_pl);
+            }
             log::warn!("spclient playlist({}) failed: {e}", id.0);
             return Err(ApiError::Network(format!("spclient playlist: {e}")));
         }
