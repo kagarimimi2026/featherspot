@@ -13,10 +13,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/kagarimimi2026/featherspot?label=licence&amp;labelColor=2c3035&amp;color=149b45" alt="MIT licence"></a>
 </p>
 
-> **Early development.** featherspot is a fork of [featherplay](https://github.com/candygoogy/featherplay)
-> being rewired from YouTube Music to **Spotify** (with [librespot](https://github.com/librespot-org/librespot)
-> planned for authentication and audio streaming). Branding and project identity are in place;
-> Spotify backend integration is currently in progress.
+> **Spotify powered by librespot.** featherspot is a fork of [featherplay](https://github.com/candygoogy/featherplay)
+> rewired for **Spotify** using [librespot](https://github.com/librespot-org/librespot) 0.8
+> (OAuth PKCE sign-in, reusable keyring credentials, encrypted Ogg/Vorbis audio streaming)
+> and the Spotify Web API. A **Spotify Premium** account is required for audio streaming.
 
 > **Unofficial player.** Spotify does not make, endorse, or support featherspot.
 > Spotify is a trademark of Spotify AB.
@@ -42,8 +42,10 @@ low-memory native Spotify desktop experience without Electron.
   and native media keys (SMTC on Windows, MPRIS on Linux).
 - **Scrobbling & Presence** — Discord Rich Presence, Last.fm, ListenBrainz, and an optional
   local HTTP/WebSocket API.
-- **Spotify Integration (In Progress)** — Rewiring catalogue browsing, search, library, sign-in,
-  and audio playback from YouTube Music to Spotify (`librespot` + Spotify Web API).
+- **Spotify Integration** — One-click **Sign in with Spotify** (OAuth PKCE in your browser with
+  reusable credentials saved in the OS keyring), Spotify Web API browsing/search/library/playlists,
+  `open.spotify.com` & `spotify:` URI support, and native `librespot` Ogg/Vorbis decryption
+  with ReplayGain loudness matching feeding the full EQ/crossfade/visualizer/DLNA audio chain.
 
 ## Architecture Overview
 
@@ -60,7 +62,8 @@ The workspace separates UI, controller logic, audio, storage, and service backen
 | `crates/lyrics` | LRC/TTML parsing, LRCLIB & Unison lookups, timing sync, translation |
 | `crates/integrations` | Hotkeys, Discord Rich Presence, local API, Listen together |
 | `crates/speakers` | DLNA speaker discovery and streaming |
-| `crates/ytm` & `crates/streams` | Legacy YouTube Music backend & stream resolver (to be replaced with Spotify/`librespot`) |
+| `crates/spotify` | Spotify OAuth PKCE sign-in, reusable `librespot` 0.8 sessions, Spotify Web API catalog, and Ogg/Vorbis audio decryption |
+| `crates/ytm` & `crates/streams` | Legacy YouTube Music backend & stream resolver (retained for shared DTOs & offline test fixtures) |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a deep dive into the original featherplay architecture.
 
@@ -86,7 +89,7 @@ featherspot is forked from **[featherplay](https://github.com/candygoogy/feather
 [candygoogy](https://github.com/candygoogy) and its contributors.
 
 - [Rune](https://github.com/anomalyco/rune) for the native UI runtime.
-- [librespot](https://github.com/librespot-org/librespot) for Spotify protocol & streaming support (planned).
+- [librespot](https://github.com/librespot-org/librespot) for Spotify protocol, OAuth PKCE, and encrypted audio streaming.
 - [Symphonia](https://github.com/pdeljanov/Symphonia), [rodio](https://github.com/RustAudio/rodio),
   and [cpal](https://github.com/RustAudio/cpal) for audio decoding and playback.
 - [LRCLIB](https://lrclib.net), [Unison](https://unison.betterlyrics.org),
