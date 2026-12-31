@@ -48,7 +48,9 @@ impl Trouble {
             ApiError::SignInRequired => (
                 Glyph::Artist,
                 /* tr */ "Sign in with Spotify",
-                Some(/* tr */ "Sign in to browse your library, search, and stream music."),
+                Some(
+                    /* tr */ "Sign in to browse your library, search, and stream music.",
+                ),
             ),
             ApiError::AuthExpired => (
                 Glyph::Artist,

@@ -49,7 +49,10 @@ pub struct StoredCredentials {
 impl fmt::Debug for StoredCredentials {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("StoredCredentials")
-            .field("username", &self.credentials.username.as_deref().map(|_| ".."))
+            .field(
+                "username",
+                &self.credentials.username.as_deref().map(|_| ".."),
+            )
             .field("has_refresh_token", &self.refresh_token.is_some())
             .finish()
     }
@@ -141,7 +144,9 @@ pub fn reusable_credentials(session: &Session) -> Credentials {
 }
 
 /// Fetches a fresh OAuth access token using a stored refresh token.
-pub async fn refresh_oauth_token(refresh_token: &str) -> Result<(String, Option<String>, std::time::Duration), String> {
+pub async fn refresh_oauth_token(
+    refresh_token: &str,
+) -> Result<(String, Option<String>, std::time::Duration), String> {
     featherplay_proxy::ensure_crypto_provider();
     let config = SessionConfig::default();
     let client = OAuthClientBuilder::new(&config.client_id, REDIRECT_URI, SCOPES.to_vec())

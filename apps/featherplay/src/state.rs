@@ -917,10 +917,9 @@ impl State {
 
     /// Where that one is now.
     pub fn landing_at(&self) -> u64 {
-        self.crossing.as_ref().map_or_else(
-            || self.position_ms,
-            |held| millis(held.position(Instant::now())),
-        )
+        self.crossing.as_ref().map_or(self.position_ms, |held| {
+            millis(held.position(Instant::now()))
+        })
     }
 
     pub fn seek(&mut self, ms: u64) {

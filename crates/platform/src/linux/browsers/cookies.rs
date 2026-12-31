@@ -181,7 +181,7 @@ impl ChromiumRow {
             secure: self.secure,
             expires: self
                 .has_expires
-                .then(|| self.expires_utc as f64 / 1e6 - WINDOWS_TO_UNIX),
+                .then_some(self.expires_utc as f64 / 1e6 - WINDOWS_TO_UNIX),
             partitioned: !self.top_frame_site.is_empty(),
         })
     }

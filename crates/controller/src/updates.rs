@@ -443,7 +443,8 @@ async fn fetch_latest(remote: &Remote) -> Result<Option<Release>, CheckError> {
 
 /// The page of the open "Playback broken" issue, if the maintainer opened one.
 async fn find_issue() -> Result<Option<String>, String> {
-    let query = format!("repo:kagarimimi2026/featherspot is:issue is:open in:title \"{ISSUE_TITLE}\"");
+    let query =
+        format!("repo:kagarimimi2026/featherspot is:issue is:open in:title \"{ISSUE_TITLE}\"");
     let params = [("q", query.as_str()), ("per_page", ISSUE_RESULTS)];
     let url = reqwest::Url::parse_with_params(SEARCH, params).map_err(|e| e.to_string())?;
     let resp = Origin::github()

@@ -109,11 +109,7 @@ fn the_cutoff_needs_a_clear_lead_and_a_representative_album() {
         format_count(4_600_000, "pt-BR"),
         (
             "4,6 mi".into(),
-            tr!(
-                "About {} {} public plays on Spotify",
-                "4,6",
-                tr!("million")
-            )
+            tr!("About {} {} public plays on Spotify", "4,6", tr!("million"))
         )
     );
     assert!(!format_count(4_600_000, "en").1.contains("000"));

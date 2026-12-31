@@ -127,7 +127,11 @@ fn credits() -> Vec<Credit> {
         .collect::<Vec<_>>()
         .join("\n");
     let mut all = vec![
-        credit("featherspot (forked from featherplay)", "MIT License", Some(MIT)),
+        credit(
+            "featherspot (forked from featherplay)",
+            "MIT License",
+            Some(MIT),
+        ),
         credit("Rune", "MIT License", Some(&rune)),
         credit("librespot", "MIT License", None),
         credit(

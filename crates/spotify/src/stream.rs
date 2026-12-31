@@ -169,53 +169,54 @@ pub async fn resolve_audio(
     let part_path = tmp_dir.join(format!("sp-{id}.ogg.part"));
     let part_for_task = part_path.clone();
 
-    let (written, loudness_db) = tokio::task::spawn_blocking(move || -> Result<(u64, Option<f32>), String> {
-        let mut decrypted = AudioDecrypt::new(Some(key), encrypted);
-        let mut header = [0u8; SPOTIFY_OGG_HEADER_LEN as usize];
-        decrypted
-            .read_exact(&mut header)
-            .map_err(|e| format!("reading Spotify audio header: {e}"))?;
-        let loudness_db = parse_spotify_ogg_loudness_db(&header);
-
-        // Verify OggS magic right after the 167-byte header; if the stream had no header,
-        // rewind to 0 so plain Ogg files also work.
-        let mut magic = [0u8; 4];
-        decrypted
-            .read_exact(&mut magic)
-            .map_err(|e| format!("reading Ogg magic: {e}"))?;
-
-        let mut out = std::fs::File::create(&part_for_task)
-            .map_err(|e| format!("creating temp ogg file: {e}"))?;
-        let mut total: u64 = 0;
-
-        if &magic == b"OggS" {
-            out.write_all(&magic)
-                .map_err(|e| format!("writing ogg magic: {e}"))?;
-            total += 4;
-        } else {
+    let (written, loudness_db) =
+        tokio::task::spawn_blocking(move || -> Result<(u64, Option<f32>), String> {
+            let mut decrypted = AudioDecrypt::new(Some(key), encrypted);
+            let mut header = [0u8; SPOTIFY_OGG_HEADER_LEN as usize];
             decrypted
-                .seek(SeekFrom::Start(0))
-                .map_err(|e| format!("rewinding audio stream: {e}"))?;
-        }
+                .read_exact(&mut header)
+                .map_err(|e| format!("reading Spotify audio header: {e}"))?;
+            let loudness_db = parse_spotify_ogg_loudness_db(&header);
 
-        let mut buf = [0u8; 64 * 1024];
-        loop {
-            let n = decrypted
-                .read(&mut buf)
-                .map_err(|e| format!("decrypting Spotify audio: {e}"))?;
-            if n == 0 {
-                break;
+            // Verify OggS magic right after the 167-byte header; if the stream had no header,
+            // rewind to 0 so plain Ogg files also work.
+            let mut magic = [0u8; 4];
+            decrypted
+                .read_exact(&mut magic)
+                .map_err(|e| format!("reading Ogg magic: {e}"))?;
+
+            let mut out = std::fs::File::create(&part_for_task)
+                .map_err(|e| format!("creating temp ogg file: {e}"))?;
+            let mut total: u64 = 0;
+
+            if &magic == b"OggS" {
+                out.write_all(&magic)
+                    .map_err(|e| format!("writing ogg magic: {e}"))?;
+                total += 4;
+            } else {
+                decrypted
+                    .seek(SeekFrom::Start(0))
+                    .map_err(|e| format!("rewinding audio stream: {e}"))?;
             }
-            out.write_all(&buf[..n])
-                .map_err(|e| format!("writing decrypted audio: {e}"))?;
-            total += n as u64;
-        }
-        out.flush()
-            .map_err(|e| format!("flushing decrypted audio: {e}"))?;
-        Ok((total, loudness_db))
-    })
-    .await
-    .map_err(|e| format!("audio decryption task failed: {e}"))??;
+
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                let n = decrypted
+                    .read(&mut buf)
+                    .map_err(|e| format!("decrypting Spotify audio: {e}"))?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])
+                    .map_err(|e| format!("writing decrypted audio: {e}"))?;
+                total += n as u64;
+            }
+            out.flush()
+                .map_err(|e| format!("flushing decrypted audio: {e}"))?;
+            Ok((total, loudness_db))
+        })
+        .await
+        .map_err(|e| format!("audio decryption task failed: {e}"))??;
 
     tokio::fs::rename(&part_path, &out_path)
         .await

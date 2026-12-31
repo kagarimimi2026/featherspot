@@ -94,11 +94,8 @@ pub fn card(np: &NowPlaying, read_at: SystemTime, o: &DiscordOptions) -> Card {
         details: field(&np.title).unwrap_or_else(|| tr!("Unknown title").into()),
         details_url: song.clone().filter(|_| o.links),
         state: field(&np.artist),
-        state_url: link(
-            "https://open.spotify.com/artist/",
-            np.artist_id.as_deref(),
-        )
-        .filter(|_| o.links),
+        state_url: link("https://open.spotify.com/artist/", np.artist_id.as_deref())
+            .filter(|_| o.links),
         image,
         image_text,
         image_url: link("https://open.spotify.com/album/", np.album_id.as_deref())

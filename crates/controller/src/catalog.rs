@@ -65,7 +65,9 @@ impl Source {
         parent: Option<&str>,
     ) -> Result<featherplay_ytm::comments::Page, featherplay_ytm::comments::Failure> {
         match self {
-            Source::Unreachable | Source::SignedOut(_) => Err(featherplay_ytm::comments::Failure::Offline),
+            Source::Unreachable | Source::SignedOut(_) => {
+                Err(featherplay_ytm::comments::Failure::Offline)
+            }
             Source::Spotify(_) => Ok(featherplay_ytm::comments::Page {
                 has_header: false,
                 actor: None,

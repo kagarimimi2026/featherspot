@@ -198,7 +198,14 @@ pub(super) enum AccountMsg {
     ),
     /// Interactive Spotify OAuth PKCE sign-in finished.
     SpotifySignedIn(
-        Result<(featherspot_spotify::SpotifyClient, bool, featherplay_store::LibraryCache), String>,
+        Result<
+            (
+                featherspot_spotify::SpotifyClient,
+                bool,
+                featherplay_store::LibraryCache,
+            ),
+            String,
+        >,
     ),
     /// A saved sign-in restored after a late-starting credential store appeared.
     LateLogin(

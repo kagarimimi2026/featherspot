@@ -325,7 +325,7 @@ impl Controller {
                 // A retry can queue behind a new sign-in.
                 if login.lock_or_recover().id == id {
                     let _ = outside.delete(SecretKey::SpotifyCredentials);
-            outside.delete(SecretKey::YtCookies)
+                    outside.delete(SecretKey::YtCookies)
                 } else {
                     Ok(())
                 }

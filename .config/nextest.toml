@@ -1,5 +1,5 @@
 # Run the workspace including the offline player with
-# `cargo nextest run --workspace --features featherplay/probe`.
+# `cargo nextest run --workspace --features featherspot/probe`.
 # Tests that open an audio device are ignored by default.
 
 # The timing tests run alone, in the `serial-perf` group: the group keeps them from
@@ -13,22 +13,22 @@ glass = { max-threads = 4 }
 # Keep the 4K memory and CPU-time runs isolated. Deterministic counting checks
 # under `probe::ceilings::` run in parallel.
 [[profile.default.overrides]]
-filter = 'package(featherplay) & test(/^probe::ceilings::(paused_now_playing_stops_drawing|scrolling_a_long_queue_keeps_only_the_nearby_rows_mounted)$/)'
+filter = 'package(featherspot) & test(/^probe::ceilings::(paused_now_playing_stops_drawing|scrolling_a_long_queue_keeps_only_the_nearby_rows_mounted)$/)'
 test-group = 'serial-perf'
 threads-required = 'num-test-threads'
 
 [[profile.default.overrides]]
-filter = 'package(featherplay) & test(/^probe::glass::gpu::/)'
+filter = 'package(featherspot) & test(/^probe::glass::gpu::/)'
 test-group = 'glass'
 
 # The default profile includes both sets. Use this profile to run only functional tests.
 # The glass tests fail without a hardware GPU, which hosted runners do not have.
 [profile.ci]
-default-filter = 'not (package(featherplay) & test(/^probe::(ceilings|glass::gpu)::/))'
+default-filter = 'not (package(featherspot) & test(/^probe::(ceilings|glass::gpu)::/))'
 
-# `cargo nextest run -p featherplay --features probe --profile ceilings`
+# `cargo nextest run -p featherspot --features probe --profile ceilings`
 [profile.ceilings]
-default-filter = 'package(featherplay) & test(/^probe::ceilings::/)'
+default-filter = 'package(featherspot) & test(/^probe::ceilings::/)'
 
 # The audio engine beside a full CPU (ignored, a measurement): it fills every core itself,
 # so it runs alone.
@@ -59,6 +59,6 @@ slow-timeout = { period = "30s", terminate-after = 2 }
 # Bound the offline controller and headless window tests, plus integrations
 # that wait for a local server.
 [[profile.default.overrides]]
-filter = '(package(featherplay) & test(/^(probe|scene|stage|transport::offline)::/)) | (package(featherplay-integrations) & test(/^(discord|amuse|local_api)::/))'
+filter = '(package(featherspot) & test(/^(probe|scene|stage|transport::offline)::/)) | (package(featherplay-integrations) & test(/^(discord|amuse|local_api)::/))'
 # It ends a hung test. The longest of these take over a minute on GitHub's Windows machine.
 slow-timeout = { period = "30s", terminate-after = 8 }

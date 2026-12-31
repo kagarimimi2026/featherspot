@@ -9,8 +9,8 @@ use featherplay_core::model::{
     TrackId, VideoType, known_length,
 };
 use featherplay_ytm::{
-    AccountInfo, Album, AlbumSummary, Artist, ArtistSummary, EntryId, HomeItem, HomeShelf,
-    Mood, MoodSection, Playlist, PlaylistPrivacy, PlaylistSummary, SearchResults,
+    AccountInfo, Album, AlbumSummary, Artist, ArtistSummary, EntryId, HomeItem, HomeShelf, Mood,
+    MoodSection, Playlist, PlaylistPrivacy, PlaylistSummary, SearchResults,
 };
 use serde::Deserialize;
 
@@ -171,7 +171,11 @@ pub struct SpTrack {
 }
 
 impl SpTrack {
-    pub fn into_track(self, fallback_album: Option<&AlbumRef>, fallback_thumb: Option<&str>) -> Option<Track> {
+    pub fn into_track(
+        self,
+        fallback_album: Option<&AlbumRef>,
+        fallback_thumb: Option<&str>,
+    ) -> Option<Track> {
         if self.is_local {
             return None;
         }
@@ -244,7 +248,10 @@ pub struct SpPlaylistSimple {
 
 impl SpPlaylistSimple {
     pub fn into_summary(self, current_user_id: Option<&str>) -> PlaylistSummary {
-        let owned = match (current_user_id, self.owner.as_ref().and_then(|o| o.id.as_deref())) {
+        let owned = match (
+            current_user_id,
+            self.owner.as_ref().and_then(|o| o.id.as_deref()),
+        ) {
             (Some(me), Some(owner)) => me == owner,
             _ => false,
         };
@@ -447,7 +454,10 @@ pub struct SpPlaylistFull {
 
 impl SpPlaylistFull {
     pub fn into_playlist(self, current_user_id: Option<&str>) -> Playlist {
-        let owned = match (current_user_id, self.owner.as_ref().and_then(|o| o.id.as_deref())) {
+        let owned = match (
+            current_user_id,
+            self.owner.as_ref().and_then(|o| o.id.as_deref()),
+        ) {
             (Some(me), Some(owner)) => me == owner,
             _ => false,
         };
@@ -466,7 +476,10 @@ impl SpPlaylistFull {
         let mut gone = 0usize;
         let mut gone_at = Vec::new();
         for (i, item) in self.tracks.items.into_iter().enumerate() {
-            match item.and_then(|it| it.track).and_then(|t| t.into_track(None, None)) {
+            match item
+                .and_then(|it| it.track)
+                .and_then(|t| t.into_track(None, None))
+            {
                 Some(t) => {
                     entries.push(Some(EntryId(t.id.0.clone())));
                     tracks.push(t);
@@ -536,11 +549,23 @@ impl SpSearchResponse {
             .unwrap_or_default();
         let albums: Vec<AlbumSummary> = self
             .albums
-            .map(|p| p.items.into_iter().flatten().map(|a| a.into_summary()).collect())
+            .map(|p| {
+                p.items
+                    .into_iter()
+                    .flatten()
+                    .map(|a| a.into_summary())
+                    .collect()
+            })
             .unwrap_or_default();
         let artists: Vec<ArtistSummary> = self
             .artists
-            .map(|p| p.items.into_iter().flatten().map(|a| a.into_summary()).collect())
+            .map(|p| {
+                p.items
+                    .into_iter()
+                    .flatten()
+                    .map(|a| a.into_summary())
+                    .collect()
+            })
             .unwrap_or_default();
         let playlists: Vec<PlaylistSummary> = self
             .playlists
@@ -564,7 +589,13 @@ impl SpSearchResponse {
             .unwrap_or_default();
         let episodes: Vec<Track> = self
             .episodes
-            .map(|p| p.items.into_iter().flatten().map(|e| e.into_track()).collect())
+            .map(|p| {
+                p.items
+                    .into_iter()
+                    .flatten()
+                    .map(|e| e.into_track())
+                    .collect()
+            })
             .unwrap_or_default();
 
         let top = songs
@@ -690,7 +721,10 @@ mod tests {
         assert_eq!(song.title, "Never Gonna Give You Up");
         assert_eq!(song.artists[0].name, "Rick Astley");
         assert_eq!(song.duration, Some(Duration::from_millis(213573)));
-        assert_eq!(song.thumbnail.as_deref(), Some("https://i.scdn.co/image/abc"));
+        assert_eq!(
+            song.thumbnail.as_deref(),
+            Some("https://i.scdn.co/image/abc")
+        );
         assert!(matches!(results.top, Some(HomeItem::Track(_))));
     }
 }

@@ -257,7 +257,11 @@ async fn fetch_account(source: &Source, cache: &LibraryCache, id: &str, paths: &
         .filter(|owner| store::valid_owner(owner));
     let owner = match cached {
         Some(owner) => owner,
-        None if matches!(source, Source::Live(_) | Source::Spotify(_) | Source::Fixtures(_)) => {
+        None if matches!(
+            source,
+            Source::Live(_) | Source::Spotify(_) | Source::Fixtures(_)
+        ) =>
+        {
             // Never an owner that only this session has: the next sign-in wouldn't find the file.
             match source.account().await {
                 Ok(owner) if store::valid_owner(&owner) => {

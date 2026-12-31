@@ -407,15 +407,18 @@ impl SpotifyClient {
             .map(|a| a.into_summary())
             .collect();
         let subscribed = self
-            .get_json::<Vec<bool>>(&format!(
-                "/me/following/contains?type=artist&ids={}",
-                id.0
-            ))
+            .get_json::<Vec<bool>>(&format!("/me/following/contains?type=artist&ids={}", id.0))
             .await
             .ok()
             .and_then(|v| v.first().copied())
             .unwrap_or(false);
-        Ok(build_artist(artist, top_songs, albums, Vec::new(), subscribed))
+        Ok(build_artist(
+            artist,
+            top_songs,
+            albums,
+            Vec::new(),
+            subscribed,
+        ))
     }
 
     pub async fn playlist(&self, id: &PlaylistId) -> Result<Playlist, ApiError> {
@@ -486,7 +489,10 @@ impl SpotifyClient {
         Ok(track.into_track(None, None))
     }
 
-    pub async fn lyrics(&self, id: &TrackId) -> Result<Option<featherplay_ytm::SongLyrics>, ApiError> {
+    pub async fn lyrics(
+        &self,
+        id: &TrackId,
+    ) -> Result<Option<featherplay_ytm::SongLyrics>, ApiError> {
         crate::spclient::lyrics(&self.session, id).await
     }
 
