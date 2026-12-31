@@ -59,7 +59,7 @@ type Begins = (
 const BEGINS: [Begins; 16] = [
     ("home", "home-feature", 0., None),
     ("home, bad offline", "home-name", 6., None),
-    ("home, guest", "Start with a song", 6., None),
+    ("home, guest", "Sign in with Spotify", 6., None),
     ("explore", "Explore", 6., None),
     ("history", "History", 6., None),
     ("library", "Library", 6., None),

@@ -173,7 +173,7 @@ mod tests {
     fn home_without_an_account_plays_and_makes_one_offer_that_can_be_put_off() {
         let _scope = HeadlessScopeGuard::enter();
         let mut rt = window("still-home", |s| s.signed_in = false);
-        assert_eq!(says(&rt, "Start with a song"), 1);
+        assert_eq!(says(&rt, "Sign in with Spotify"), 1);
         assert_eq!(says(&rt, "Bring your library"), 1);
         assert!(rt.presented("home-offer-sign-in").is_some());
         rt.frame(0.02);
@@ -183,7 +183,7 @@ mod tests {
         rt.frame(0.3);
         rt.frame(0.02);
         assert_eq!(says(&rt, "Bring your library"), 0);
-        assert_eq!(says(&rt, "Start with a song"), 1);
+        assert_eq!(says(&rt, "Sign in with Spotify"), 1);
         assert!(wide(&rt) > narrow, "the shelves stay narrow");
         let focus = rt.elements().into_iter().find(|e| e.focused);
         assert_eq!(focus.and_then(|e| e.key).as_deref(), Some("account"));

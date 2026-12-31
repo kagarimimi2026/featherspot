@@ -567,7 +567,7 @@ msgid "No longer live"
 msgstr "Transmissão encerrada"
 
 #: ../../crates/platform/src/common/tray.rs:316 src/account/live/tests.rs:373
-#: src/account/page.rs:645 src/account/page.rs:675 src/account/page.rs:694
+#: src/account/page.rs:646 src/account/page.rs:676 src/account/page.rs:695
 #: src/browse/listening.rs:184 src/browse/tests.rs:1146
 #: src/browse/tests.rs:1152 src/browse/view.rs:1157 src/browse/view.rs:1174
 #: src/browse/view.rs:1195 src/browse/view.rs:1223
@@ -746,8 +746,8 @@ msgstr "Mostrar featherplay"
 msgid "WebView2 isn't available ({}). Paste from any browser instead."
 msgstr "O WebView2 não está disponível ({}). Cole de qualquer navegador."
 
-#: src/account.rs:152 src/account/menu.rs:28 src/account/page.rs:681
-#: src/account/page.rs:698 src/preferences/table.rs:643
+#: src/account.rs:152 src/account/menu.rs:28 src/account/page.rs:682
+#: src/account/page.rs:699 src/preferences/table.rs:643
 #: src/queue/comments/compose.rs:832 src/shell/sheet.rs:68
 #: src/shell/sheet.rs:419 src/shell/sidebar.rs:825
 msgid "Account"
@@ -764,7 +764,7 @@ msgstr "Alta"
 #: src/account/browser/profile.rs:49 src/account/browser/profile.rs:136
 #: src/account/browser/profile.rs:171 src/account/browser/profile.rs:186
 #: src/account/browser/profile.rs:187 src/account/browser/profile.rs:215
-#: src/account/page.rs:555 src/account/page.rs:561 src/browse/view.rs:433
+#: src/account/page.rs:556 src/account/page.rs:562 src/browse/view.rs:433
 #: src/browse/view/library.rs:744 src/browse/view/library.rs:1071
 #: src/preferences/window.rs:115 src/probe/gallery/parts.rs:616
 msgid "Default"
@@ -793,7 +793,9 @@ msgstr "Esse login não funcionou"
 #: src/account/live.rs:469
 msgid ""
 "featherspot couldn't save your sign-in. It lasts until featherspot closes."
-msgstr "O featherspot não conseguiu salvar seu login. Ele dura até o featherspot fechar."
+msgstr ""
+"O featherspot não conseguiu salvar seu login. Ele dura até o featherspot "
+"fechar."
 
 #: src/account/live.rs:482 src/imports/guide.rs:51
 msgid "Spotify"
@@ -812,7 +814,7 @@ msgid "Your session expired"
 msgstr "Sua sessão expirou"
 
 #: src/account/live.rs:496 src/account/live/tests.rs:375
-#: src/account/page.rs:640 src/browse/tests.rs:1134 src/home/quiet.rs:97
+#: src/account/page.rs:641 src/browse/tests.rs:1134 src/home/quiet.rs:97
 #: src/home/quiet.rs:124 src/menus.rs:700 src/playlists/copy/tests.rs:471
 #: src/playlists/tests.rs:761 src/preferences/recovery.rs:241
 #: src/preferences/rows.rs:398 src/shell/sidebar.rs:825
@@ -830,7 +832,7 @@ msgstr ""
 msgid "Sign in again to restore your library."
 msgstr "Faça login novamente para recuperar sua biblioteca."
 
-#: src/account/live.rs:631 src/rooms.rs:351 src/state.rs:1020
+#: src/account/live.rs:631 src/rooms.rs:351 src/state.rs:1019
 msgid "The player stopped working. Restart featherplay."
 msgstr "O player parou de funcionar. Reinicie o featherplay."
 
@@ -943,7 +945,9 @@ msgstr "Reconectando…"
 msgid ""
 "featherspot can't save your sign-in on this PC. It lasts until featherspot "
 "closes."
-msgstr "O featherspot não pode salvar seu login neste PC. Ele dura até o featherspot fechar."
+msgstr ""
+"O featherspot não pode salvar seu login neste PC. Ele dura até o featherspot "
+"fechar."
 
 #: src/account/live/view.rs:69
 msgid "Your session expired. Sign in again to restore your library."
@@ -953,26 +957,28 @@ msgstr "Sua sessão expirou. Entre de novo para recuperar sua biblioteca."
 msgid ""
 "Signing in replaces the account shared by your featherspot profiles on this "
 "PC."
-msgstr "Entrar substitui a conta compartilhada pelos seus perfis do featherspot neste PC."
+msgstr ""
+"Entrar substitui a conta compartilhada pelos seus perfis do featherspot "
+"neste PC."
 
 #: src/account/live/view.rs:97 src/account/preview.rs:50
 msgid "No channel"
 msgstr "Sem canal"
 
-#: src/account/menu.rs:62 src/account/page.rs:536
+#: src/account/menu.rs:62 src/account/page.rs:537
 msgid "Loading accounts…"
 msgstr "Carregando contas…"
 
-#: src/account/menu.rs:69 src/account/page.rs:677
+#: src/account/menu.rs:69 src/account/page.rs:678
 msgid "Refresh accounts"
 msgstr "Atualizar contas"
 
-#: src/account/menu.rs:79 src/account/menu.rs:171 src/account/page.rs:613
+#: src/account/menu.rs:79 src/account/menu.rs:171 src/account/page.rs:614
 msgid "Switch Spotify account"
 msgstr "Trocar conta do Spotify"
 
 #: src/account/menu.rs:85 src/account/menu.rs:100 src/account/menu.rs:172
-#: src/account/page.rs:621 src/account/page.rs:695
+#: src/account/page.rs:622 src/account/page.rs:696
 msgid "Sign out"
 msgstr "Sair da conta"
 
@@ -1007,19 +1013,20 @@ msgstr ""
 
 #: src/account/page.rs:43
 msgid "Sign in with Spotify to browse your library, search, and stream audio."
-msgstr "Entre com o Spotify para explorar sua biblioteca, pesquisar e ouvir áudio."
+msgstr ""
+"Entre com o Spotify para explorar sua biblioteca, pesquisar e ouvir áudio."
 
-#: src/account/page.rs:45
-msgid "Waiting for Spotify sign-in in your browser…"
-msgstr "Aguardando login do Spotify no navegador…"
+#: src/account/page.rs:45 src/queue/comments/compose.rs:2843
+msgid "Waiting for Spotify sign-in…"
+msgstr "Aguardando login do Spotify…"
 
 #: src/account/page.rs:258 src/home/first.rs:61 src/home/first.rs:87
 #: src/home/first.rs:177 src/home/first.rs:185
 msgid "Bring your library"
 msgstr "Traga sua biblioteca"
 
-#: src/account/page.rs:262 src/account/page.rs:502 src/account/page.rs:513
-#: src/account/page.rs:709 src/album_actions.rs:86 src/folders/interface.rs:253
+#: src/account/page.rs:262 src/account/page.rs:503 src/account/page.rs:514
+#: src/account/page.rs:710 src/album_actions.rs:86 src/folders/interface.rs:253
 #: src/i18n/labels.rs:73 src/playlists/sheet.rs:297 src/preferences/form.rs:548
 #: src/preferences/services.rs:155 src/preferences/tests/safety.rs:267
 #: src/preferences/tests/safety.rs:271 src/probe/gallery/parts.rs:834
@@ -1033,153 +1040,154 @@ msgstr "Cancelar"
 msgid "Continue without signing in"
 msgstr "Continuar sem fazer login"
 
-#: src/account/page.rs:269 src/home/first.rs:35 src/home/quiet.rs:50
+#: src/account/page.rs:269 src/home/first.rs:35 src/home/first.rs:176
+#: src/home/first.rs:186 src/home/quiet.rs:50 src/shell/sheet.rs:62
 msgid "Sign in with Spotify"
 msgstr "Entrar com o Spotify"
 
-#: src/account/page.rs:297
+#: src/account/page.rs:298
 msgid "Use a copied request or cookies"
 msgstr "Usar uma requisição ou cookies copiados"
 
-#: src/account/page.rs:306
+#: src/account/page.rs:307
 msgid "A policy blocks sign-in through {}."
 msgstr "Uma política impede o login pelo {}."
 
-#: src/account/page.rs:311
+#: src/account/page.rs:312
 msgid "No supported browser found"
 msgstr "Nenhum navegador compatível encontrado"
 
-#: src/account/page.rs:323
+#: src/account/page.rs:324
 msgid "Use {}"
 msgstr "Usar {}"
 
-#: src/account/page.rs:324
+#: src/account/page.rs:325
 msgid "Opens a temporary profile"
 msgstr "Abre um perfil temporário"
 
-#: src/account/page.rs:328
+#: src/account/page.rs:329
 msgid "Your default browser can't be used to sign in"
 msgstr "Seu navegador padrão não pode ser usado para fazer login"
 
-#: src/account/page.rs:342 src/account/page.rs:383
+#: src/account/page.rs:343 src/account/page.rs:384
 msgid "Another browser"
 msgstr "Outro navegador"
 
-#: src/account/page.rs:369
+#: src/account/page.rs:370
 msgid "Use your browser"
 msgstr "Usar seu navegador"
 
-#: src/account/page.rs:370
+#: src/account/page.rs:371
 msgid "Looking for browsers…"
 msgstr "Procurando navegadores…"
 
-#: src/account/page.rs:431 src/account/page.rs:475
+#: src/account/page.rs:432 src/account/page.rs:476
 msgid "Paste from any browser"
 msgstr "Colar de qualquer navegador"
 
-#: src/account/page.rs:449
+#: src/account/page.rs:450
 msgid "Sign in at music.youtube.com"
 msgstr "Faça login em music.youtube.com"
 
-#: src/account/page.rs:450
+#: src/account/page.rs:451
 msgid "Open a private window first"
 msgstr "Abra antes uma janela anônima"
 
-#: src/account/page.rs:453
+#: src/account/page.rs:454
 msgid "Press {} and open Network"
 msgstr "Pressione {} e abra Rede"
 
-#: src/account/page.rs:454
+#: src/account/page.rs:455
 msgid "Filter for “browse”, then reload the page"
 msgstr "Filtre por “browse” e recarregue a página"
 
-#: src/account/page.rs:457
+#: src/account/page.rs:458
 msgid "Right-click the browse request"
 msgstr "Clique com o botão direito na requisição browse"
 
-#: src/account/page.rs:458
+#: src/account/page.rs:459
 msgid "Choose Copy as cURL"
 msgstr "Escolha Copiar como cURL"
 
-#: src/account/page.rs:463
+#: src/account/page.rs:464
 msgid "Paste and sign in"
 msgstr "Colar e entrar"
 
-#: src/account/page.rs:469
+#: src/account/page.rs:470
 msgid "Back to the other ways"
 msgstr "Voltar às outras opções"
 
-#: src/account/page.rs:472
+#: src/account/page.rs:473
 msgid "You can also paste a cookie header or cookies.txt."
 msgstr "Você também pode colar um cabeçalho de cookies ou um cookies.txt."
 
-#: src/account/page.rs:477
+#: src/account/page.rs:478
 msgid "Keep what you copy private. Clear your clipboard afterwards."
 msgstr ""
 "Não compartilhe o que você copiar. Limpe a área de transferência depois."
 
-#: src/account/page.rs:489
+#: src/account/page.rs:490
 msgid "Sign in on Google's page"
 msgstr "Faça login na página do Google"
 
-#: src/account/page.rs:490
+#: src/account/page.rs:491
 msgid "Use the account with your music"
 msgstr "Use a conta que tem suas músicas"
 
-#: src/account/page.rs:493
+#: src/account/page.rs:494
 msgid "Close the browser window"
 msgstr "Feche a janela do navegador"
 
-#: src/account/page.rs:494
+#: src/account/page.rs:495
 msgid "featherplay then checks your session"
 msgstr "O featherplay então verifica sua sessão"
 
-#: src/account/page.rs:499
+#: src/account/page.rs:500
 msgid "Finish in {}"
 msgstr "Conclua no {}"
 
-#: src/account/page.rs:500
+#: src/account/page.rs:501
 msgid "This {} window uses a temporary profile."
 msgstr "Esta janela do {} usa um perfil temporário."
 
-#: src/account/page.rs:510
+#: src/account/page.rs:511
 msgid "Bring it to the front"
 msgstr "Trazer para a frente"
 
-#: src/account/page.rs:516
+#: src/account/page.rs:517
 msgid "Finish in the sign-in window"
 msgstr "Conclua na janela de login"
 
-#: src/account/page.rs:518
+#: src/account/page.rs:519
 msgid "Sign in on Google's page. The window closes automatically."
 msgstr "Faça login na página do Google. A janela fecha automaticamente."
 
-#: src/account/page.rs:562
+#: src/account/page.rs:563
 msgid "Current account"
 msgstr "Conta atual"
 
-#: src/account/page.rs:632
+#: src/account/page.rs:633
 msgid "There are {} accounts here. Each has its own library."
 msgstr "Há {} contas aqui. Cada uma tem sua própria biblioteca."
 
-#: src/account/page.rs:653
+#: src/account/page.rs:654
 msgid "Use default account"
 msgstr "Usar conta padrão"
 
-#: src/account/page.rs:660
+#: src/account/page.rs:661
 msgid "You can change it later, from your name in the sidebar."
 msgstr "Você pode mudar isso depois, clicando no seu nome na barra lateral."
 
-#: src/account/page.rs:664
+#: src/account/page.rs:665
 msgid "Choose an account"
 msgstr "Escolha uma conta"
 
-#: src/account/page.rs:693
+#: src/account/page.rs:694
 msgid "Can't reach the music service. Your sign-in is still saved."
 msgstr ""
 "Não foi possível acessar o serviço de música. Seu login continua salvo."
 
-#: src/account/page.rs:895 src/browse.rs:734 src/browse/liked/tests.rs:162
+#: src/account/page.rs:896 src/browse.rs:734 src/browse/liked/tests.rs:162
 #: src/browse/liked/tests.rs:317 src/browse/liked/tests.rs:447
 #: src/browse/tests.rs:1454 src/browse/view/collection.rs:348
 #: src/home/shortcuts.rs:1671 src/home/shortcuts/menu.rs:63
@@ -1187,7 +1195,7 @@ msgstr ""
 msgid "Liked songs"
 msgstr "Músicas curtidas"
 
-#: src/account/page.rs:895 src/browse/data.rs:268 src/browse/data.rs:705
+#: src/account/page.rs:896 src/browse/data.rs:268 src/browse/data.rs:705
 #: src/browse/data.rs:752 src/browse/data.rs:754 src/browse/data.rs:835
 #: src/browse/tests.rs:27 src/browse/tests.rs:113 src/browse/tests.rs:3637
 #: src/browse/view/found.rs:19 src/browse/view/library.rs:764
@@ -1195,13 +1203,13 @@ msgstr "Músicas curtidas"
 msgid "Albums"
 msgstr "Álbuns"
 
-#: src/account/page.rs:895 src/browse/data.rs:270 src/browse/data.rs:764
+#: src/account/page.rs:896 src/browse/data.rs:270 src/browse/data.rs:764
 #: src/browse/data.rs:839 src/browse/view/found.rs:23
 #: src/browse/view/library.rs:767
 msgid "Podcasts"
 msgstr "Podcasts"
 
-#: src/account/page.rs:896 src/browse/data.rs:267 src/browse/data.rs:764
+#: src/account/page.rs:897 src/browse/data.rs:267 src/browse/data.rs:764
 #: src/browse/data.rs:838 src/browse/tests.rs:30 src/browse/tests.rs:113
 #: src/browse/view/found.rs:22 src/browse/view/library.rs:763
 #: src/browse/view/library/folders.rs:276 src/home/shortcuts/sidebar.rs:455
@@ -1209,20 +1217,20 @@ msgstr "Podcasts"
 msgid "Playlists"
 msgstr "Playlists"
 
-#: src/account/page.rs:896 src/browse/data.rs:269 src/browse/data.rs:836
+#: src/account/page.rs:897 src/browse/data.rs:269 src/browse/data.rs:836
 #: src/browse/tests.rs:28 src/browse/tests.rs:113 src/browse/view/found.rs:20
 #: src/browse/view/library.rs:765 src/home/shortcuts/sidebar.rs:457
 #: src/stats/page.rs:231
 msgid "Artists"
 msgstr "Artistas"
 
-#: src/account/page.rs:896 src/home/band.rs:1517 src/home/view.rs:40
+#: src/account/page.rs:897 src/home/band.rs:1517 src/home/view.rs:40
 #: src/home/view.rs:437 src/preferences/table.rs:652 src/shell/sheet.rs:64
 #: src/shell/sidebar.rs:998 src/shell/sidebar.rs:1187
 msgid "History"
 msgstr "Histórico"
 
-#: src/account/page.rs:934
+#: src/account/page.rs:935
 msgid ""
 "featherplay couldn't save your sign-in. It lasts until featherplay closes."
 msgstr ""
@@ -1837,7 +1845,7 @@ msgstr "Sem acesso ao serviço de música"
 #: src/playlists/dialog.rs:728 src/playlists/marks.rs:565
 #: src/preferences/file.rs:892 src/probe/gallery/parts.rs:458
 #: src/probe/gallery/parts.rs:780 src/queue.rs:509 src/queue/entries.rs:783
-#: src/scene/tests.rs:1184 src/state.rs:1324 src/undo.rs:107
+#: src/scene/tests.rs:1184 src/state.rs:1323 src/undo.rs:107
 msgid "Undo"
 msgstr "Desfazer"
 
@@ -3326,7 +3334,7 @@ msgstr "Solte uma playlist aqui"
 #: src/messages/tests.rs:174 src/messages/tests.rs:219
 #: src/messages/tests.rs:385 src/messages/tests.rs:459
 #: src/messages/tests.rs:485 src/probe/switches.rs:504 src/queue/entries.rs:780
-#: src/state.rs:2121 src/state.rs:2142
+#: src/state.rs:2120 src/state.rs:2141
 msgid "Saved"
 msgstr "Salvo"
 
@@ -3425,10 +3433,6 @@ msgstr "Agora não"
 #: src/home/first.rs:137
 msgid "You can sign in from the sidebar any time"
 msgstr "Você pode fazer login pela barra lateral quando quiser"
-
-#: src/home/first.rs:176 src/home/first.rs:186 src/shell/sheet.rs:62
-msgid "Start with a song"
-msgstr "Comece com uma música"
 
 #: src/home/quiet.rs:65 src/probe/gallery/parts.rs:1025
 msgid "Check the connection, then try again."
@@ -5970,7 +5974,9 @@ msgstr "Pesquisado no Unison, no LRCLIB e no Spotify."
 
 #: src/lyrics/panel.rs:225
 msgid "Searched Unison and Spotify. LRCLIB is off in Settings."
-msgstr "Pesquisado no Unison e no Spotify. O LRCLIB está desativado nas Configurações."
+msgstr ""
+"Pesquisado no Unison e no Spotify. O LRCLIB está desativado nas "
+"Configurações."
 
 #: src/lyrics/panel.rs:229
 msgid "Searched LRCLIB and Spotify."
@@ -9243,7 +9249,9 @@ msgstr ""
 msgid ""
 "Turns down louder songs, as Spotify does. Use Even out loudness for changes "
 "within a song."
-msgstr "Abaixa músicas mais altas, como o Spotify faz. Use Nivelar volume para mudanças dentro de uma música."
+msgstr ""
+"Abaixa músicas mais altas, como o Spotify faz. Use Nivelar volume para "
+"mudanças dentro de uma música."
 
 #: src/preferences/table.rs:229
 msgid ""
@@ -9751,7 +9759,13 @@ msgid ""
 "the file can read them.\n"
 "**Loading a file** adds folders without moving your playlists or changing "
 "Spotify."
-msgstr "**Pastas de playlists** ficam neste PC, separadas por conta. Uma playlist pode ficar em uma pasta. Excluir a pasta mantém suas playlists.\n**Ao salvar,** você pode incluir nomes de pastas e IDs de playlists. Qualquer pessoa com o arquivo pode lê-los.\n**Carregar um arquivo** adiciona pastas sem mover suas playlists ou alterar o Spotify."
+msgstr ""
+"**Pastas de playlists** ficam neste PC, separadas por conta. Uma playlist "
+"pode ficar em uma pasta. Excluir a pasta mantém suas playlists.\n"
+"**Ao salvar,** você pode incluir nomes de pastas e IDs de playlists. "
+"Qualquer pessoa com o arquivo pode lê-los.\n"
+"**Carregar um arquivo** adiciona pastas sem mover suas playlists ou alterar "
+"o Spotify."
 
 #: src/preferences/table.rs:526
 msgid "Start and close"
@@ -10024,7 +10038,13 @@ msgid ""
 "signed in, which services are on, whether you chose a sound device, the kind "
 "of proxy, the DNS check, the country Spotify sees you in, the last errors, "
 "and when and how the last songs got their stream."
-msgstr "**A pasta de logs** guarda os IDs das músicas tocadas, configurações alteradas, horários e erros, com um arquivo de falha para cada travamento.\n**Copiar diagnóstico** coloca na área de transferência as versões, se você está conectado, quais serviços estão ativos, se você escolheu um dispositivo de som, o tipo de proxy, a verificação de DNS, o país em que o Spotify vê você, os últimos erros e quando e como as últimas músicas receberam o stream."
+msgstr ""
+"**A pasta de logs** guarda os IDs das músicas tocadas, configurações "
+"alteradas, horários e erros, com um arquivo de falha para cada travamento.\n"
+"**Copiar diagnóstico** coloca na área de transferência as versões, se você "
+"está conectado, quais serviços estão ativos, se você escolheu um dispositivo "
+"de som, o tipo de proxy, a verificação de DNS, o país em que o Spotify vê "
+"você, os últimos erros e quando e como as últimas músicas receberam o stream."
 
 #: src/preferences/table.rs:692
 msgid "On your profile"
@@ -10474,10 +10494,6 @@ msgstr "Excluir este comentário e as respostas?"
 #: src/queue/comments/compose.rs:2172 src/queue/comments/view.rs:166
 msgid "No comments yet."
 msgstr "Ainda não há comentários."
-
-#: src/queue/comments/compose.rs:2843
-msgid "Checking the session…"
-msgstr "Verificando a sessão…"
 
 #: src/queue/comments/compose/drafts.rs:32
 msgid "{} drafts"
@@ -11303,11 +11319,11 @@ msgstr "Oculta a janela sem alterar a reprodução"
 msgid "Update"
 msgstr "Atualizar"
 
-#: src/state.rs:1319
+#: src/state.rs:1318
 msgid "Marked as played"
 msgstr "Marcado como reproduzido"
 
-#: src/state.rs:1321
+#: src/state.rs:1320
 msgid "Marked as unplayed"
 msgstr "Marcado como não reproduzido"
 
@@ -11883,6 +11899,12 @@ msgstr "{} h restantes"
 #: src/ui/times.rs:54
 msgid "{} h {} min left"
 msgstr "{} h {} min restantes"
+
+#~ msgid "Start with a song"
+#~ msgstr "Comece com uma música"
+
+#~ msgid "Checking the session…"
+#~ msgstr "Verificando a sessão…"
 
 #~ msgid ""
 #~ "featherplay never sees your password. It keeps only the session, in your "

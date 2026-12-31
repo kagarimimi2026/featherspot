@@ -42,7 +42,7 @@ pub(crate) enum Act {
 
 pub(crate) const INTRO: &str = /* tr */
     "Sign in with Spotify to browse your library, search, and stream audio.";
-pub(crate) const CHECKING: &str = /* tr */ "Waiting for Spotify sign-in in your browser…";
+pub(crate) const CHECKING: &str = /* tr */ "Waiting for Spotify sign-in…";
 
 #[allow(dead_code)]
 pub(crate) struct Browser<'a> {
@@ -268,13 +268,14 @@ impl Draw<'_> {
             .map(|p| p.key("account-privacy").pt(12.));
         let spotify = self.window_action("account-spotify", "Sign in with Spotify", Act::Spotify);
         let primary = row()
+            .key("account-methods")
             .w_full()
             .flex_wrap()
             .center_y()
             .gap(4.)
             .pt(20.)
             .child(spotify)
-            .child(last);
+            .child(last.key("account-end"));
         base.child(primary).children(promise)
     }
 

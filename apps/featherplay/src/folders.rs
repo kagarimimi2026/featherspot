@@ -934,7 +934,7 @@ mod tests {
         let id = create(&mut s, "Only here").unwrap();
         assert!(
             s.said()
-                .is_some_and(|text| text.contains("until featherplay closes"))
+                .is_some_and(|text| text.contains("until featherspot closes"))
         );
         s.messages.hush();
         rename(&mut s, &id, "Later").unwrap();

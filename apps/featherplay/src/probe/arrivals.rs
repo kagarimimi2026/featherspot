@@ -116,7 +116,7 @@ const CASES: &[(&str, &str, News, News, &[Sees])] = &[
         "account",
         |s| account::preview(s, "looking"),
         |s| account::preview(s, "ways"),
-        &[Ink("account-end")],
+        &[Still("account-end")],
     ),
 ];
 

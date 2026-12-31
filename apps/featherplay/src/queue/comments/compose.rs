@@ -2840,7 +2840,7 @@ mod tests {
                 tree.nodes.iter().any(|(_, n)| {
                     n.author_id() == Some(id)
                         && n.is_disabled()
-                        && n.description() == Some("Checking the session…")
+                        && n.description() == Some("Waiting for Spotify sign-in…")
                 }),
                 "{id}"
             );

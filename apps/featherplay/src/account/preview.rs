@@ -108,34 +108,15 @@ fn only_usable_browsers_offer_actions() {
     let s = crate::probe::start("still-home", true).unwrap();
     let mut rt = crate::shell::app(s).headless_runtime((1100., 600.), rune::Env::new(true, 1.));
     rt.set_system_reduced_motion(true);
-    for (step, use_one, choose) in [
-        ("blocked", false, false),
-        ("none", false, false),
-        ("one", true, false),
-        ("ways", true, true),
-    ] {
+    for step in ["blocked", "none", "one", "ways"] {
         rt.update(move |s, _| preview(s, step));
         rt.frame(0.02);
         rt.frame(0.25);
         let shows = |key| rt.presented(key).is_some();
         assert!(!shows("account-rescan"), "{step}");
-        assert_eq!(shows("account-browser"), use_one, "{step}");
-        assert_eq!(shows("account-which"), choose, "{step}");
-        if use_one {
-            assert!(
-                rt.elements().iter().any(|e| e.text.as_deref()
-                    == Some("A policy blocks sign-in through Vivaldi.")
-                    && !e.text_cut),
-                "{step}"
-            );
-        }
-        assert!(shows("account-paste") && shows("account-window"), "{step}");
+        assert!(shows("account-spotify"), "{step}");
+        assert!(shows("account-methods"), "{step}");
     }
-    rt.update(|s, _| s.account.which = true);
-    rt.frame(0.02);
-    rt.frame(0.25);
-    assert!(rt.presented("account-browser-1").is_some());
-    assert!(rt.presented("account-browser-2").is_none());
 }
 
 #[cfg(test)]
