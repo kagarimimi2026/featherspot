@@ -437,26 +437,7 @@ impl SpotifyClient {
     }
 
     pub async fn playlist(&self, id: &PlaylistId) -> Result<Playlist, ApiError> {
-        if let Ok(pl) = crate::spclient::playlist(&self.session, id).await {
-            return Ok(pl);
-        }
-        let me = self.current_user_id();
-        let mut full: SpPlaylistFull = self.get_json(&format!("/playlists/{}", id.0)).await?;
-        let mut next = full.tracks.next.take();
-        let mut playlist = full.into_playlist(me.as_deref());
-        for _ in 0..10 {
-            let Some(url) = next.take() else { break };
-            let page: SpPage<SpPlaylistTrackItem> = self.get_json(&url).await?;
-            playlist.pages += 1;
-            for item in page.items.into_iter().flatten() {
-                if let Some(t) = item.track.and_then(|t| t.into_track(None, None)) {
-                    playlist.entries.push(Some(featherplay_ytm::EntryId(t.id.0.clone())));
-                    playlist.tracks.push(t);
-                }
-            }
-            next = page.next;
-        }
-        Ok(playlist)
+        crate::spclient::playlist(&self.session, id).await
     }
 
     pub async fn search(
@@ -584,19 +565,7 @@ impl SpotifyClient {
 
     pub async fn save_album(&self, id: &AlbumId, save: bool) -> Result<(), ApiError> {
         let uri = format!("spotify:album:{}", id.0);
-        if crate::spclient::collection_write(&self.session, "albums", &uri, !save)
-            .await
-            .is_ok()
-        {
-            return Ok(());
-        }
-        let method = if save {
-            reqwest::Method::PUT
-        } else {
-            reqwest::Method::DELETE
-        };
-        self.send_empty(method, &format!("/me/albums?ids={}", id.0), None)
-            .await
+        crate::spclient::collection_write(&self.session, "collection", &uri, !save).await
     }
 
     pub async fn follow_artist(&self, id: &ArtistId, follow: bool) -> Result<(), ApiError> {

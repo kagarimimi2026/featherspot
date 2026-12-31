@@ -19,8 +19,8 @@ use librespot_core::{FileId, Session, SpotifyId, SpotifyUri};
 use librespot_metadata::album::AlbumType;
 use librespot_metadata::image::Images;
 use librespot_metadata::{
-    Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Playlist as LsPlaylist,
-    Show as LsShow, Track as LsTrack,
+    Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Show as LsShow,
+    Track as LsTrack,
 };
 use librespot_protocol::playlist4_external::SelectedListContent as ProtoSelectedListContent;
 use protobuf::{CodedInputStream, CodedOutputStream, Message};
@@ -220,30 +220,44 @@ async fn rootlist_playlist_ids(session: &Session, limit: usize) -> Result<Vec<Sp
     Ok(ids)
 }
 
+fn proto_playlist_thumbnail(proto: &ProtoSelectedListContent) -> Option<String> {
+    proto
+        .attributes
+        .picture_size
+        .iter()
+        .find_map(|p| normalize_image_uri(Some(p.url().to_owned())))
+        .or_else(|| {
+            let pic = proto.attributes.picture();
+            (!pic.is_empty())
+                .then(|| FileId::from_raw(pic))
+                .and_then(|fid| image_url(&fid))
+        })
+}
+
 async fn playlist_summary_from_id(
     session: &Session,
     id: SpotifyId,
     me: &str,
 ) -> Option<PlaylistSummary> {
     let base62 = id.to_base62().ok()?;
-    let uri = SpotifyUri::Playlist { user: None, id };
-    let pl = LsPlaylist::get(session, &uri).await.ok()?;
-    let thumbnail = pl
-        .attributes
-        .picture_sizes
-        .iter()
-        .find_map(|p| normalize_image_uri(Some(p.url.clone())))
-        .or_else(|| {
-            (!pl.attributes.picture.is_empty())
-                .then(|| FileId::from_raw(&pl.attributes.picture))
-                .and_then(|fid| image_url(&fid))
-        });
-    let owned = !me.is_empty();
+    let bytes = session.spclient().get_playlist(&id).await.ok()?;
+    let proto = ProtoSelectedListContent::parse_from_bytes(&bytes).ok()?;
+    let thumbnail = proto_playlist_thumbnail(&proto);
+    let owner = proto.owner_username();
+    let owned = !me.is_empty() && (owner.is_empty() || owner == me);
+    let author = if !owner.is_empty() {
+        Some(owner.to_owned())
+    } else if !me.is_empty() {
+        Some(me.to_owned())
+    } else {
+        None
+    };
+    let len = proto.length();
     Some(PlaylistSummary {
         id: PlaylistId(base62),
-        title: pl.attributes.name,
-        author: (!me.is_empty()).then(|| me.to_owned()),
-        count: (pl.length >= 0).then_some(pl.length as u32),
+        title: proto.attributes.name().to_owned(),
+        author,
+        count: (len >= 0).then_some(len as u32),
         views: None,
         avatar: None,
         thumbnail,
@@ -370,27 +384,31 @@ async fn fetch_tracks_concurrent(session: &Session, uris: Vec<SpotifyUri>) -> Ve
 
 pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, ApiError> {
     let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
-    let uri = SpotifyUri::Playlist { user: None, id: sid };
-    let pl = LsPlaylist::get(session, &uri)
-        .await
-        .map_err(|e| ApiError::Network(format!("spclient playlist: {e}")))?;
+    let bytes = match session.spclient().get_playlist(&sid).await {
+        Ok(b) => b,
+        Err(e) => {
+            log::warn!("spclient playlist({}) failed: {e}", id.0);
+            return Err(ApiError::Network(format!("spclient playlist: {e}")));
+        }
+    };
+    let proto = ProtoSelectedListContent::parse_from_bytes(&bytes)
+        .map_err(|e| ApiError::Parse(format!("spclient playlist proto: {e}")))?;
 
-    let thumbnail = pl
-        .attributes
-        .picture_sizes
+    let thumbnail = proto_playlist_thumbnail(&proto);
+    let track_uris: Vec<SpotifyUri> = proto
+        .contents
+        .items
         .iter()
-        .find_map(|p| normalize_image_uri(Some(p.url.clone())))
-        .or_else(|| {
-            (!pl.attributes.picture.is_empty())
-                .then(|| FileId::from_raw(&pl.attributes.picture))
-                .and_then(|fid| image_url(&fid))
-        });
-
-    let track_uris: Vec<SpotifyUri> = pl
-        .tracks()
-        .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+        .filter_map(|item| {
+            let uri = item.uri();
+            if !uri.starts_with("spotify:track:") {
+                return None;
+            }
+            let tid = spotify_uri_to_id(uri)?;
+            let tsid = SpotifyId::from_base62(&tid).ok()?;
+            Some(SpotifyUri::Track { id: tsid })
+        })
         .take(100)
-        .cloned()
         .collect();
     let tracks = fetch_tracks_concurrent(session, track_uris).await;
     let entries = tracks
@@ -398,15 +416,19 @@ pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, Ap
         .map(|t| Some(EntryId(t.id.0.clone())))
         .collect();
 
+    let owner = proto.owner_username();
+    let me = session.username();
+    let owned = !me.is_empty() && owner == me;
+    let len = proto.length();
     let summary = PlaylistSummary {
         id: id.clone(),
-        title: pl.attributes.name,
-        author: None,
-        count: (pl.length >= 0).then_some(pl.length as u32),
+        title: proto.attributes.name().to_owned(),
+        author: (!owner.is_empty()).then(|| owner.to_owned()),
+        count: (len >= 0).then_some(len as u32),
         views: None,
         avatar: None,
         thumbnail,
-        owned: false,
+        owned,
         web_only: false,
     };
 
@@ -421,7 +443,7 @@ pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, Ap
         added: Vec::new(),
         gone: 0,
         gone_at: Vec::new(),
-        editable: false,
+        editable: owned,
         privacy: None,
         saved: None,
     })
@@ -925,12 +947,22 @@ pub async fn radio(
     })
 }
 
-fn encode_page_request(username: &str, set: &str, limit: i32) -> Vec<u8> {
+fn encode_page_request(
+    username: &str,
+    set: &str,
+    pagination_token: Option<&str>,
+    limit: i32,
+) -> Vec<u8> {
     let mut buf = Vec::new();
     {
         let mut os = CodedOutputStream::vec(&mut buf);
         let _ = os.write_string(1, username);
         let _ = os.write_string(2, set);
+        if let Some(tok) = pagination_token
+            && !tok.is_empty()
+        {
+            let _ = os.write_string(3, tok);
+        }
         if limit > 0 {
             let _ = os.write_int32(4, limit);
         }
@@ -963,9 +995,10 @@ fn encode_write_request(username: &str, set: &str, uri: &str, added_at: i32, is_
     buf
 }
 
-fn decode_page_response_uris(bytes: &[u8]) -> Result<Vec<String>, ApiError> {
+fn decode_page_response(bytes: &[u8]) -> Result<(Vec<String>, Option<String>), ApiError> {
     let mut is = CodedInputStream::from_bytes(bytes);
     let mut uris = Vec::new();
+    let mut next_token = None;
     while let Some(tag) = is
         .read_raw_tag_or_eof()
         .map_err(|e| ApiError::Parse(format!("collection proto tag: {e}")))?
@@ -1005,38 +1038,60 @@ fn decode_page_response_uris(bytes: &[u8]) -> Result<Vec<String>, ApiError> {
             if !removed && !uri.is_empty() {
                 uris.push(uri);
             }
+        } else if field == 2 && wire == protobuf::rt::WireType::LengthDelimited {
+            let tok = is
+                .read_string()
+                .map_err(|e| ApiError::Parse(format!("collection next_page_token: {e}")))?;
+            if !tok.is_empty() {
+                next_token = Some(tok);
+            }
         } else {
             let _ = is.skip_field(wire);
         }
     }
-    Ok(uris)
+    Ok((uris, next_token))
 }
 
-async fn collection_uris(session: &Session, set: &str, limit: i32) -> Result<Vec<String>, ApiError> {
+async fn collection_uris(
+    session: &Session,
+    set: &str,
+    page_size: i32,
+    max_pages: usize,
+) -> Result<Vec<String>, ApiError> {
     let username = session.username();
     if username.is_empty() {
         return Err(ApiError::AuthExpired);
     }
-    let body = encode_page_request(&username, set, limit);
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/x-protobuf"),
-    );
-    let bytes = session
-        .spclient()
-        .request(
-            &reqwest::Method::POST,
-            "/collection/v2/paging",
-            Some(headers),
-            Some(&body),
-        )
-        .await
-        .map_err(|e| {
-            log::warn!("spclient collection({set}) failed: {e}");
-            ApiError::Network(format!("spclient collection({set}): {e}"))
-        })?;
-    decode_page_response_uris(&bytes)
+    let mut all = Vec::new();
+    let mut token: Option<String> = None;
+    for _ in 0..max_pages {
+        let body = encode_page_request(&username, set, token.as_deref(), page_size);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static("application/x-protobuf"),
+        );
+        let bytes = session
+            .spclient()
+            .request(
+                &reqwest::Method::POST,
+                "/collection/v2/paging",
+                Some(headers),
+                Some(&body),
+            )
+            .await
+            .map_err(|e| {
+                log::warn!("spclient collection({set}) failed: {e}");
+                ApiError::Network(format!("spclient collection({set}): {e}"))
+            })?;
+        let (page, next) = decode_page_response(&bytes)?;
+        all.extend(page);
+        match next {
+            Some(tok) if !tok.is_empty() => token = Some(tok),
+            _ => break,
+        }
+    }
+    Ok(all)
 }
 
 pub async fn collection_write(
@@ -1073,9 +1128,11 @@ pub async fn collection_write(
 }
 
 pub async fn liked_songs(session: &Session) -> Result<LibraryRead<Vec<Track>>, ApiError> {
-    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 100)
+    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 200, 3)
         .await?
         .into_iter()
+        .filter(|u| u.starts_with("spotify:track:"))
+        .take(100)
         .filter_map(|u| {
             let id = spotify_uri_to_id(&u)?;
             let sid = SpotifyId::from_base62(&id).ok()?;
@@ -1091,9 +1148,12 @@ pub async fn liked_songs(session: &Session) -> Result<LibraryRead<Vec<Track>>, A
 }
 
 pub async fn library_albums(session: &Session) -> Result<LibraryRead<Vec<AlbumSummary>>, ApiError> {
-    let uris: Vec<SpotifyUri> = collection_uris(session, "albums", 100)
+    // Spotify stores saved albums in the unified "collection" set as `spotify:album:<id>` URIs.
+    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 300, 10)
         .await?
         .into_iter()
+        .filter(|u| u.starts_with("spotify:album:"))
+        .take(100)
         .filter_map(|u| {
             let id = spotify_uri_to_id(&u)?;
             let sid = SpotifyId::from_base62(&id).ok()?;
@@ -1129,9 +1189,11 @@ pub async fn library_albums(session: &Session) -> Result<LibraryRead<Vec<AlbumSu
 pub async fn library_podcasts(
     session: &Session,
 ) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
-    let uris: Vec<SpotifyUri> = collection_uris(session, "shows", 100)
+    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 300, 10)
         .await?
         .into_iter()
+        .filter(|u| u.starts_with("spotify:show:"))
+        .take(100)
         .filter_map(|u| {
             let id = spotify_uri_to_id(&u)?;
             let sid = SpotifyId::from_base62(&id).ok()?;
@@ -1176,49 +1238,51 @@ pub async fn library_podcasts(
 }
 
 pub async fn library_artists(session: &Session) -> Result<LibraryRead<Vec<ArtistSummary>>, ApiError> {
-    if let Ok(uris) = collection_uris(session, "artist", 100).await
-        && !uris.is_empty()
-    {
+    if let Ok(uris) = collection_uris(session, "collection", 200, 3).await {
         let parsed: Vec<SpotifyUri> = uris
             .into_iter()
+            .filter(|u| u.starts_with("spotify:artist:"))
+            .take(100)
             .filter_map(|u| {
                 let id = spotify_uri_to_id(&u)?;
                 let sid = SpotifyId::from_base62(&id).ok()?;
                 Some(SpotifyUri::Artist { id: sid })
             })
             .collect();
-        let mut out = vec![None; parsed.len()];
-        let mut set = JoinSet::new();
-        let mut iter = parsed.into_iter().enumerate();
-        loop {
-            while set.len() < MAX_CONCURRENT
-                && let Some((idx, uri)) = iter.next()
-            {
-                let sess = session.clone();
-                set.spawn(async move {
-                    let ar = LsArtist::get(&sess, &uri).await.ok()?;
-                    let id = uri_base62(&ar.id)?;
-                    Some((
-                        idx,
-                        ArtistSummary {
-                            id: ArtistId(id),
-                            name: ar.name,
-                            thumbnail: best_meta_image(&ar.portraits)
-                                .or_else(|| best_meta_image(&ar.portrait_group)),
-                        },
-                    ))
-                });
+        if !parsed.is_empty() {
+            let mut out = vec![None; parsed.len()];
+            let mut set = JoinSet::new();
+            let mut iter = parsed.into_iter().enumerate();
+            loop {
+                while set.len() < MAX_CONCURRENT
+                    && let Some((idx, uri)) = iter.next()
+                {
+                    let sess = session.clone();
+                    set.spawn(async move {
+                        let ar = LsArtist::get(&sess, &uri).await.ok()?;
+                        let id = uri_base62(&ar.id)?;
+                        Some((
+                            idx,
+                            ArtistSummary {
+                                id: ArtistId(id),
+                                name: ar.name,
+                                thumbnail: best_meta_image(&ar.portraits)
+                                    .or_else(|| best_meta_image(&ar.portrait_group)),
+                            },
+                        ))
+                    });
+                }
+                let Some(res) = set.join_next().await else {
+                    break;
+                };
+                if let Ok(Some((idx, sum))) = res {
+                    out[idx] = Some(sum);
+                }
             }
-            let Some(res) = set.join_next().await else {
-                break;
-            };
-            if let Ok(Some((idx, sum))) = res {
-                out[idx] = Some(sum);
+            let rows: Vec<ArtistSummary> = out.into_iter().flatten().collect();
+            if !rows.is_empty() {
+                return Ok(LibraryRead::complete(rows));
             }
-        }
-        let rows: Vec<ArtistSummary> = out.into_iter().flatten().collect();
-        if !rows.is_empty() {
-            return Ok(LibraryRead::complete(rows));
         }
     }
     let profile = fetch_profile(session).await?;
