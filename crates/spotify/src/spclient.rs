@@ -477,6 +477,40 @@ async fn show_as_playlist(session: &Session, id: &PlaylistId, sid: SpotifyId) ->
 }
 
 pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, ApiError> {
+    if matches!(id.0.as_str(), "LM" | "VLLM") {
+        let liked = liked_songs(session).await?;
+        let tracks = liked.rows;
+        let entries = tracks
+            .iter()
+            .map(|t| Some(EntryId(t.id.0.clone())))
+            .collect();
+        let summary = PlaylistSummary {
+            id: id.clone(),
+            title: "Liked songs".into(),
+            author: None,
+            count: Some(tracks.len() as u32),
+            views: None,
+            avatar: None,
+            thumbnail: tracks.first().and_then(|t| t.thumbnail.clone()),
+            owned: true,
+            web_only: false,
+        };
+        return Ok(Playlist {
+            show_order: None,
+            from_show_card: false,
+            summary,
+            tracks,
+            pages: 1,
+            missing_shelf: false,
+            entries,
+            added: Vec::new(),
+            gone: 0,
+            gone_at: Vec::new(),
+            editable: false,
+            privacy: None,
+            saved: None,
+        });
+    }
     let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
     let bytes = match session.spclient().get_playlist(&sid).await {
         Ok(b) => b,
