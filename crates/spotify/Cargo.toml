@@ -1,0 +1,39 @@
+[package]
+name = "featherspot-spotify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Spotify authentication, Web API catalog, and librespot audio streaming for featherspot"
+publish = false
+
+[dependencies]
+featherplay-core = { path = "../core" }
+featherplay-proxy = { path = "../proxy" }
+featherplay-ytm = { path = "../ytm" }
+librespot-audio = { workspace = true }
+librespot-core = { workspace = true }
+librespot-metadata = { workspace = true }
+librespot-oauth = { workspace = true }
+librespot-protocol = { workspace = true }
+log = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt-multi-thread", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+librespot-audio = { workspace = true, features = ["native-tls"] }
+librespot-core = { workspace = true, features = ["native-tls"] }
+librespot-metadata = { workspace = true, features = ["native-tls"] }
+librespot-oauth = { workspace = true, features = ["native-tls"] }
+
+[target.'cfg(not(windows))'.dependencies]
+librespot-audio = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+librespot-core = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+librespot-metadata = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+librespot-oauth = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+
+[lints]
+workspace = true
