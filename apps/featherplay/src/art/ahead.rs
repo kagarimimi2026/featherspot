@@ -45,7 +45,7 @@ fn wanted(s: &State) -> Option<([Option<&str>; 2], u32)> {
         || !s.signed_in
         || crate::account::pending(s)
         || crate::lyrics::karaoke(s)
-        || !matches!(&*s.source(), Source::Live(_))
+        || !matches!(&*s.source(), Source::Live(_) | Source::Spotify(_))
     {
         return None;
     }

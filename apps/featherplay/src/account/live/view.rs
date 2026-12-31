@@ -32,8 +32,8 @@ pub(in crate::account) fn page(s: &State, width: f32, gutter: f32) -> Option<El>
         Now::SigningOut => Step::Wait(super::SIGNING_OUT, false),
         Now::Manage | Now::ConfirmOut => match source {
             Source::Unreachable => Step::Offline,
-            Source::Live(_) if a.ask => Step::Choose(people(s)),
-            Source::Live(_) => Step::Account(people(s)),
+            Source::Live(_) | Source::Spotify(_) if a.ask => Step::Choose(people(s)),
+            Source::Live(_) | Source::Spotify(_) => Step::Account(people(s)),
             _ => Step::Ways(ways(s, source)),
         },
     };
@@ -50,19 +50,19 @@ pub(in crate::account) fn page(s: &State, width: f32, gutter: f32) -> Option<El>
 fn storage(secret: bool) -> &'static str {
     if !secret {
         /* tr */
-        "featherplay can't save your sign-in on this PC. It lasts until featherplay closes."
+        "featherspot can't save your sign-in on this PC. It lasts until featherspot closes."
     } else if cfg!(windows) {
-        "featherplay never sees your password. It keeps only the session, in Windows Credential Manager, and you can sign out any time."
+        "featherspot never sees your password. It keeps only the session, in Windows Credential Manager, and you can sign out any time."
     } else if cfg!(target_os = "macos") {
-        "featherplay never sees your password. It keeps only the session, in your login keychain, and you can sign out any time."
+        "featherspot never sees your password. It keeps only the session, in your login keychain, and you can sign out any time."
     } else {
-        "featherplay never sees your password. It keeps only the session, in your keyring, and you can sign out any time."
+        "featherspot never sees your password. It keeps only the session, in your keyring, and you can sign out any time."
     }
 }
 
 fn ways<'a>(s: &'a State, source: &Source) -> Ways<'a> {
     let a = &s.account;
-    let switching = matches!(source, Source::Live(_));
+    let switching = matches!(source, Source::Live(_) | Source::Spotify(_));
     let offers = a.offers.as_ref();
     Ways {
         intro: if a.expired {
@@ -70,11 +70,11 @@ fn ways<'a>(s: &'a State, source: &Source) -> Ways<'a> {
             "Your session expired. Sign in again to restore your library."
         } else if switching {
             /* tr */
-            "Signing in replaces the account shared by your featherplay profiles on this PC."
+            "Signing in replaces the account shared by your featherspot profiles on this PC."
         } else {
             page::INTRO
         },
-        google: cfg!(windows),
+        google: false,
         browsers: offers.map(|offers| {
             let one = |o: &super::browser::Offer| Browser {
                 name: o.browser.name,

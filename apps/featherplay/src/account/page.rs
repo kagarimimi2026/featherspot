@@ -259,7 +259,6 @@ impl Draw<'_> {
         } else {
             self.plain("account-guest", "Continue without signing in", Act::Guest)
         };
-        let choices = self.browsers(of).key("account-methods");
         let promise = self
             .promise(page.storage)
             .map(|p| p.key("account-privacy").pt(12.));
@@ -272,17 +271,7 @@ impl Draw<'_> {
             .pt(20.)
             .child(spotify)
             .child(last);
-        if of.google {
-            let google = self.plain("account-window", "Sign in with Google", Act::Google);
-            base.child(primary)
-                .children(promise)
-                .child(row().pt(8.).ml(-14.).child(google))
-                .child(choices.mt(16.))
-        } else {
-            base.child(primary)
-                .children(promise)
-                .child(choices.mt(24.))
-        }
+        base.child(primary).children(promise)
     }
 
     fn window_action(&self, key: &str, name: &'static str, action: Act) -> El {

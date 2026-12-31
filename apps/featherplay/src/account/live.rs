@@ -379,7 +379,9 @@ pub(crate) fn enter(s: &mut State) {
     }
     match s.account.source.as_deref() {
         Some(Source::SignedOut(_)) => methods(s),
-        Some(Source::Live(_)) if s.account.loading.is_none() && s.account.identities.is_empty() => {
+        Some(Source::Live(_) | Source::Spotify(_))
+            if s.account.loading.is_none() && s.account.identities.is_empty() =>
+        {
             load(s)
         }
         _ => {}
@@ -445,9 +447,12 @@ fn follow(s: &mut State, event: &UiEvent) {
             let a = &mut s.account;
             // A connection that comes back brings nobody else.
             let same = same(a.source.as_deref(), &source);
+            let was_checking = a.step == Step::Checking;
             let accepted = a.step == Step::Accepted;
             // A connection can come back with a login that replaced this one elsewhere.
-            let replaced = lost && !accepted && matches!(source.as_ref(), Source::Live(_));
+            let replaced = lost
+                && !accepted
+                && matches!(source.as_ref(), Source::Live(_) | Source::Spotify(_));
             let show_unsaved = a.show_unsaved_notice();
             a.cancel();
             a.source = Some(source.clone());
@@ -457,23 +462,24 @@ fn follow(s: &mut State, event: &UiEvent) {
             }
             a.show_paste = false;
             a.offers = None;
-            if matches!(source.as_ref(), Source::Live(_)) {
+            if matches!(source.as_ref(), Source::Live(_) | Source::Spotify(_)) {
                 a.expired = false;
                 if show_unsaved {
                     s.notice(
-                        s.tr("featherplay couldn't save your sign-in. It lasts until featherplay closes."),
+                        s.tr("featherspot couldn't save your sign-in. It lasts until featherspot closes."),
                     );
                 }
             } else {
                 a.ask = false;
                 a.unsaved = false;
             }
-            if accepted {
+            if accepted || (was_checking && matches!(source.as_ref(), Source::Spotify(_))) {
                 // State::event enters this page after dispatch. Don't start
                 // it twice or add the completed picker to Back history.
-                s.show(Page::Library);
-                if !show_unsaved && let Some(name) = crate::account::who(&people(s)) {
-                    let message = Message::of(name, s.tr("Signed in")).done();
+                s.show(Page::Home);
+                learn(s);
+                if !show_unsaved {
+                    let message = Message::of(s.tr("Spotify"), s.tr("Signed in")).done();
                     s.tell(message.glyph(Glyph::Artist));
                 }
             } else if s.page == Page::Account {
@@ -525,8 +531,15 @@ fn acts_as(list: &mut [AccountIdentity], info: &AccountInfo) {
 }
 
 fn same(old: Option<&Source>, new: &Source) -> bool {
-    matches!((old, new), (Some(Source::Live(old)), Source::Live(new))
-        if old.session_number() == new.session_number() && old.identity() == new.identity())
+    match (old, new) {
+        (Some(Source::Live(old)), Source::Live(new)) => {
+            old.session_number() == new.session_number() && old.identity() == new.identity()
+        }
+        (Some(Source::Spotify(old)), Source::Spotify(new)) => {
+            old.account_key() == new.account_key()
+        }
+        _ => false,
+    }
 }
 
 /// The sidebar's name for who is signed in, asked for once and after what the page needs.
@@ -544,10 +557,11 @@ fn read(s: &mut State, after: std::time::Duration) {
     let Some(source) = s.account.source.clone() else {
         return;
     };
-    let Source::Live(api) = source.as_ref() else {
-        return;
+    let identity = match source.as_ref() {
+        Source::Live(api) => api.identity().clone(),
+        Source::Spotify(_) => Identity::default(),
+        _ => return,
     };
-    let identity = api.identity().clone();
     let ask = s.account.ask;
     s.account.transition(Step::Manage);
     let revision = s.account.revision;
