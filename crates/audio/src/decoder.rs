@@ -41,7 +41,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptio
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::TimeBase;
-use symphonia::default::codecs::AacDecoder;
+use symphonia::default::codecs::{AacDecoder, VorbisDecoder};
 
 use crate::media::Media;
 use crate::opus::OpusTrack;
@@ -50,6 +50,7 @@ use crate::opus::OpusTrack;
 static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     let mut codecs = CodecRegistry::new();
     codecs.register_all::<AacDecoder>();
+    codecs.register_all::<VorbisDecoder>();
     codecs
 });
 
