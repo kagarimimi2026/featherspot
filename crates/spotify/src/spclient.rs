@@ -18,9 +18,12 @@ use featherplay_ytm::{
 use librespot_core::{FileId, Session, SpotifyId, SpotifyUri};
 use librespot_metadata::album::AlbumType;
 use librespot_metadata::image::Images;
-use librespot_metadata::{Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Playlist as LsPlaylist, Track as LsTrack};
+use librespot_metadata::{
+    Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Playlist as LsPlaylist,
+    Show as LsShow, Track as LsTrack,
+};
 use librespot_protocol::playlist4_external::SelectedListContent as ProtoSelectedListContent;
-use protobuf::Message;
+use protobuf::{CodedInputStream, CodedOutputStream, Message};
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
@@ -922,7 +925,302 @@ pub async fn radio(
     })
 }
 
+fn encode_page_request(username: &str, set: &str, limit: i32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    {
+        let mut os = CodedOutputStream::vec(&mut buf);
+        let _ = os.write_string(1, username);
+        let _ = os.write_string(2, set);
+        if limit > 0 {
+            let _ = os.write_int32(4, limit);
+        }
+        let _ = os.flush();
+    }
+    buf
+}
+
+fn encode_write_request(username: &str, set: &str, uri: &str, added_at: i32, is_removed: bool) -> Vec<u8> {
+    let mut item = Vec::new();
+    {
+        let mut os = CodedOutputStream::vec(&mut item);
+        let _ = os.write_string(1, uri);
+        if added_at > 0 {
+            let _ = os.write_int32(2, added_at);
+        }
+        if is_removed {
+            let _ = os.write_bool(3, true);
+        }
+        let _ = os.flush();
+    }
+    let mut buf = Vec::new();
+    {
+        let mut os = CodedOutputStream::vec(&mut buf);
+        let _ = os.write_string(1, username);
+        let _ = os.write_string(2, set);
+        let _ = os.write_bytes(3, &item);
+        let _ = os.flush();
+    }
+    buf
+}
+
+fn decode_page_response_uris(bytes: &[u8]) -> Result<Vec<String>, ApiError> {
+    let mut is = CodedInputStream::from_bytes(bytes);
+    let mut uris = Vec::new();
+    while let Some(tag) = is
+        .read_raw_tag_or_eof()
+        .map_err(|e| ApiError::Parse(format!("collection proto tag: {e}")))?
+    {
+        let field = tag >> 3;
+        let wire = protobuf::rt::WireType::new(tag & 0x7)
+            .ok_or_else(|| ApiError::Parse("collection wire type".into()))?;
+        if field == 1 && wire == protobuf::rt::WireType::LengthDelimited {
+            let item_bytes = is
+                .read_bytes()
+                .map_err(|e| ApiError::Parse(format!("collection item bytes: {e}")))?;
+            let mut item_is = CodedInputStream::from_bytes(&item_bytes);
+            let mut uri = String::new();
+            let mut removed = false;
+            while let Some(itag) = item_is
+                .read_raw_tag_or_eof()
+                .map_err(|e| ApiError::Parse(format!("collection item tag: {e}")))?
+            {
+                let iwire = protobuf::rt::WireType::new(itag & 0x7)
+                    .ok_or_else(|| ApiError::Parse("collection item wire type".into()))?;
+                match (itag >> 3, iwire) {
+                    (1, protobuf::rt::WireType::LengthDelimited) => {
+                        uri = item_is
+                            .read_string()
+                            .map_err(|e| ApiError::Parse(format!("collection uri: {e}")))?;
+                    }
+                    (3, protobuf::rt::WireType::Varint) => {
+                        removed = item_is
+                            .read_bool()
+                            .map_err(|e| ApiError::Parse(format!("collection removed: {e}")))?;
+                    }
+                    _ => {
+                        let _ = item_is.skip_field(iwire);
+                    }
+                }
+            }
+            if !removed && !uri.is_empty() {
+                uris.push(uri);
+            }
+        } else {
+            let _ = is.skip_field(wire);
+        }
+    }
+    Ok(uris)
+}
+
+async fn collection_uris(session: &Session, set: &str, limit: i32) -> Result<Vec<String>, ApiError> {
+    let username = session.username();
+    if username.is_empty() {
+        return Err(ApiError::AuthExpired);
+    }
+    let body = encode_page_request(&username, set, limit);
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::CONTENT_TYPE,
+        reqwest::header::HeaderValue::from_static("application/x-protobuf"),
+    );
+    let bytes = session
+        .spclient()
+        .request(
+            &reqwest::Method::POST,
+            "/collection/v2/paging",
+            Some(headers),
+            Some(&body),
+        )
+        .await
+        .map_err(|e| {
+            log::warn!("spclient collection({set}) failed: {e}");
+            ApiError::Network(format!("spclient collection({set}): {e}"))
+        })?;
+    decode_page_response_uris(&bytes)
+}
+
+pub async fn collection_write(
+    session: &Session,
+    set: &str,
+    uri: &str,
+    remove: bool,
+) -> Result<(), ApiError> {
+    let username = session.username();
+    if username.is_empty() {
+        return Err(ApiError::AuthExpired);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i32)
+        .unwrap_or(0);
+    let body = encode_write_request(&username, set, uri, now, remove);
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::CONTENT_TYPE,
+        reqwest::header::HeaderValue::from_static("application/x-protobuf"),
+    );
+    session
+        .spclient()
+        .request(
+            &reqwest::Method::POST,
+            "/collection/v2/write",
+            Some(headers),
+            Some(&body),
+        )
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient collection write({set}): {e}")))?;
+    Ok(())
+}
+
+pub async fn liked_songs(session: &Session) -> Result<LibraryRead<Vec<Track>>, ApiError> {
+    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 100)
+        .await?
+        .into_iter()
+        .filter_map(|u| {
+            let id = spotify_uri_to_id(&u)?;
+            let sid = SpotifyId::from_base62(&id).ok()?;
+            Some(SpotifyUri::Track { id: sid })
+        })
+        .collect();
+    let mut tracks = fetch_tracks_concurrent(session, uris).await;
+    for t in &mut tracks {
+        t.like = LikeStatus::Like;
+        t.like_known = true;
+    }
+    Ok(LibraryRead::complete(tracks))
+}
+
+pub async fn library_albums(session: &Session) -> Result<LibraryRead<Vec<AlbumSummary>>, ApiError> {
+    let uris: Vec<SpotifyUri> = collection_uris(session, "albums", 100)
+        .await?
+        .into_iter()
+        .filter_map(|u| {
+            let id = spotify_uri_to_id(&u)?;
+            let sid = SpotifyId::from_base62(&id).ok()?;
+            Some(SpotifyUri::Album { id: sid })
+        })
+        .collect();
+    let mut out = vec![None; uris.len()];
+    let mut set = JoinSet::new();
+    let mut iter = uris.into_iter().enumerate();
+    loop {
+        while set.len() < MAX_CONCURRENT
+            && let Some((idx, uri)) = iter.next()
+        {
+            let sess = session.clone();
+            set.spawn(async move {
+                let sum = LsAlbum::get(&sess, &uri)
+                    .await
+                    .ok()
+                    .and_then(|a| ls_album_summary(&a));
+                (idx, sum)
+            });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        if let Ok((idx, Some(sum))) = res {
+            out[idx] = Some(sum);
+        }
+    }
+    Ok(LibraryRead::complete(out.into_iter().flatten().collect()))
+}
+
+pub async fn library_podcasts(
+    session: &Session,
+) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
+    let uris: Vec<SpotifyUri> = collection_uris(session, "shows", 100)
+        .await?
+        .into_iter()
+        .filter_map(|u| {
+            let id = spotify_uri_to_id(&u)?;
+            let sid = SpotifyId::from_base62(&id).ok()?;
+            Some(SpotifyUri::Show { id: sid })
+        })
+        .collect();
+    let mut out = vec![None; uris.len()];
+    let mut set = JoinSet::new();
+    let mut iter = uris.into_iter().enumerate();
+    loop {
+        while set.len() < MAX_CONCURRENT
+            && let Some((idx, uri)) = iter.next()
+        {
+            let sess = session.clone();
+            set.spawn(async move {
+                let show = LsShow::get(&sess, &uri).await.ok()?;
+                let id = uri_base62(&show.id)?;
+                Some((
+                    idx,
+                    PlaylistSummary {
+                        id: PlaylistId(id),
+                        title: show.name,
+                        author: (!show.publisher.is_empty()).then_some(show.publisher),
+                        count: Some(show.episodes.len() as u32),
+                        views: None,
+                        avatar: None,
+                        thumbnail: best_meta_image(&show.covers),
+                        owned: false,
+                        web_only: false,
+                    },
+                ))
+            });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        if let Ok(Some((idx, sum))) = res {
+            out[idx] = Some(sum);
+        }
+    }
+    Ok(LibraryRead::complete(out.into_iter().flatten().collect()))
+}
+
 pub async fn library_artists(session: &Session) -> Result<LibraryRead<Vec<ArtistSummary>>, ApiError> {
+    if let Ok(uris) = collection_uris(session, "artist", 100).await
+        && !uris.is_empty()
+    {
+        let parsed: Vec<SpotifyUri> = uris
+            .into_iter()
+            .filter_map(|u| {
+                let id = spotify_uri_to_id(&u)?;
+                let sid = SpotifyId::from_base62(&id).ok()?;
+                Some(SpotifyUri::Artist { id: sid })
+            })
+            .collect();
+        let mut out = vec![None; parsed.len()];
+        let mut set = JoinSet::new();
+        let mut iter = parsed.into_iter().enumerate();
+        loop {
+            while set.len() < MAX_CONCURRENT
+                && let Some((idx, uri)) = iter.next()
+            {
+                let sess = session.clone();
+                set.spawn(async move {
+                    let ar = LsArtist::get(&sess, &uri).await.ok()?;
+                    let id = uri_base62(&ar.id)?;
+                    Some((
+                        idx,
+                        ArtistSummary {
+                            id: ArtistId(id),
+                            name: ar.name,
+                            thumbnail: best_meta_image(&ar.portraits)
+                                .or_else(|| best_meta_image(&ar.portrait_group)),
+                        },
+                    ))
+                });
+            }
+            let Some(res) = set.join_next().await else {
+                break;
+            };
+            if let Ok(Some((idx, sum))) = res {
+                out[idx] = Some(sum);
+            }
+        }
+        let rows: Vec<ArtistSummary> = out.into_iter().flatten().collect();
+        if !rows.is_empty() {
+            return Ok(LibraryRead::complete(rows));
+        }
+    }
     let profile = fetch_profile(session).await?;
     let rows: Vec<ArtistSummary> = profile
         .recently_played_artists

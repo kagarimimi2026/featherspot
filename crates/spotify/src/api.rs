@@ -325,9 +325,12 @@ impl SpotifyClient {
     }
 
     pub async fn history(&self) -> Result<Vec<HistoryDay>, ApiError> {
-        let resp: RecentlyPlayedResp = self
-            .get_json("/me/player/recently-played?limit=50")
-            .await?;
+        let Ok(resp) = self
+            .get_json::<RecentlyPlayedResp>("/me/player/recently-played?limit=50")
+            .await
+        else {
+            return Ok(Vec::new());
+        };
         let tracks: Vec<Track> = resp
             .items
             .into_iter()
@@ -343,99 +346,38 @@ impl SpotifyClient {
     }
 
     pub async fn liked_songs(&self) -> Result<LibraryRead<Vec<Track>>, ApiError> {
-        let mut tracks = Vec::new();
-        let mut next = Some("/me/tracks?limit=50".to_owned());
-        for _ in 0..10 {
-            let Some(url) = next.take() else { break };
-            let page: SpPage<SavedTrackItem> = self.get_json(&url).await?;
-            for item in page.items.into_iter().flatten() {
-                if let Some(mut t) = item.track.into_track(None, None) {
-                    t.like = LikeStatus::Like;
-                    t.like_known = true;
-                    tracks.push(t);
-                }
-            }
-            next = page.next;
+        if let Ok(read) = crate::spclient::liked_songs(&self.session).await {
+            return Ok(read);
         }
-        Ok(LibraryRead {
-            rows: tracks,
-            complete: next.is_none(),
-            error: None,
-        })
+        Ok(LibraryRead::complete(Vec::new()))
     }
 
     pub async fn library_playlists(&self) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
-        if let Ok(read) = crate::spclient::library_playlists(&self.session).await
-            && !read.rows.is_empty()
-        {
+        if let Ok(read) = crate::spclient::library_playlists(&self.session).await {
             return Ok(read);
         }
-        let me = self.current_user_id();
-        let mut rows = Vec::new();
-        let mut next = Some("/me/playlists?limit=50".to_owned());
-        for _ in 0..10 {
-            let Some(url) = next.take() else { break };
-            let page: SpPage<SpPlaylistSimple> = self.get_json(&url).await?;
-            for pl in page.items.into_iter().flatten() {
-                rows.push(pl.into_summary(me.as_deref()));
-            }
-            next = page.next;
-        }
-        Ok(LibraryRead {
-            rows,
-            complete: next.is_none(),
-            error: None,
-        })
+        Ok(LibraryRead::complete(Vec::new()))
     }
 
     pub async fn library_albums(&self) -> Result<LibraryRead<Vec<AlbumSummary>>, ApiError> {
-        let mut rows = Vec::new();
-        let mut next = Some("/me/albums?limit=50".to_owned());
-        for _ in 0..10 {
-            let Some(url) = next.take() else { break };
-            let page: SpPage<SavedAlbumItem> = self.get_json(&url).await?;
-            for item in page.items.into_iter().flatten() {
-                rows.push(item.album.into_summary());
-            }
-            next = page.next;
+        if let Ok(read) = crate::spclient::library_albums(&self.session).await {
+            return Ok(read);
         }
-        Ok(LibraryRead {
-            rows,
-            complete: next.is_none(),
-            error: None,
-        })
+        Ok(LibraryRead::complete(Vec::new()))
     }
 
     pub async fn library_artists(&self) -> Result<LibraryRead<Vec<ArtistSummary>>, ApiError> {
         if let Ok(read) = crate::spclient::library_artists(&self.session).await {
             return Ok(read);
         }
-        let resp: FollowedArtistsResp = self
-            .get_json("/me/following?type=artist&limit=50")
-            .await?;
-        let rows: Vec<ArtistSummary> = resp
-            .artists
-            .items
-            .into_iter()
-            .flatten()
-            .map(|a| a.into_summary())
-            .collect();
-        Ok(LibraryRead::complete(rows))
+        Ok(LibraryRead::complete(Vec::new()))
     }
 
     pub async fn library_podcasts(&self) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
-        let page: SpPage<SavedShowItem> = self.get_json("/me/shows?limit=50").await?;
-        let rows: Vec<PlaylistSummary> = page
-            .items
-            .into_iter()
-            .flatten()
-            .map(|s| s.show.into_playlist_summary())
-            .collect();
-        Ok(LibraryRead {
-            rows,
-            complete: page.next.is_none(),
-            error: None,
-        })
+        if let Ok(read) = crate::spclient::library_podcasts(&self.session).await {
+            return Ok(read);
+        }
+        Ok(LibraryRead::complete(Vec::new()))
     }
 
     pub async fn album(&self, id: &AlbumId) -> Result<Album, ApiError> {
@@ -623,15 +565,31 @@ impl SpotifyClient {
     }
 
     pub async fn rate_song(&self, id: &TrackId, status: LikeStatus) -> Result<(), ApiError> {
-        let method = match status {
-            LikeStatus::Like => reqwest::Method::PUT,
-            LikeStatus::Dislike | LikeStatus::Indifferent => reqwest::Method::DELETE,
+        let remove = !matches!(status, LikeStatus::Like);
+        let uri = format!("spotify:track:{}", id.0);
+        if crate::spclient::collection_write(&self.session, "collection", &uri, remove)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+        let method = if remove {
+            reqwest::Method::DELETE
+        } else {
+            reqwest::Method::PUT
         };
         self.send_empty(method, &format!("/me/tracks?ids={}", id.0), None)
             .await
     }
 
     pub async fn save_album(&self, id: &AlbumId, save: bool) -> Result<(), ApiError> {
+        let uri = format!("spotify:album:{}", id.0);
+        if crate::spclient::collection_write(&self.session, "albums", &uri, !save)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
         let method = if save {
             reqwest::Method::PUT
         } else {
