@@ -606,7 +606,7 @@ impl Draw<'_> {
             .children(switch.then(|| {
                 self.pill(
                     "account-switch",
-                    "Switch Google account",
+                    "Switch Spotify account",
                     false,
                     Act::Switch,
                 )

@@ -140,6 +140,24 @@ pub fn reusable_credentials(session: &Session) -> Credentials {
     }
 }
 
+/// Fetches a fresh OAuth access token using a stored refresh token.
+pub async fn refresh_oauth_token(refresh_token: &str) -> Result<(String, Option<String>, std::time::Duration), String> {
+    featherplay_proxy::ensure_crypto_provider();
+    let config = SessionConfig::default();
+    let client = OAuthClientBuilder::new(&config.client_id, REDIRECT_URI, SCOPES.to_vec())
+        .build()
+        .map_err(|e| format!("building Spotify OAuth client: {e}"))?;
+    let tok = client
+        .refresh_token_async(refresh_token)
+        .await
+        .map_err(|e| format!("refreshing Spotify OAuth token: {e}"))?;
+    let ttl = tok
+        .expires_at
+        .saturating_duration_since(std::time::Instant::now());
+    let next_refresh = (!tok.refresh_token.is_empty()).then_some(tok.refresh_token);
+    Ok((tok.access_token, next_refresh, ttl))
+}
+
 /// Fetches a valid Web API Bearer token from the session's `login5` manager.
 pub async fn bearer_token(session: &Session) -> Result<String, String> {
     session

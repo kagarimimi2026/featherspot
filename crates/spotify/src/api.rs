@@ -4,6 +4,7 @@
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use featherplay_core::model::{AlbumId, ArtistId, LikeStatus, PlaylistId, Track, TrackId};
 use featherplay_core::radio::RadioPage;
@@ -17,8 +18,9 @@ use featherplay_ytm::{
 use librespot_core::Session;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use tokio::sync::Mutex;
 
-use crate::auth::{self, StoredCredentials};
+use crate::auth::{self, OAuthResult, StoredCredentials};
 use crate::convert::{
     SpAlbumFull, SpAlbumSimple, SpArtist, SpCategory, SpPage, SpPlaylistFull, SpPlaylistSimple,
     SpPlaylistTrackItem, SpSearchResponse, SpShowSimple, SpTrack, SpUser, build_artist,
@@ -28,11 +30,18 @@ use crate::stream::{SpotifyStream, resolve_audio};
 
 const API_BASE: &str = "https://api.spotify.com/v1";
 
+struct OAuthTokenState {
+    access_token: Option<String>,
+    expires_at: Instant,
+    refresh_token: Option<String>,
+}
+
 /// Connected Spotify client holding a live `librespot` session and cached account info.
 #[derive(Clone)]
 pub struct SpotifyClient {
     session: Arc<Session>,
     user_id: Arc<RwLock<Option<String>>>,
+    oauth: Arc<Mutex<OAuthTokenState>>,
 }
 
 impl fmt::Debug for SpotifyClient {
@@ -45,25 +54,43 @@ impl fmt::Debug for SpotifyClient {
 
 impl SpotifyClient {
     pub fn from_session(session: Session) -> Self {
+        Self::new(session, None, None)
+    }
+
+    pub fn from_oauth(res: OAuthResult) -> (Self, StoredCredentials) {
+        let refresh = res.stored.refresh_token.clone();
+        let client = Self::new(res.session, Some(res.access_token), refresh);
+        (client, res.stored)
+    }
+
+    fn new(session: Session, access_token: Option<String>, refresh_token: Option<String>) -> Self {
         let username = session.username();
         let initial = (!username.is_empty()).then_some(username);
+        let expires_at = if access_token.is_some() {
+            Instant::now() + Duration::from_secs(3300)
+        } else {
+            Instant::now()
+        };
         Self {
             session: Arc::new(session),
             user_id: Arc::new(RwLock::new(initial)),
+            oauth: Arc::new(Mutex::new(OAuthTokenState {
+                access_token,
+                expires_at,
+                refresh_token,
+            })),
         }
     }
 
     pub async fn connect_stored(stored: &StoredCredentials) -> Result<Self, ApiError> {
-        let session = auth::connect_stored(stored)
-            .await
-            .map_err(|e| {
-                if e.contains("BadCredentials") || e.contains("expired") || e.contains("401") {
-                    ApiError::AuthExpired
-                } else {
-                    ApiError::Network(e)
-                }
-            })?;
-        Ok(Self::from_session(session))
+        let session = auth::connect_stored(stored).await.map_err(|e| {
+            if e.contains("BadCredentials") || e.contains("expired") || e.contains("401") {
+                ApiError::AuthExpired
+            } else {
+                ApiError::Network(e)
+            }
+        })?;
+        Ok(Self::new(session, None, stored.refresh_token.clone()))
     }
 
     pub fn session(&self) -> &Session {
@@ -91,7 +118,30 @@ impl SpotifyClient {
     }
 
     async fn token(&self) -> Result<String, ApiError> {
+        let mut state = self.oauth.lock().await;
+        if let Some(tok) = &state.access_token
+            && Instant::now() + Duration::from_secs(60) < state.expires_at
+        {
+            return Ok(tok.clone());
+        }
+        if let Some(refresh) = state.refresh_token.clone() {
+            match auth::refresh_oauth_token(&refresh).await {
+                Ok((access, next_refresh, ttl)) => {
+                    state.access_token = Some(access.clone());
+                    state.expires_at = Instant::now() + ttl;
+                    if let Some(nr) = next_refresh {
+                        state.refresh_token = Some(nr);
+                    }
+                    return Ok(access);
+                }
+                Err(e) => {
+                    log::warn!("spotify oauth refresh failed, falling back to login5: {e}");
+                }
+            }
+        }
+        drop(state);
         auth::bearer_token(&self.session).await.map_err(|e| {
+            log::warn!("spotify login5 token failed: {e}");
             if e.contains("NoStoredCredentials") || e.contains("FaultyRequest") {
                 ApiError::AuthExpired
             } else {
@@ -113,7 +163,11 @@ impl SpotifyClient {
             .send()
             .await
             .map_err(|e| ApiError::Network(format!("error sending request: {e}")))?;
-        parse_response(resp).await
+        let res = parse_response(resp).await;
+        if let Err(ref e) = res {
+            log::warn!("spotify GET {path_and_query}: {e}");
+        }
+        res
     }
 
     async fn send_empty(

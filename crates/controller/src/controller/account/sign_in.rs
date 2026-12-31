@@ -251,8 +251,8 @@ impl Controller {
         crate::task::spawn_detached(async move {
             let outcome = match featherspot_spotify::oauth_login().await {
                 Ok(res) => {
-                    let client = featherspot_spotify::SpotifyClient::from_session(res.session);
-                    let json = match res.stored.to_json() {
+                    let (client, stored) = featherspot_spotify::SpotifyClient::from_oauth(res);
+                    let json = match stored.to_json() {
                         Ok(j) => j,
                         Err(e) => {
                             let _ = tx.send(Msg::Account(AccountMsg::SpotifySignedIn(Err(e))));

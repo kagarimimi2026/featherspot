@@ -76,7 +76,7 @@ pub(super) fn menu(s: &State) -> El {
         .child(menu::line(look))
         .child(command(
             "account-menu-switch",
-            &s.tr("Switch Google account"),
+            &s.tr("Switch Spotify account"),
             Glyph::SwitchAccount,
             Act::Switch,
         ))
@@ -168,7 +168,7 @@ fn account_names_and_commands_share_one_column() {
         "@marenholt",
         "Harbour Kitchen",
         "Maren, tapes",
-        "Switch Google account",
+        "Switch Spotify account",
         "Sign out",
     ] {
         let line = all
