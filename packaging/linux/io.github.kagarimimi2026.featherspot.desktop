@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=featherspot
+GenericName=Music Player
+Comment=A light native player for Spotify
+Exec=featherspot %u
+Icon=io.github.kagarimimi2026.featherspot
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;spotify;scrobble;lyrics;
+MimeType=x-scheme-handler/featherspot;
+StartupNotify=true
+StartupWMClass=io.github.kagarimimi2026.featherspot

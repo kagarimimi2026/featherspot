@@ -30,7 +30,7 @@ use crate::common::tray::drawings;
 pub const TIMED_TOOLTIP: bool = false;
 
 /// The item's id and title, which desktops show in their lists of tray items.
-const NAME: &str = "featherplay";
+const NAME: &str = "featherspot";
 
 /// Whether a desktop's tray shows the icon now: `supports(Feature::Tray)`.
 static SHOWN: AtomicBool = AtomicBool::new(false);
@@ -243,7 +243,7 @@ impl ksni::Tray for Item {
             menu.push(item(TrayChoice::LeaveRoom, room.label(), true));
             menu.push(MenuItem::Separator);
         }
-        menu.push(item(TrayChoice::Show, tr!("Show featherplay"), true));
+        menu.push(item(TrayChoice::Show, tr!("Show featherspot"), true));
         menu.push(item(TrayChoice::Quit, tr!("Quit"), true));
         menu
     }
@@ -393,7 +393,7 @@ mod tests {
         }
 
         let (tx, rx) = mpsc::channel();
-        let tray = Tray::new("featherplay\nNothing playing", move |ev| {
+        let tray = Tray::new("featherspot\nNothing playing", move |ev| {
             let _ = tx.send(ev);
         })
         .expect("the item registers");
@@ -438,7 +438,7 @@ mod tests {
                 "This song",
                 "Like",
                 "Not for me",
-                "Show featherplay",
+                "Show featherspot",
                 "Quit"
             ]
         );
@@ -458,11 +458,11 @@ mod tests {
 
         let show = labels
             .iter()
-            .find(|(_, l)| l == "Show featherplay")
+            .find(|(_, l)| l == "Show featherspot")
             .map(|(id, _)| *id)
-            .expect("Show featherplay");
+            .expect("Show featherspot");
         let () = block_on(menu.call("Event", &(show, "clicked", Variant::from(0i32), 0u32)))
-            .expect("a click on Show featherplay");
+            .expect("a click on Show featherspot");
         assert_eq!(next(), TrayEvent::Chose(TrayChoice::Show));
 
         block_on(bus.release_name(WATCHER)).expect("release the watcher");

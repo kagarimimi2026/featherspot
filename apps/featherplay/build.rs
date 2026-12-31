@@ -22,8 +22,8 @@ const SIZES: [(u32, &str); 6] = [
 /// the process DPI awareness at startup.
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="candygoogy.featherplay" version="{version}.0" processorArchitecture="*"/>
-  <description>featherplay</description>
+  <assemblyIdentity type="win32" name="kagarimimi2026.featherspot" version="{version}.0" processorArchitecture="*"/>
+  <description>featherspot</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
@@ -59,13 +59,13 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "candygoogy"
-      VALUE "FileDescription", "featherplay"
+      VALUE "CompanyName", "featherspot"
+      VALUE "FileDescription", "featherspot"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "featherplay"
-      VALUE "LegalCopyright", "Copyright (c) candygoogy. MIT licence."
-      VALUE "OriginalFilename", "featherplay.exe"
-      VALUE "ProductName", "featherplay"
+      VALUE "InternalName", "featherspot"
+      VALUE "LegalCopyright", "Copyright (c) candygoogy and featherspot contributors. MIT licence."
+      VALUE "OriginalFilename", "featherspot.exe"
+      VALUE "ProductName", "featherspot"
       VALUE "ProductVersion", "{version}"
     END
   END
@@ -180,7 +180,7 @@ fn main() {
                 .replace("{numbers}", &numbers),
     )
     .expect("write rc");
-    embed_resource::compile_for(&rc, ["featherplay"], embed_resource::NONE)
+    embed_resource::compile_for(&rc, ["featherspot"], embed_resource::NONE)
         .manifest_optional()
         .expect("compile the icon, manifest and version resources");
 }

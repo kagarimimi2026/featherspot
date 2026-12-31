@@ -33,7 +33,7 @@ pub(crate) fn app(state: State) -> App<State> {
         }),
         poll: Some(|s, _, tx| s.poll(tx)),
         on_key: Some(key),
-        ..AppSpec::without_init("featherplay", (1280., 800.), view)
+        ..AppSpec::without_init("featherspot", (1280., 800.), view)
     };
     #[cfg(target_os = "linux")]
     let integrated = !state.settings.system_title_bar;
@@ -528,7 +528,7 @@ impl Header {
             bar = bar.child(fold.icon(brand, x, 14.));
             // It is still there as the sidebar folds, and there already as that opens.
             if fold.labelled() && (self.named || self.rides) {
-                let name = title(t, "featherplay", 14.)
+                let name = title(t, "featherspot", 14.)
                     .key("wordmark")
                     .absolute(x + WORDMARK, 13.);
                 bar = bar.child(fold.fade().on(name));

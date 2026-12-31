@@ -27,5 +27,5 @@ pub use unix::*;
 fn runtime_dir() -> PathBuf {
     // SAFETY: getuid has no preconditions and can't fail.
     let uid = unsafe { libc::getuid() };
-    PathBuf::from(format!("/tmp/featherplay-{uid}"))
+    PathBuf::from(format!("/tmp/featherspot-{uid}"))
 }

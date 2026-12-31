@@ -1,11 +1,11 @@
 [package]
-name = "featherplay"
+name = "featherspot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "A native music player for Windows and Linux"
+description = "A native Spotify music player for Windows and Linux"
 publish = false
 
 [features]

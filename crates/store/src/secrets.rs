@@ -36,7 +36,7 @@ fn ensure_store() -> Result<(), Error> {
     Ok(())
 }
 
-const SERVICE: &str = "featherplay";
+const SERVICE: &str = "featherspot";
 const CHUNK: usize = credentials::MAX_SECRET_BYTES;
 const MAX_CHUNKS: usize = 64;
 

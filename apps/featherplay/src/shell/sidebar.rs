@@ -959,7 +959,7 @@ fn heading(s: &State, end: f32) -> El {
     el().absolute(0., 0.)
         .size(FULL, chrome::HEIGHT)
         .child(ui::brand(20.).absolute(12. + nav::ICON, 14.))
-        .child(ui::title(&s.theme, "featherplay", 14.).absolute(12. + WORD, 13.))
+        .child(ui::title(&s.theme, "featherspot", 14.).absolute(12. + WORD, 13.))
         .child(
             button::round(
                 &s.look,

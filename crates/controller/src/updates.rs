@@ -50,12 +50,10 @@ use install::{FetchError, Keys, Origin, Ready};
 pub use stamp::{Fetch, Stamp, stamp_path};
 
 /// The project's pages on GitHub; every URL opened from a reply must start with it.
-const PAGES: &str = "https://github.com/candygoogy/featherplay/";
-/// The website, opened instead of the release page when a release couldn't be verified:
-/// the page users know to download from, deployed apart from GitHub's releases. Its
-/// download links still lead to GitHub's files, for the version it was last deployed with.
-pub const SITE: &str = "https://featherplay.candygoogy.dev/";
-const LATEST: &str = "https://api.github.com/repos/candygoogy/featherplay/releases/latest";
+const PAGES: &str = "https://github.com/kagarimimi2026/featherspot/";
+/// The website, opened instead of the release page when a release couldn't be verified.
+pub const SITE: &str = "https://github.com/kagarimimi2026/featherspot/";
+const LATEST: &str = "https://api.github.com/repos/kagarimimi2026/featherspot/releases/latest";
 const SEARCH: &str = "https://api.github.com/search/issues";
 /// The title of the issue the maintainer opens by hand once playback is confirmed broken for
 /// everyone (RELEASING.md, "When playback breaks"). No workflow opens it: the daily yt-dlp
@@ -445,7 +443,7 @@ async fn fetch_latest(remote: &Remote) -> Result<Option<Release>, CheckError> {
 
 /// The page of the open "Playback broken" issue, if the maintainer opened one.
 async fn find_issue() -> Result<Option<String>, String> {
-    let query = format!("repo:candygoogy/featherplay is:issue is:open in:title \"{ISSUE_TITLE}\"");
+    let query = format!("repo:kagarimimi2026/featherspot is:issue is:open in:title \"{ISSUE_TITLE}\"");
     let params = [("q", query.as_str()), ("per_page", ISSUE_RESULTS)];
     let url = reqwest::Url::parse_with_params(SEARCH, params).map_err(|e| e.to_string())?;
     let resp = Origin::github()

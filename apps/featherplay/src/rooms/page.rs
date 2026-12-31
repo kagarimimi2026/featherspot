@@ -19,7 +19,7 @@ use crate::ui::tokens::{Type, radius, ring, space};
 use crate::ui::{self, Icon};
 
 const PRIVACY: &str =
-    "https://github.com/candygoogy/featherplay/blob/main/docs/privacy.md#listen-together";
+    "https://github.com/kagarimimi2026/featherspot/blob/main/docs/privacy.md#listen-together";
 /// From here the seats stand beside what else the page has.
 const BESIDE: f32 = 1000.;
 const BETWEEN: f32 = 40.;

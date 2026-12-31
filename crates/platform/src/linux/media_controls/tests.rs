@@ -144,7 +144,7 @@ fn live_mpris_shows_the_track_and_takes_commands() {
     let player = proxy(bus, PLAYER);
     assert_eq!(
         block_on(root.get_property::<String>("DesktopEntry")).unwrap(),
-        "dev.candygoogy.featherplay"
+        "io.github.kagarimimi2026.featherspot"
     );
     assert_eq!(
         block_on(player.get_property::<String>("PlaybackStatus")).unwrap(),

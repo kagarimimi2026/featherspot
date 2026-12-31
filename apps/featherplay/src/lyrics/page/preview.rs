@@ -170,7 +170,7 @@ pub(crate) fn app(state: Preview) -> App<Preview> {
         fonts: ui::FONTS,
         families: ui::FAMILIES,
         poll: Some(poll),
-        ..AppSpec::without_init("featherplay", (w, h), view)
+        ..AppSpec::without_init("featherspot", (w, h), view)
     };
     App::new(spec).with_state(state)
 }

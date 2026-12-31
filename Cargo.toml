@@ -8,8 +8,8 @@ exclude = ["vendor"]
 version = "0.14.1"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/candygoogy/featherplay"
-homepage = "https://featherplay.candygoogy.dev"
+repository = "https://github.com/kagarimimi2026/featherspot"
+homepage = "https://github.com/kagarimimi2026/featherspot#readme"
 
 # Every member opts in with `[lints] workspace = true`.
 [workspace.lints.rust]

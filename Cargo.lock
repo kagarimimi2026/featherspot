@@ -837,42 +837,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "featherplay"
-version = "0.14.1"
-dependencies = [
- "embed-resource",
- "featherplay-audio",
- "featherplay-controller",
- "featherplay-core",
- "featherplay-integrations",
- "featherplay-lyrics",
- "featherplay-platform",
- "featherplay-proxy",
- "featherplay-store",
- "featherplay-streams",
- "featherplay-ytm",
- "flate2",
- "image",
- "libc",
- "log",
- "proptest",
- "reqwest",
- "resvg",
- "rspolib",
- "rune",
- "rune-host",
- "rune-window",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "toml 1.1.8+spec-1.1.0",
- "tray-icon",
- "windows",
-]
-
-[[package]]
 name = "featherplay-audio"
 version = "0.14.1"
 dependencies = [
@@ -1111,6 +1075,42 @@ dependencies = [
  "sha1",
  "tokio",
  "ytmapi-rs",
+]
+
+[[package]]
+name = "featherspot"
+version = "0.14.1"
+dependencies = [
+ "embed-resource",
+ "featherplay-audio",
+ "featherplay-controller",
+ "featherplay-core",
+ "featherplay-integrations",
+ "featherplay-lyrics",
+ "featherplay-platform",
+ "featherplay-proxy",
+ "featherplay-store",
+ "featherplay-streams",
+ "featherplay-ytm",
+ "flate2",
+ "image",
+ "libc",
+ "log",
+ "proptest",
+ "reqwest",
+ "resvg",
+ "rspolib",
+ "rune",
+ "rune-host",
+ "rune-window",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml 1.1.8+spec-1.1.0",
+ "tray-icon",
+ "windows",
 ]
 
 [[package]]

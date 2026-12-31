@@ -44,7 +44,7 @@ use tokio::io::AsyncWriteExt;
 use super::{Asset, Release};
 
 /// Where every update download starts: the project's own release files.
-pub const DOWNLOADS: &str = "https://github.com/candygoogy/featherplay/releases/download/";
+pub const DOWNLOADS: &str = "https://github.com/kagarimimi2026/featherspot/releases/download/";
 /// The checksum file each release carries (`.github/workflows/release.yml`): `sha256sum`
 /// lines for the exes, the setups, the AppImages, the Linux archives and THIRD_PARTY.md.
 pub const SUMS: &str = "SHA256SUMS.txt";
@@ -1301,7 +1301,7 @@ pub(super) mod tests {
             "https://release-assets.githubusercontent.com/github-production-release-asset/1/2"
         ));
         assert!(ok(
-            "https://github.com/candygoogy/featherplay/releases/download/v0.2.0/SHA256SUMS.txt"
+            "https://github.com/kagarimimi2026/featherspot/releases/download/v0.2.0/SHA256SUMS.txt"
         ));
         assert!(!ok("http://release-assets.githubusercontent.com/x"));
         assert!(!ok(

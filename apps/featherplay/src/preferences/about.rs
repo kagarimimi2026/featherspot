@@ -34,11 +34,11 @@ pub(super) fn version(f: &Form<'_>) -> El {
         .flex_basis(0.)
         .min_w(0.)
         .child(parts::words(
-            &format!("featherplay {}", env!("CARGO_PKG_VERSION")),
+            &format!("featherspot {}", env!("CARGO_PKG_VERSION")),
             Type::SettingTitle,
             look.ink,
         ))
-        .child(f.note(&f.tr("A fast, lightweight desktop player for YouTube Music.")));
+        .child(f.note(&f.tr("A fast, lightweight desktop player for Spotify.")));
     let links = row().gap(16.).shrink().children([
         link(
             "pref-site",
@@ -127,7 +127,7 @@ fn credits() -> Vec<Credit> {
         .collect::<Vec<_>>()
         .join("\n");
     let mut all = vec![
-        credit("featherplay", "MIT License", Some(MIT)),
+        credit("featherspot (forked from featherplay)", "MIT License", Some(MIT)),
         credit("Rune", "MIT License", Some(&rune)),
         credit(
             "Manrope",
@@ -290,7 +290,7 @@ pub(super) fn licences(f: &Form<'_>) -> El {
         .w_full()
         .children(credits().into_iter().enumerate().map(one))
         .child(
-            f.note(&f.tr("featherplay is not affiliated with Google or YouTube."))
+            f.note(&f.tr("featherspot is not affiliated with Spotify."))
                 .pt(8.),
         )
 }

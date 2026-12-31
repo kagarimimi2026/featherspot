@@ -18,7 +18,7 @@ use crate::NowPlaying;
 /// and the whole text keeps within what Windows keeps.
 pub fn tooltip_text(np: Option<&NowPlaying>, at: Duration) -> String {
     let Some(np) = np else {
-        return format!("featherplay\n{}", tr!("Nothing playing"));
+        return format!("featherspot\n{}", tr!("Nothing playing"));
     };
     let (title, artist) = (one_line(&np.title), one_line(&np.artist));
     let at = np.duration.map_or(at, |d| at.min(d));
@@ -116,7 +116,7 @@ mod tests {
                 "nothing loaded names the app",
                 None,
                 Duration::ZERO,
-                "featherplay\nNothing playing",
+                "featherspot\nNothing playing",
             ),
             (
                 "without a length the time alone",

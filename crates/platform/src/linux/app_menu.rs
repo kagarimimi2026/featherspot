@@ -24,12 +24,12 @@ use crate::linux::autostart::{key, quote_exec};
 /// The entry the packages install, which this one is made from.
 const PACKAGED: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../packaging/linux/dev.candygoogy.featherplay.desktop"
+    "/../../packaging/linux/io.github.kagarimimi2026.featherspot.desktop"
 ));
-/// The key that marks an entry featherplay wrote for an AppImage.
-const MARK: &str = "X-featherplay-AppImage";
+/// The key that marks an entry featherspot wrote for an AppImage.
+const MARK: &str = "X-featherspot-AppImage";
 /// The links the entry opens.
-const SCHEME: &str = "x-scheme-handler/featherplay";
+const SCHEME: &str = "x-scheme-handler/featherspot";
 /// The largest file read while looking for another app's entry.
 const MAX_ENTRY: u64 = 64 * 1024;
 

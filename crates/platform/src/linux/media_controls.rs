@@ -83,7 +83,7 @@ impl State {
         if self.shown.is_none() {
             return ObjectPath::from_static_str_unchecked(NO_TRACK);
         }
-        ObjectPath::try_from(format!("/org/featherplay/track/{}", self.track))
+        ObjectPath::try_from(format!("/org/featherspot/track/{}", self.track))
             .unwrap_or_else(|_| ObjectPath::from_static_str_unchecked(NO_TRACK))
     }
 
@@ -261,7 +261,7 @@ impl Player {
     }
 
     fn open_uri(&self, _uri: String) -> fdo::Result<()> {
-        Err(fdo::Error::NotSupported("featherplay opens no URIs".into()))
+        Err(fdo::Error::NotSupported("featherspot opens no URIs".into()))
     }
 
     /// The position jumped (a seek, or the song restarted). Declared here for the

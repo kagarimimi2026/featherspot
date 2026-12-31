@@ -48,7 +48,7 @@ fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
 fn release(version: &str) -> Release {
     Release {
         version: version.into(),
-        url: format!("https://github.com/candygoogy/featherplay/releases/tag/v{version}"),
+        url: format!("https://github.com/kagarimimi2026/featherspot/releases/tag/v{version}"),
         highlight: None,
         assets: Vec::new(),
     }
@@ -164,15 +164,15 @@ fn a_reply_that_is_not_a_published_release_gives_nothing() {
 fn a_release_page_elsewhere_is_refused() {
     // It's opened in the browser: only the project's own pages on GitHub.
     for url in [
-        "https://example.com/candygoogy/featherplay/releases/tag/v0.2.0",
-        "http://github.com/candygoogy/featherplay/releases/tag/v0.2.0",
+        "https://example.com/kagarimimi2026/featherspot/releases/tag/v0.2.0",
+        "http://github.com/kagarimimi2026/featherspot/releases/tag/v0.2.0",
         "https://github.com/someone-else/featherplay/releases/tag/v0.2.0",
-        "https://github.com/candygoogy/featherplay.evil/releases/tag/v0.2.0",
-        "https://github.com/candygoogy/featherplay/../../someone/else",
-        "https://github.com/candygoogy/featherplay/%2e%2e/%2e%2e/someone/else",
+        "https://github.com/kagarimimi2026/featherspot.evil/releases/tag/v0.2.0",
+        "https://github.com/kagarimimi2026/featherspot/../../someone/else",
+        "https://github.com/kagarimimi2026/featherspot/%2e%2e/%2e%2e/someone/else",
     ] {
         let json = RELEASE.replace(
-            "https://github.com/candygoogy/featherplay/releases/tag/v0.2.0",
+            "https://github.com/kagarimimi2026/featherspot/releases/tag/v0.2.0",
             url,
         );
         assert_eq!(parse_release(&json), None, "{url}");
@@ -186,7 +186,7 @@ fn an_empty_issue_search_gives_nothing() {
         None
     );
     assert_eq!(parse_issue("{\"message\": \"Validation Failed\"}"), None);
-    let elsewhere = ISSUES.replace("https://github.com/candygoogy", "https://example.com/x");
+    let elsewhere = ISSUES.replace("https://github.com/kagarimimi2026", "https://example.com/x");
     assert_eq!(parse_issue(&elsewhere), None);
 }
 
@@ -216,13 +216,13 @@ fn a_title_that_only_holds_the_words_gives_nothing() {
 
 #[test]
 fn the_maintainers_issue_is_found_behind_a_users() {
-    let expected = Some("https://github.com/candygoogy/featherplay/issues/42");
+    let expected = Some("https://github.com/kagarimimi2026/featherspot/issues/42");
     assert_eq!(parse_issue(ISSUES).as_deref(), expected, "owner alone");
 
     let v: serde_json::Value = serde_json::from_str(ISSUES).unwrap();
     let mut user = v["items"][0].clone();
     user["author_association"] = "NONE".into();
-    user["html_url"] = "https://github.com/candygoogy/featherplay/issues/41".into();
+    user["html_url"] = "https://github.com/kagarimimi2026/featherspot/issues/41".into();
     let reply = serde_json::json!({ "total_count": 2, "items": [user, v["items"][0]] });
     assert_eq!(
         parse_issue(&reply.to_string()).as_deref(),
@@ -818,7 +818,7 @@ fn an_old_stamp_with_fetched_still_loads() {
     // From before automatic updates.
     std::fs::write(
         &path,
-        r#"{"checked":1,"latest":{"version":"0.2.0","url":"https://github.com/candygoogy/featherplay/releases/tag/v0.2.0"},"announced":null}"#,
+        r#"{"checked":1,"latest":{"version":"0.2.0","url":"https://github.com/kagarimimi2026/featherspot/releases/tag/v0.2.0"},"announced":null}"#,
     )
     .unwrap();
     let old = Stamp::load(&path);
@@ -829,7 +829,7 @@ fn an_old_stamp_with_fetched_still_loads() {
     // three times, so it isn't retried by itself; a click still can.
     std::fs::write(
         &path,
-        r#"{"checked":1,"latest":{"version":"0.2.0","url":"https://github.com/candygoogy/featherplay/releases/tag/v0.2.0"},"announced":"0.2.0","fetched":"0.2.0"}"#,
+        r#"{"checked":1,"latest":{"version":"0.2.0","url":"https://github.com/kagarimimi2026/featherspot/releases/tag/v0.2.0"},"announced":"0.2.0","fetched":"0.2.0"}"#,
     )
     .unwrap();
     let old = Stamp::load(&path);

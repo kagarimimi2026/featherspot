@@ -21,7 +21,10 @@ impl Paths {
     /// `~/Library/Application Support`, `~/Library/Caches` and `~/Library/Logs`, each with a
     /// `featherplay` folder.
     pub fn resolve() -> Paths {
-        if let Some(home) = env::var_os("FEATHERPLAY_HOME").filter(|v| !v.is_empty()) {
+        if let Some(home) = env::var_os("FEATHERSPOT_HOME")
+            .filter(|v| !v.is_empty())
+            .or_else(|| env::var_os("FEATHERPLAY_HOME").filter(|v| !v.is_empty()))
+        {
             return Paths::from_home(Path::new(&home));
         }
         Paths::system()
@@ -33,7 +36,7 @@ impl Paths {
             env::var_os(var)
                 .map(PathBuf::from)
                 .unwrap_or_default()
-                .join("featherplay")
+                .join("featherspot")
         };
         Paths {
             config: base("APPDATA"),
@@ -52,9 +55,9 @@ impl Paths {
     fn in_library(home: &Path) -> Paths {
         let library = home.join("Library");
         Paths {
-            config: library.join("Application Support/featherplay"),
-            cache: library.join("Caches/featherplay"),
-            state: library.join("Logs/featherplay"),
+            config: library.join("Application Support/featherspot"),
+            cache: library.join("Caches/featherspot"),
+            state: library.join("Logs/featherspot"),
         }
     }
 
@@ -67,7 +70,7 @@ impl Paths {
                 home.as_deref(),
                 default,
             )
-            .join("featherplay")
+            .join("featherspot")
         };
         Paths {
             config: base("XDG_CONFIG_HOME", ".config"),
@@ -123,15 +126,15 @@ mod macos_tests {
         let p = Paths::in_library(Path::new("/Users/ada"));
         assert_eq!(
             p.config,
-            PathBuf::from("/Users/ada/Library/Application Support/featherplay")
+            PathBuf::from("/Users/ada/Library/Application Support/featherspot")
         );
         assert_eq!(
             p.cache,
-            PathBuf::from("/Users/ada/Library/Caches/featherplay")
+            PathBuf::from("/Users/ada/Library/Caches/featherspot")
         );
         assert_eq!(
             p.state,
-            PathBuf::from("/Users/ada/Library/Logs/featherplay")
+            PathBuf::from("/Users/ada/Library/Logs/featherspot")
         );
     }
 }

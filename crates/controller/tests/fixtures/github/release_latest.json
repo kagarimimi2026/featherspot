@@ -1,7 +1,7 @@
 {
-  "url": "https://api.github.com/repos/candygoogy/featherplay/releases/190000001",
-  "assets_url": "https://api.github.com/repos/candygoogy/featherplay/releases/190000001/assets",
-  "html_url": "https://github.com/candygoogy/featherplay/releases/tag/v0.2.0",
+  "url": "https://api.github.com/repos/kagarimimi2026/featherspot/releases/190000001",
+  "assets_url": "https://api.github.com/repos/kagarimimi2026/featherspot/releases/190000001/assets",
+  "html_url": "https://github.com/kagarimimi2026/featherspot/releases/tag/v0.2.0",
   "id": 190000001,
   "tag_name": "v0.2.0",
   "target_commitish": "main",
@@ -17,25 +17,25 @@
       "name": "featherplay.exe",
       "content_type": "application/x-msdownload",
       "size": 30010000,
-      "browser_download_url": "https://github.com/candygoogy/featherplay/releases/download/v0.2.0/featherplay.exe"
+      "browser_download_url": "https://github.com/kagarimimi2026/featherspot/releases/download/v0.2.0/featherplay.exe"
     },
     {
       "name": "featherplay-setup-0.2.0.exe",
       "content_type": "application/x-msdownload",
       "size": 10380000,
-      "browser_download_url": "https://github.com/candygoogy/featherplay/releases/download/v0.2.0/featherplay-setup-0.2.0.exe"
+      "browser_download_url": "https://github.com/kagarimimi2026/featherspot/releases/download/v0.2.0/featherplay-setup-0.2.0.exe"
     },
     {
       "name": "SHA256SUMS.txt",
       "content_type": "text/plain",
       "size": 330,
-      "browser_download_url": "https://github.com/candygoogy/featherplay/releases/download/v0.2.0/SHA256SUMS.txt"
+      "browser_download_url": "https://github.com/kagarimimi2026/featherspot/releases/download/v0.2.0/SHA256SUMS.txt"
     },
     {
       "name": "elsewhere.exe",
       "content_type": "application/x-msdownload",
       "size": 1000,
-      "browser_download_url": "https://example.com/candygoogy/featherplay/releases/download/v0.2.0/elsewhere.exe"
+      "browser_download_url": "https://example.com/kagarimimi2026/featherspot/releases/download/v0.2.0/elsewhere.exe"
     }
   ],
   "body": "A hand-written reply in the shape of GitHub's, for the tests."

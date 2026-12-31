@@ -239,7 +239,7 @@ fn cover_client() -> reqwest::Client {
 #[cfg(not(any(test, feature = "probe")))]
 async fn get(url: &str) -> Result<reqwest::Response, String> {
     let request = cover_client().get(url);
-    let request = request.header("user-agent", "featherplay");
+    let request = request.header("user-agent", "featherspot");
     let answer = request.timeout(Duration::from_secs(15)).send().await;
     answer.map_err(broke)
 }

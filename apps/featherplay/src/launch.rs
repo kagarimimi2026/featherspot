@@ -19,10 +19,10 @@ use crate::{
 };
 use arguments::{Launch, Mode};
 
-const USAGE: &str = "usage: featherplay [--autostart] [--play <videoId>] [--volume <0..1>] [--start-at <secs>] [--timing] [--quick-search]
-       featherplay featherplay://join/<code>
-       featherplay --unregister
-       featherplay --version";
+const USAGE: &str = "usage: featherspot [--autostart] [--play <trackId>] [--volume <0..1>] [--start-at <secs>] [--timing] [--quick-search]
+       featherspot featherspot://join/<code>
+       featherspot --unregister
+       featherspot --version";
 
 pub(crate) fn run() -> Result<(), String> {
     #[cfg(windows)]
@@ -32,7 +32,7 @@ pub(crate) fn run() -> Result<(), String> {
         .skip(1)
         .map(|arg| arg.into_string().map_err(|_| "invalid startup argument"))
         .collect::<Result<_, _>>()?;
-    match arguments::parse(args).map_err(|e| format!("featherplay: {e}\n{USAGE}"))? {
+    match arguments::parse(args).map_err(|e| format!("featherspot: {e}\n{USAGE}"))? {
         Mode::Preprocess => {
             // This child uses stdio as its protocol. The resolver prints its
             // own error, so don't append the normal startup failure message.
@@ -43,7 +43,7 @@ pub(crate) fn run() -> Result<(), String> {
         }
         #[allow(clippy::print_stdout, reason = "package managers read --version")]
         Mode::Version => {
-            println!("featherplay {}", env!("CARGO_PKG_VERSION"));
+            println!("featherspot {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Mode::Unregister => {
@@ -103,7 +103,7 @@ fn unanswered() -> String {
     let text = tr!(
         "featherplay seems to be running already, but it isn't answering. End it and start it again, or restart your PC."
     );
-    featherplay_platform::notify::alert("featherplay", text);
+    featherplay_platform::notify::alert("featherspot", text);
     text.to_owned()
 }
 

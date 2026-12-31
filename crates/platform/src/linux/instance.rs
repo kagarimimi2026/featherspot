@@ -32,7 +32,7 @@ fn runtime_dir() -> PathBuf {
         _ => {
             // SAFETY: getuid has no preconditions and can't fail.
             let uid = unsafe { libc::getuid() };
-            std::env::temp_dir().join(format!("featherplay-{uid}"))
+            std::env::temp_dir().join(format!("featherspot-{uid}"))
         }
     }
 }

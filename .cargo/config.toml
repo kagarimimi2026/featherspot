@@ -1,13 +1,13 @@
 [alias]
 # Reuse the dev target directory and dependency builds on small machines.
 build-light = [
-    "build", "--locked", "-p", "featherplay", "-j1",
+    "build", "--locked", "-p", "featherspot", "-j1",
     "--config", "profile.dev.incremental=false",
     "--config", "profile.dev.debug=0",
 ]
 # nextest has separate limits for compiler jobs and running tests.
 test-light = [
-    "nextest", "run", "--locked", "--workspace", "--features", "featherplay/probe", "--build-jobs", "1", "--test-threads", "2",
+    "nextest", "run", "--locked", "--workspace", "--features", "featherspot/probe", "--build-jobs", "1", "--test-threads", "2",
     "--config", "profile.dev.incremental=false",
     "--config", "profile.dev.debug=0",
 ]

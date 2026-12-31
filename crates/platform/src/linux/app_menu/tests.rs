@@ -44,7 +44,7 @@ fn the_entry_is_the_packaged_one_pointing_at_the_appimage() {
     );
     assert_eq!(
         key(&text, "MimeType"),
-        Some("x-scheme-handler/featherplay;")
+        Some("x-scheme-handler/featherspot;")
     );
     assert_eq!(key(&text, "Icon"), Some(crate::APP_ID));
     assert_eq!(key(&text, "StartupWMClass"), Some(crate::APP_ID));
@@ -104,7 +104,7 @@ fn add_refresh_and_remove_leave_nothing_behind() {
     let list = menu.config_home.join("mimeapps.list");
     fs::write(
         &list,
-        format!("[Default Applications]\nx-scheme-handler/featherplay={id}.desktop\nx-scheme-handler/https=firefox.desktop\n"),
+        format!("[Default Applications]\nx-scheme-handler/featherspot={id}.desktop\nx-scheme-handler/https=firefox.desktop\n"),
     )
     .unwrap();
 
@@ -125,7 +125,7 @@ fn add_refresh_and_remove_leave_nothing_behind() {
     menu.add(image, &dir).unwrap();
     fs::write(
         &list,
-        format!("[Default Applications]\nx-scheme-handler/featherplay={id}.desktop\n\n[Added Associations]\n"),
+        format!("[Default Applications]\nx-scheme-handler/featherspot={id}.desktop\n\n[Added Associations]\n"),
     )
     .unwrap();
     menu.remove().unwrap();
@@ -207,15 +207,15 @@ fn only_featherplays_default_goes() {
     assert_eq!(without_default("[Default Applications]\n"), None);
     assert_eq!(
         without_default(&format!(
-            "[Default Applications]\nx-scheme-handler/featherplay=other.desktop;{id};\n[Added Associations]\nx-scheme-handler/featherplay={id};\n"
+            "[Default Applications]\nx-scheme-handler/featherspot=other.desktop;{id};\n[Added Associations]\nx-scheme-handler/featherspot={id};\n"
         ))
         .as_deref(),
         Some(
-            "[Default Applications]\nx-scheme-handler/featherplay=other.desktop;\n[Added Associations]\n"
+            "[Default Applications]\nx-scheme-handler/featherspot=other.desktop;\n[Added Associations]\n"
         )
     );
     assert_eq!(
-        without_default("x-scheme-handler/featherplay=other.desktop\n"),
+        without_default("x-scheme-handler/featherspot=other.desktop\n"),
         None
     );
 }
@@ -236,7 +236,7 @@ fn forgetting_the_default_replaces_the_list_whole_and_keeps_its_link_and_mode() 
     let id = format!("{}.desktop", crate::APP_ID);
     fs::write(
         &real,
-        format!("[Default Applications]\ntext/html=firefox.desktop\nx-scheme-handler/featherplay={id};\n"),
+        format!("[Default Applications]\ntext/html=firefox.desktop\nx-scheme-handler/featherspot={id};\n"),
     )
     .unwrap();
     fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
@@ -277,7 +277,7 @@ proptest! {
                 "[a-zA-Z ]{0,12}",
                 "\\[[A-Za-z ]{1,20}\\]",
                 "x-scheme-handler/[a-z]{1,12}=[a-z.;]{0,24}",
-                "x-scheme-handler/featherplay=((other|dev\\.candygoogy\\.featherplay)\\.desktop;){0,3}",
+                "x-scheme-handler/featherspot=((other|io\\.github\\.kagarimimi2026\\.featherspot)\\.desktop;){0,3}",
             ],
             0..8,
         )
