@@ -1194,6 +1194,7 @@ dependencies = [
  "log",
  "proptest",
  "reqwest 0.13.5",
+ "rustls 0.23.46",
  "rustls-native-certs 0.8.5",
  "serde_json",
  "tokio",

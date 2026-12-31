@@ -80,6 +80,7 @@ pub struct OAuthResult {
 /// Starts an interactive Spotify OAuth PKCE login in the user's default browser,
 /// connects a `librespot` session, and extracts reusable credentials for future launches.
 pub async fn oauth_login() -> Result<OAuthResult, String> {
+    featherplay_proxy::ensure_crypto_provider();
     let config = SessionConfig::default();
     let client_id = config.client_id.clone();
 
@@ -119,6 +120,7 @@ pub async fn oauth_login() -> Result<OAuthResult, String> {
 
 /// Connects a `librespot` session using previously stored reusable credentials.
 pub async fn connect_stored(stored: &StoredCredentials) -> Result<Session, String> {
+    featherplay_proxy::ensure_crypto_provider();
     let config = SessionConfig::default();
     let session = Session::new(config, None);
     session

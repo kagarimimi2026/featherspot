@@ -36,6 +36,7 @@ reqwest = { workspace = true, features = ["native-tls"] }
 # store, and webpki-root-certs holds them. Both in the lockfile already.
 [target.'cfg(not(windows))'.dependencies]
 reqwest = { workspace = true, features = ["rustls"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["aws-lc-rs"] }
 rustls-native-certs = { workspace = true }
 webpki-root-certs = { workspace = true }
 

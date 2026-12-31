@@ -35,7 +35,7 @@ use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use reqwest::Url;
 
 use lookups::{Lookups, Sources, Status};
-pub use roots::offline;
+pub use roots::{ensure_crypto_provider, offline};
 
 /// YouTube Music's address. yt-dlp's `--proxy` and the proxy named in the log and in Copy
 /// diagnostics are the ones for this host.

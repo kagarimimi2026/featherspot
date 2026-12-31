@@ -11,9 +11,19 @@ use std::sync::Arc;
 
 use reqwest::dns::{Name, Resolve, Resolving};
 
+/// Installs the process-level `rustls` crypto provider once (needed when both `aws-lc-rs`
+/// and `ring` features are unified across dependencies like `reqwest 0.13` and `librespot`).
+pub fn ensure_crypto_provider() {
+    #[cfg(not(windows))]
+    {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+}
+
 /// `reqwest::Client::builder()` with the roots this system can give. Every client starts
 /// from it, `crate::client`'s and `doh`'s.
 pub(crate) fn builder() -> reqwest::ClientBuilder {
+    ensure_crypto_provider();
     let builder = reqwest::Client::builder();
     #[cfg(not(windows))]
     if let Some(roots) = &*built_in::FALLBACK {
@@ -58,6 +68,7 @@ mod built_in {
 /// trusts no certificate, takes no proxy and looks up no name, so nothing it needs can be
 /// missing; it fails to build only where no client of any kind can be built.
 pub fn offline() -> reqwest::Client {
+    ensure_crypto_provider();
     reqwest::Client::builder()
         .no_proxy()
         .dns_resolver(Arc::new(NoNames))
