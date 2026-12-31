@@ -46,6 +46,8 @@ featherplay-speakers = { path = "../speakers" }
 # The stream resolver (`controller`), and the helpers' failures and the JavaScript engine
 # for Copy diagnostics.
 featherplay-streams = { path = "../streams" }
+# Spotify authentication, Web API catalog, and librespot audio streaming.
+featherspot-spotify = { path = "../spotify" }
 # The music API: the catalogue the pages and the controller share (`catalog`), the
 # fixtures' recordings parsed as live answers (`fixtures`), the search suggestions' answers
 # (`suggest`).

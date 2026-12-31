@@ -78,7 +78,11 @@ struct Request {
 }
 
 fn online(source: &Source) -> bool {
-    !cfg!(feature = "probe") && matches!(source, Source::Live(_) | Source::SignedOut(_))
+    !cfg!(feature = "probe")
+        && matches!(
+            source,
+            Source::Live(_) | Source::Spotify(_) | Source::SignedOut(_)
+        )
 }
 
 /// The song and the lines that a row, a menu or the strip that times them was

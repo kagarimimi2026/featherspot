@@ -43,6 +43,8 @@ const MAX_CHUNKS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecretKey {
     YtCookies,
+    /// Reusable `librespot` credentials + OAuth refresh token (JSON).
+    SpotifyCredentials,
     LastfmSession,
     /// Whose `LastfmSession` is.
     LastfmUser,
@@ -62,6 +64,7 @@ impl SecretKey {
     fn name(self) -> &'static str {
         match self {
             SecretKey::YtCookies => "yt-cookies",
+            SecretKey::SpotifyCredentials => "spotify-credentials",
             SecretKey::LastfmSession => "lastfm-session",
             SecretKey::LastfmUser => "lastfm-user",
             SecretKey::LastfmApiKey => "lastfm-api-key",
@@ -158,6 +161,7 @@ fn remove_all(
         SecretKey::LocalApiToken,
         SecretKey::ProxyAuth,
         SecretKey::YtCookies,
+        SecretKey::SpotifyCredentials,
     ] {
         remove_login(chunks(key)?, |i| delete(key, i))?;
     }
@@ -348,6 +352,7 @@ mod tests {
         // Keep the exhaustive match so a new secret needs a test here.
         for key in [
             SecretKey::YtCookies,
+            SecretKey::SpotifyCredentials,
             SecretKey::LastfmSession,
             SecretKey::LastfmUser,
             SecretKey::LastfmApiKey,
@@ -359,6 +364,7 @@ mod tests {
         ] {
             match key {
                 SecretKey::YtCookies
+                | SecretKey::SpotifyCredentials
                 | SecretKey::LastfmSession
                 | SecretKey::LastfmUser
                 | SecretKey::LastfmApiKey
@@ -372,7 +378,7 @@ mod tests {
                 assert!(removed.contains(&(key, i)));
             }
         }
-        assert_eq!(removed.len(), 9 * 66);
+        assert_eq!(removed.len(), 10 * 66);
         assert!(
             remove_all(
                 |_| Ok(vec![]),

@@ -52,6 +52,8 @@ pub enum Source {
     /// than Sign in. The controller reconnects (`controller/reconnect.rs`).
     Unreachable,
     Live(YtMusic),
+    /// Signed-in Spotify session backed by `librespot` and Spotify Web API.
+    Spotify(featherspot_spotify::SpotifyClient),
     Fixtures(Offline),
 }
 
@@ -64,6 +66,18 @@ impl Source {
     ) -> Result<featherplay_ytm::comments::Page, featherplay_ytm::comments::Failure> {
         match self {
             Source::Unreachable => Err(featherplay_ytm::comments::Failure::Offline),
+            Source::Spotify(_) => Ok(featherplay_ytm::comments::Page {
+                has_header: false,
+                actor: None,
+                no_channel: false,
+                forms: Default::default(),
+                count: String::new(),
+                paused: false,
+                sorts: [None, None],
+                newest: false,
+                rows: Vec::new(),
+                more: None,
+            }),
             Source::Fixtures(_) => Ok(crate::fixtures::comments(at, parent)),
             Source::Live(api) | Source::SignedOut(api) => api.comments(video, at, parent).await,
         }
@@ -79,6 +93,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.account_info().await,
+            Source::Spotify(sp) => sp.account_info().await,
             Source::Fixtures(f) => f.account_info(),
         }
     }
@@ -90,6 +105,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.accounts().await,
+            Source::Spotify(sp) => sp.accounts().await,
             Source::Fixtures(f) => f.accounts(),
         }
     }
@@ -98,6 +114,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.home().await,
+            Source::Spotify(sp) => sp.home().await,
             Source::Fixtures(f) => f.home(),
         }
     }
@@ -107,6 +124,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.home_first().await,
+            Source::Spotify(sp) => sp.home().await,
             Source::Fixtures(f) => f.home_first(),
         }
     }
@@ -116,6 +134,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.home_more(token).await,
+            Source::Spotify(_) => Ok(HomeFeed::default()),
             Source::Fixtures(f) => f.home_more(token),
         }
     }
@@ -125,6 +144,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.new_releases().await,
+            Source::Spotify(sp) => sp.new_releases().await,
             Source::Fixtures(f) => f.new_releases(),
         }
     }
@@ -134,6 +154,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.charts(country).await,
+            Source::Spotify(sp) => sp.charts(country).await,
             Source::Fixtures(f) => f.charts(),
         }
     }
@@ -143,6 +164,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.moods().await,
+            Source::Spotify(sp) => sp.moods().await,
             Source::Fixtures(f) => f.moods(),
         }
     }
@@ -152,6 +174,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.mood_playlists(params).await,
+            Source::Spotify(sp) => sp.mood_playlists(params).await,
             Source::Fixtures(f) => f.mood_playlists(),
         }
     }
@@ -162,6 +185,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.history().await,
+            Source::Spotify(sp) => sp.history().await,
             Source::Fixtures(f) => f.history(),
         }
     }
@@ -171,6 +195,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.library_playlists().await,
+            Source::Spotify(sp) => sp.library_playlists().await,
             Source::Fixtures(f) => f.library_playlists().map(LibraryRead::complete),
         }
     }
@@ -181,6 +206,7 @@ impl Source {
             Source::SignedOut(_) => return Err(ApiError::SignInRequired),
             Source::Unreachable => return Err(unreachable()),
             Source::Live(api) => api.library_podcasts().await?,
+            Source::Spotify(sp) => sp.library_podcasts().await?,
             Source::Fixtures(f) => LibraryRead::complete(f.library_podcasts()?),
         };
         order_podcasts(&mut read.rows);
@@ -201,6 +227,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.liked_songs().await,
+            Source::Spotify(sp) => sp.liked_songs().await,
             Source::Fixtures(f) => f.liked_songs().map(LibraryRead::complete),
         }
     }
@@ -215,6 +242,34 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.liked_videos(songs).await,
+            Source::Spotify(_) => Ok((
+                Playlist {
+                    show_order: None,
+                    from_show_card: false,
+                    summary: PlaylistSummary {
+                        id: PlaylistId("LM".into()),
+                        title: "Liked songs".into(),
+                        author: None,
+                        count: Some(0),
+                        views: None,
+                        avatar: None,
+                        thumbnail: None,
+                        owned: true,
+                        web_only: false,
+                    },
+                    tracks: Vec::new(),
+                    pages: 1,
+                    missing_shelf: false,
+                    entries: Vec::new(),
+                    added: Vec::new(),
+                    gone: 0,
+                    gone_at: Vec::new(),
+                    editable: false,
+                    privacy: None,
+                    saved: None,
+                },
+                None,
+            )),
             Source::Fixtures(f) => f.liked_videos().map(|list| (list, None)),
         }
     }
@@ -224,6 +279,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.library_albums().await,
+            Source::Spotify(sp) => sp.library_albums().await,
             Source::Fixtures(f) => f.library_albums().map(LibraryRead::complete),
         }
     }
@@ -234,6 +290,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.library_subscriptions().await,
+            Source::Spotify(sp) => sp.library_artists().await,
             Source::Fixtures(f) => f.library_artists().map(LibraryRead::complete),
         }
     }
@@ -244,6 +301,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.library_songs().await,
+            Source::Spotify(sp) => sp.liked_songs().await,
             Source::Fixtures(f) => f.library_songs().map(LibraryRead::complete),
         }
     }
@@ -254,6 +312,7 @@ impl Source {
             Source::Unreachable => Err(unreachable()),
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Live(api) => api.playlist_head(id).await,
+            Source::Spotify(sp) => sp.playlist(id).await.map(|p| p.summary),
             Source::Fixtures(f) => f.playlist_head(id),
         }
     }
@@ -269,6 +328,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.playlist(id).await,
+            Source::Spotify(sp) => sp.playlist(id).await,
             Source::Fixtures(f) => f.playlist(id),
         }
     }
@@ -284,6 +344,7 @@ impl Source {
     pub async fn whose(&self) -> Result<String, ApiError> {
         let session = match self {
             Source::Live(api) => Some(format!("{}/{}", api.session_number(), api.identity().key())),
+            Source::Spotify(sp) => Some(sp.account_key()),
             _ => None,
         };
         account_hash(self.account_id().await, session)
@@ -294,6 +355,7 @@ impl Source {
             Source::Unreachable => Err(unreachable()),
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Live(api) => api.whose().await,
+            Source::Spotify(sp) => Ok(sp.account_key()),
             Source::Fixtures(_) => Ok("fixtures".to_owned()),
         }
     }
@@ -307,6 +369,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.playlist_first(id).await,
+            Source::Spotify(sp) => sp.playlist(id).await.map(|p| (p, None)),
             Source::Fixtures(f) => f.playlist_first(id),
         }
     }
@@ -332,6 +395,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.playlist_rest(rest, each).await,
+            Source::Spotify(_) => Ok(1),
             Source::Fixtures(f) => f.playlist_rest(rest, each),
         }
     }
@@ -345,6 +409,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.show_sorted(id, params, oldest).await,
+            Source::Spotify(sp) => sp.playlist(id).await.map(|p| (p, None)),
             Source::Fixtures(f) => f.show_sorted(id, oldest),
         }
     }
@@ -355,6 +420,17 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.show_more(rest).await,
+            Source::Spotify(_) => Ok((
+                featherplay_ytm::convert::PageRows {
+                    tracks: Vec::new(),
+                    entries: Vec::new(),
+                    added: Vec::new(),
+                    gone: 0,
+                    gone_at: Vec::new(),
+                    token: None,
+                },
+                None,
+            )),
             Source::Fixtures(f) => f.show_more(rest),
         }
     }
@@ -365,6 +441,10 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.episode(id).await,
+            Source::Spotify(sp) => {
+                let track = sp.song(id).await?.ok_or(ApiError::NotFound)?;
+                Ok((track, Default::default()))
+            }
             Source::Fixtures(f) => f.episode(id),
         }
     }
@@ -373,6 +453,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.album(id).await,
+            Source::Spotify(sp) => sp.album(id).await,
             Source::Fixtures(f) => f.album(id),
         }
     }
@@ -381,6 +462,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.artist(id).await,
+            Source::Spotify(sp) => sp.artist(id).await,
             Source::Fixtures(f) => f.artist(),
         }
     }
@@ -393,6 +475,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.artist_releases(at).await,
+            Source::Spotify(_) => Ok(Releases::default()),
             Source::Fixtures(f) => f.artist_releases(),
         }
     }
@@ -401,6 +484,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.search(q, filter).await,
+            Source::Spotify(sp) => sp.search(q, filter).await,
             Source::Fixtures(f) => f.search(filter),
         }
     }
@@ -410,6 +494,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.search_youtube_videos(q).await,
+            Source::Spotify(sp) => sp.search(q, SearchFilter::Songs).await.map(|r| r.songs),
             Source::Fixtures(f) => f.search_youtube_videos(),
         }
     }
@@ -420,6 +505,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.search_suggestions(q).await,
+            Source::Spotify(sp) => sp.search_suggestions(q).await,
             Source::Fixtures(f) => f.search_suggestions(q),
         }
     }
@@ -428,6 +514,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.radio_page(seed).await,
+            Source::Spotify(sp) => sp.radio(seed).await,
             Source::Fixtures(f) => f.radio_page(),
         }
     }
@@ -440,6 +527,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.tune_radio(choice, token).await,
+            Source::Spotify(_) => Ok(RadioPage::default()),
             Source::Fixtures(f) => f.radio_page(),
         }
     }
@@ -448,6 +536,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.radio(seed).await,
+            Source::Spotify(sp) => sp.radio(seed).await.map(|p| p.tracks),
             Source::Fixtures(f) => f.radio(),
         }
     }
@@ -458,6 +547,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.track(id).await,
+            Source::Spotify(sp) => sp.song(id).await,
             Source::Fixtures(f) => f.track(id),
         }
     }
@@ -470,6 +560,7 @@ impl Source {
         use featherplay_ytm::LinkedTrack;
         match self {
             Source::Live(api) | Source::SignedOut(api) => api.linked_track(id).await,
+            Source::Spotify(sp) => sp.linked_track(id).await,
             _ => Ok(self
                 .track(id)
                 .await?
@@ -483,7 +574,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.lyrics(id).await,
-            Source::Fixtures(_) => Ok(None),
+            Source::Spotify(_) | Source::Fixtures(_) => Ok(None),
         }
     }
 
@@ -493,6 +584,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.rate(id, status).await,
+            Source::Spotify(sp) => sp.rate_song(id, status).await,
             Source::Fixtures(_) => Ok(()),
         }
     }
@@ -506,6 +598,7 @@ impl Source {
         match self {
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) | Source::SignedOut(api) => api.playlist_radio_page(id).await,
+            Source::Spotify(_) => Ok(RadioPage::default()),
             Source::Fixtures(_) if podcast_playlist(&id.0) => Ok(RadioPage::default()),
             Source::Fixtures(f) => f.radio_page(),
         }
@@ -526,6 +619,13 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.create_playlist(title, tracks, privacy).await,
+            Source::Spotify(sp) => {
+                let id = sp.create_playlist(title, "", privacy).await?;
+                if !tracks.is_empty() {
+                    let _ = sp.add_to_playlist(&id, tracks).await;
+                }
+                Ok(id)
+            }
             Source::Fixtures(_) => Ok(PlaylistId(CREATED_FIXTURE.into())),
         }
     }
@@ -542,7 +642,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.move_in_playlist(id, moves).await,
-            Source::Fixtures(_) => Ok(()),
+            Source::Spotify(_) | Source::Fixtures(_) => Ok(()),
         }
     }
 
@@ -558,6 +658,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.remove_from_playlist(id, items).await.map(drop),
+            Source::Spotify(sp) => sp.remove_from_playlist(id, items).await,
             Source::Fixtures(f) => {
                 f.take_out(id, items);
                 Ok(())
@@ -576,6 +677,7 @@ impl Source {
         let api = match self {
             Source::SignedOut(_) => return Err(ApiError::SignInRequired),
             Source::Unreachable => return Err(unreachable()),
+            Source::Spotify(_) => return Ok(vec![Vec::new(); tracks.len()]),
             Source::Fixtures(f) => return Ok(tracks.iter().map(|t| f.holding(t)).collect()),
             Source::Live(api) => api,
         };
@@ -610,6 +712,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.add_to_playlist(id, tracks).await,
+            Source::Spotify(sp) => sp.add_to_playlist(id, tracks).await,
             Source::Fixtures(f) => f.add(id, tracks),
         }
     }
@@ -625,6 +728,10 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.append_to_playlist(id, tracks).await,
+            Source::Spotify(sp) => {
+                sp.add_to_playlist(id, tracks).await?;
+                Ok(tracks.len())
+            }
             Source::Fixtures(_) => Ok(tracks.len()),
         }
     }
@@ -635,6 +742,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.rename_playlist(id, title).await,
+            Source::Spotify(sp) => sp.edit_playlist(id, Some(title), None).await,
             Source::Fixtures(_) => Ok(()),
         }
     }
@@ -645,7 +753,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.delete_playlist(id).await,
-            Source::Fixtures(_) => Ok(()),
+            Source::Spotify(_) | Source::Fixtures(_) => Ok(()),
         }
     }
 
@@ -656,6 +764,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.save_playlist_to_library(id).await,
+            Source::Spotify(sp) => sp.save_album(&AlbumId(id.0.clone()), true).await,
             Source::Fixtures(_) => Ok(()),
         }
     }
@@ -667,7 +776,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.song_library(token).await,
-            Source::Fixtures(_) => Ok(()),
+            Source::Spotify(_) | Source::Fixtures(_) => Ok(()),
         }
     }
 
@@ -678,6 +787,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.subscribe(channel, on).await,
+            Source::Spotify(sp) => sp.follow_artist(channel, on).await,
             Source::Fixtures(_) => Ok(()),
         }
     }
@@ -689,6 +799,7 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.remove_playlist_from_library(id).await,
+            Source::Spotify(sp) => sp.save_album(&AlbumId(id.0.clone()), false).await,
             Source::Fixtures(_) => Ok(()),
         }
     }
@@ -742,6 +853,7 @@ impl Session {
             (Source::Live(a), Some(Source::Live(b))) => {
                 a.session_number() == b.session_number() && a.identity() == b.identity()
             }
+            (Source::Spotify(a), Some(Source::Spotify(b))) => a.account_key() == b.account_key(),
             (Source::Unreachable, Some(Source::Unreachable)) | (Source::SignedOut(_), None) => true,
             _ => false,
         }
@@ -920,8 +1032,10 @@ impl Catalog {
     /// The catalogue as a visitor, whoever is signed in: for many searches that are no
     /// account's business.
     pub fn visitor(&self) -> Source {
-        if let Some(fixtures @ Source::Fixtures(_)) = &self.session.read_or_recover().source {
-            return fixtures.clone();
+        match &self.session.read_or_recover().source {
+            Some(fixtures @ Source::Fixtures(_)) => return fixtures.clone(),
+            Some(spotify @ Source::Spotify(_)) => return spotify.clone(),
+            _ => {}
         }
         self.guest().map_or(Source::Unreachable, Source::SignedOut)
     }
@@ -931,7 +1045,7 @@ impl Catalog {
     pub fn live_or_fixtures(&self) -> bool {
         matches!(
             self.session.read_or_recover().source.as_ref(),
-            Some(Source::Live(_) | Source::Fixtures(_))
+            Some(Source::Live(_) | Source::Spotify(_) | Source::Fixtures(_))
         )
     }
 

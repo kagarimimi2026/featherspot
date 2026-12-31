@@ -2,14 +2,18 @@
 //! replaceable in integration tests (`test-support`) so playback can run end to end against
 //! a local HTTP server without touching YouTube.
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, SystemTime};
 #[cfg(feature = "test-support")]
 use std::{future::Future, pin::Pin};
 
 use featherplay_core::model::TrackId;
+use featherplay_core::sync::RwLockExt;
 use featherplay_streams::{
-    Ahead, Quality, ResolveError, ResolvedStream, StreamResolver, YtDlpResolver,
+    Ahead, Quality, ResolveError, ResolvedStream, StreamResolver, Via, YtDlpResolver,
 };
+use featherspot_spotify::SpotifyClient;
 use tokio::sync::Notify;
 
 #[cfg(feature = "test-support")]
@@ -38,19 +42,52 @@ pub trait TestResolver: Send + Sync {
 
 #[derive(Clone)]
 pub(super) enum Resolver {
-    Live(Arc<YtDlpResolver>),
+    Live {
+        ytdlp: Arc<YtDlpResolver>,
+        spotify: Arc<RwLock<Option<SpotifyClient>>>,
+        tmp_dir: PathBuf,
+    },
     #[cfg(feature = "test-support")]
     Fake(Arc<dyn TestResolver>),
 }
 
 impl Resolver {
+    pub(super) fn live(ytdlp: Arc<YtDlpResolver>, tmp_dir: PathBuf) -> Self {
+        Self::Live {
+            ytdlp,
+            spotify: Arc::new(RwLock::new(None)),
+            tmp_dir,
+        }
+    }
+
+    pub(super) fn set_spotify(&self, client: Option<SpotifyClient>) {
+        match self {
+            Self::Live { spotify, .. } => *spotify.write_or_recover() = client,
+            #[cfg(feature = "test-support")]
+            Self::Fake(_) => {}
+        }
+    }
+
+    fn spotify_client(&self) -> Option<(SpotifyClient, PathBuf)> {
+        match self {
+            Self::Live {
+                spotify, tmp_dir, ..
+            } => spotify
+                .read_or_recover()
+                .clone()
+                .map(|c| (c, tmp_dir.clone())),
+            #[cfg(feature = "test-support")]
+            Self::Fake(_) => None,
+        }
+    }
+
     pub(super) fn station(&self, id: TrackId) -> featherplay_audio::LiveSource {
         let resolver = self.clone();
         Box::new(move || {
             let (resolver, id) = (resolver.clone(), id.clone());
             Box::pin(async move {
                 match resolver {
-                    Self::Live(r) => r.resolve_live(&id).await,
+                    Self::Live { ytdlp: r, .. } => r.resolve_live(&id).await,
                     #[cfg(feature = "test-support")]
                     Self::Fake(_) => std::future::pending().await,
                 }
@@ -59,8 +96,36 @@ impl Resolver {
     }
 
     pub(super) async fn resolve(&self, id: &TrackId) -> Result<ResolvedStream, ResolveError> {
+        if featherspot_spotify::is_spotify_id(&id.0)
+            && let Some((client, tmp_dir)) = self.spotify_client()
+        {
+            let stream = client
+                .resolve_stream(&id.0, false, &tmp_dir)
+                .await
+                .map_err(|e| {
+                    if e.contains("no playable") || e.contains("Premium") {
+                        ResolveError::Unavailable(e)
+                    } else {
+                        ResolveError::Network(e)
+                    }
+                })?;
+            return Ok(ResolvedStream {
+                url: stream.file_url,
+                mime: stream.mime,
+                itag: 0,
+                bitrate_kbps: 320,
+                content_length: Some(stream.content_length),
+                expires_at: SystemTime::now() + Duration::from_secs(24 * 3600),
+                duration: stream.duration,
+                available_at: None,
+                video_title: None,
+                first_tag: None,
+                loudness_db: stream.loudness_db,
+                via: Via::NativeTv,
+            });
+        }
         match self {
-            Self::Live(r) => StreamResolver::resolve(r.as_ref(), id).await,
+            Self::Live { ytdlp: r, .. } => StreamResolver::resolve(r.as_ref(), id).await,
             #[cfg(feature = "test-support")]
             Self::Fake(f) => f.resolve(id).await,
         }
@@ -72,24 +137,33 @@ impl Resolver {
         urgent: &Notify,
         ahead: Ahead,
     ) -> Result<ResolvedStream, ResolveError> {
+        if featherspot_spotify::is_spotify_id(&id.0) && self.spotify_client().is_some() {
+            return self.resolve(id).await;
+        }
         match self {
-            Self::Live(r) => r.resolve_ahead(id, urgent, ahead).await,
+            Self::Live { ytdlp: r, .. } => r.resolve_ahead(id, urgent, ahead).await,
             #[cfg(feature = "test-support")]
             Self::Fake(f) => f.resolve_ahead(id, urgent, ahead).await,
         }
     }
 
     pub(super) fn refused(&self, id: &TrackId, url: &str, at_byte: u64) {
+        if url.starts_with("file://") {
+            return;
+        }
         match self {
-            Self::Live(r) => r.refused(id, url, at_byte),
+            Self::Live { ytdlp: r, .. } => r.refused(id, url, at_byte),
             #[cfg(feature = "test-support")]
             Self::Fake(f) => f.refused(id, url, at_byte),
         }
     }
 
     pub(super) fn usable(&self, url: &str) -> bool {
+        if url.starts_with("file://") {
+            return true;
+        }
         match self {
-            Self::Live(r) => r.usable(url),
+            Self::Live { ytdlp: r, .. } => r.usable(url),
             #[cfg(feature = "test-support")]
             Self::Fake(f) => f.usable(url),
         }
@@ -97,7 +171,7 @@ impl Resolver {
 
     pub(super) fn health_epoch(&self) -> u64 {
         match self {
-            Self::Live(r) => r.health_epoch(),
+            Self::Live { ytdlp: r, .. } => r.health_epoch(),
             #[cfg(feature = "test-support")]
             Self::Fake(f) => f.health_epoch(),
         }
@@ -105,15 +179,18 @@ impl Resolver {
 
     pub(super) fn take_fallback_reason(&self, id: &TrackId) -> Option<String> {
         match self {
-            Self::Live(r) => r.take_fallback_reason(id),
+            Self::Live { ytdlp: r, .. } => r.take_fallback_reason(id),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => None,
         }
     }
 
     pub(super) fn waits_for_helpers(&self, id: &TrackId) -> bool {
+        if featherspot_spotify::is_spotify_id(&id.0) {
+            return false;
+        }
         match self {
-            Self::Live(r) => r.waits_for_helpers(id),
+            Self::Live { ytdlp: r, .. } => r.waits_for_helpers(id),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => false,
         }
@@ -121,7 +198,7 @@ impl Resolver {
 
     pub(super) fn helpers_tried(&self) -> bool {
         match self {
-            Self::Live(r) => r.helpers_tried(),
+            Self::Live { ytdlp: r, .. } => r.helpers_tried(),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => true,
         }
@@ -129,7 +206,7 @@ impl Resolver {
 
     pub(super) fn helpers_installed(&self) -> bool {
         match self {
-            Self::Live(r) => r.helpers_installed(),
+            Self::Live { ytdlp: r, .. } => r.helpers_installed(),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => true,
         }
@@ -137,7 +214,7 @@ impl Resolver {
 
     pub(super) async fn update_helpers(&self) -> bool {
         match self {
-            Self::Live(r) => r.update_helpers().await,
+            Self::Live { ytdlp: r, .. } => r.update_helpers().await,
             #[cfg(feature = "test-support")]
             Self::Fake(_) => false,
         }
@@ -145,7 +222,7 @@ impl Resolver {
 
     pub(super) async fn update_daily(&self) -> bool {
         match self {
-            Self::Live(r) => r.update_daily().await,
+            Self::Live { ytdlp: r, .. } => r.update_daily().await,
             #[cfg(feature = "test-support")]
             Self::Fake(_) => false,
         }
@@ -153,7 +230,7 @@ impl Resolver {
 
     pub(super) async fn install_helpers(&self) -> Result<(), ResolveError> {
         match self {
-            Self::Live(r) => r.install_helpers().await,
+            Self::Live { ytdlp: r, .. } => r.install_helpers().await,
             #[cfg(feature = "test-support")]
             Self::Fake(_) => Ok(()),
         }
@@ -161,7 +238,7 @@ impl Resolver {
 
     pub(super) fn route_changed(&self) {
         match self {
-            Self::Live(r) => r.route_changed(),
+            Self::Live { ytdlp: r, .. } => r.route_changed(),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => {}
         }
@@ -169,7 +246,7 @@ impl Resolver {
 
     pub(super) fn set_quality(&self, q: Quality) {
         match self {
-            Self::Live(r) => r.set_quality(q),
+            Self::Live { ytdlp: r, .. } => r.set_quality(q),
             #[cfg(feature = "test-support")]
             Self::Fake(_) => {}
         }

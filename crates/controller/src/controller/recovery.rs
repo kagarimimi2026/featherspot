@@ -65,7 +65,7 @@ impl Controller {
             return;
         };
         let change: Change = match &self.resolver {
-            Resolver::Live(_) => {
+            Resolver::Live { .. } => {
                 Box::pin(async { featherplay_platform::network::reconnected().await.is_ok() })
             }
             #[cfg(feature = "test-support")]

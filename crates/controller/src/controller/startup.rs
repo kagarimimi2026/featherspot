@@ -151,7 +151,7 @@ impl Controller {
             // native request is ready for the first click, signed in or not.
             let native = resolver.clone();
             crate::task::spawn_detached(async move { native.prepare().await });
-            let helpers = super::resolver::Resolver::Live(resolver.clone());
+            let helpers = super::resolver::Resolver::live(resolver.clone(), paths.cache.join("tmp"));
             crate::task::spawn_detached(async move {
                 // A first run also downloads yt-dlp and deno now, in the background: only a
                 // song the native request can't give waits for them (`HelpersWait`). It logs
@@ -176,7 +176,42 @@ impl Controller {
         let settings_file = super::session_file::SettingsFile::settings(paths.clone());
         let headphone_file = super::session_file::HeadphoneFile::headphones(paths.clone());
         let had_store = opts.fixture_stream.is_some() || account.outside.has_store();
-        let session = account.start_login(&ui.catalog, &paths, opts.fixture_stream.is_some());
+        // Check for stored Spotify credentials first.
+        let spotify_client = if opts.fixture_stream.is_none() {
+            if let Some(raw) = get_secret(SecretKey::SpotifyCredentials) {
+                match featherspot_spotify::parse_stored_credentials(&raw) {
+                    Ok(stored) => match featherspot_spotify::SpotifyClient::connect_stored(&stored)
+                        .await
+                    {
+                        Ok(client) => {
+                            log!("signed in to Spotify with stored credentials");
+                            ui.catalog
+                                .restore_library(Some(crate::catalog::login_cache(&paths, &raw)));
+                            ui.catalog.set(Source::Spotify(client.clone()));
+                            Some(client)
+                        }
+                        Err(e) => {
+                            log!("stored Spotify credentials couldn't connect: {e}");
+                            None
+                        }
+                    },
+                    Err(e) => {
+                        log!("stored Spotify credentials unreadable: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let session = if spotify_client.is_some() {
+            account::SavedLogin::None
+        } else {
+            account.start_login(&ui.catalog, &paths, opts.fixture_stream.is_some())
+        };
         account.late_login = matches!(session, account::SavedLogin::Unreadable);
         // A dev cookie file can belong to a different account on every start.
         let persistent = !matches!(session, account::SavedLogin::Found(_, false));
@@ -227,7 +262,10 @@ impl Controller {
         // Unreachable keeps the signed-in look: the session is likely fine, and signed out
         // would send the window to Sign in. The performance harness's fixtures stand for an
         // account. Sent before audio, session and scrobbler setup so Home loads at once.
-        let signed_in = api.is_some() || unreachable.is_some() || opts.fixture_stream.is_some();
+        let signed_in = spotify_client.is_some()
+            || api.is_some()
+            || unreachable.is_some()
+            || opts.fixture_stream.is_some();
         (ui.events)(UiEvent::Account { signed_in });
 
         // A crash or a killed process leaves buffered audio behind.
@@ -296,7 +334,10 @@ impl Controller {
             super::PlayingFrom::from,
         );
         let mut streams = super::streams::Streams::default();
-        let resolver = super::resolver::Resolver::Live(resolver);
+        let resolver = super::resolver::Resolver::live(resolver, paths.cache.join("tmp"));
+        if let Some(sp) = spotify_client {
+            resolver.set_spotify(Some(sp));
+        }
         let health = resolver.clone();
         streams.set_usable(move |url| health.usable(url));
 

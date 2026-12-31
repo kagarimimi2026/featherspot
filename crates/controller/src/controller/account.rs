@@ -99,6 +99,8 @@ impl fmt::Debug for Token {
 pub enum AccountAction {
     /// From the sign-in window or the paste field.
     SignIn(Cookies),
+    /// Sign in to Spotify via OAuth PKCE in the system browser (`librespot-oauth`).
+    SignInSpotify,
     /// `clear`: the queue, the pins, the listening stats and the logs of earlier runs go
     /// too, for whoever signs in next. The window clears the unfinished imports itself.
     SignOut {
@@ -193,6 +195,10 @@ pub(super) enum AccountMsg {
     SignedIn(
         u64,
         Result<(YtMusic, bool, featherplay_store::LibraryCache), ApiError>,
+    ),
+    /// Interactive Spotify OAuth PKCE sign-in finished.
+    SpotifySignedIn(
+        Result<(featherspot_spotify::SpotifyClient, bool, featherplay_store::LibraryCache), String>,
     ),
     /// A saved sign-in restored after a late-starting credential store appeared.
     LateLogin(
@@ -306,6 +312,7 @@ impl Controller {
     pub(super) fn account_action(&mut self, action: AccountAction) {
         match action {
             AccountAction::SignIn(cookies) => self.sign_in(cookies),
+            AccountAction::SignInSpotify => self.sign_in_spotify(),
             AccountAction::SignOut { clear } => {
                 self.flush_playlist_removal(None);
                 self.sign_out();
@@ -398,6 +405,26 @@ impl Controller {
                     });
                 }
             }
+            AccountMsg::SpotifySignedIn(result) => match result {
+                Ok((client, kept, cache)) => {
+                    log!("signed in to Spotify");
+                    self.api = None;
+                    self.unreachable = None;
+                    self.resumed = false;
+                    self.resolver.set_spotify(Some(client.clone()));
+                    self.ui.catalog.restore_library(kept.then_some(cache));
+                    self.ui.catalog.set(Source::Spotify(client));
+                    self.clear_ratings();
+                    (self.ui.events)(UiEvent::Account { signed_in: true });
+                    if !kept {
+                        (self.ui.events)(UiEvent::SignInNotSaved);
+                    }
+                }
+                Err(why) => {
+                    log!("Spotify sign-in failed: {why}");
+                    (self.ui.events)(UiEvent::AccountNotice(AccountEvent::SignInFailed(why)));
+                }
+            },
             AccountMsg::SignedIn(id, Ok((api, kept, cache))) => {
                 if !self
                     .ui

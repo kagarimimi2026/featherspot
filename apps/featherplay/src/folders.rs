@@ -52,6 +52,7 @@ type Channel = (u64, String);
 fn channel(source: &Source) -> Option<Channel> {
     match source {
         Source::Live(api) => Some((api.session_number(), api.identity().key())),
+        Source::Spotify(sp) => Some((0, sp.account_key())),
         _ => None,
     }
 }
@@ -90,9 +91,9 @@ fn persist(s: &mut State) {
             unsaved.retain(|(c, _)| c.0 == channel.0 && *c != channel);
             unsaved.push((channel, data));
         }
-        if !s.folders.save_warned && matches!(&*s.source(), Source::Live(_)) {
+        if !s.folders.save_warned && matches!(&*s.source(), Source::Live(_) | Source::Spotify(_)) {
             s.folders.save_warned = true;
-            s.notice(s.tr("This sign-in wasn’t saved. Folders last until featherplay closes."));
+            s.notice(s.tr("This sign-in wasn’t saved. Folders last until featherspot closes."));
         }
         return;
     };
@@ -256,7 +257,7 @@ async fn fetch_account(source: &Source, cache: &LibraryCache, id: &str, paths: &
         .filter(|owner| store::valid_owner(owner));
     let owner = match cached {
         Some(owner) => owner,
-        None if matches!(source, Source::Live(_) | Source::Fixtures(_)) => {
+        None if matches!(source, Source::Live(_) | Source::Spotify(_) | Source::Fixtures(_)) => {
             // Never an owner that only this session has: the next sign-in wouldn't find the file.
             match source.account().await {
                 Ok(owner) if store::valid_owner(&owner) => {

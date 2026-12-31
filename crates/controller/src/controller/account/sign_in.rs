@@ -243,11 +243,45 @@ impl Controller {
         });
     }
 
+    pub(super) fn sign_in_spotify(&mut self) {
+        log!("starting Spotify OAuth PKCE sign-in");
+        let tx = self.tx.clone();
+        let paths = self.paths.clone();
+        let outside = self.account.outside;
+        crate::task::spawn_detached(async move {
+            let outcome = match featherspot_spotify::oauth_login().await {
+                Ok(res) => {
+                    let client = featherspot_spotify::SpotifyClient::from_session(res.session);
+                    let json = match res.stored.to_json() {
+                        Ok(j) => j,
+                        Err(e) => {
+                            let _ = tx.send(Msg::Account(AccountMsg::SpotifySignedIn(Err(e))));
+                            return;
+                        }
+                    };
+                    let cache = crate::catalog::login_cache(&paths, &json);
+                    let json_for_store = json.clone();
+                    let kept = crate::task::blocking(move || {
+                        outside
+                            .set(SecretKey::SpotifyCredentials, &json_for_store)
+                            .is_ok()
+                    })
+                    .await
+                    .unwrap_or(false);
+                    Ok((client, kept, cache))
+                }
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(Msg::Account(AccountMsg::SpotifySignedIn(outcome)));
+        });
+    }
+
     pub(super) fn sign_out(&mut self) {
         log!("signing out");
         self.account.late_login = false;
         self.account.late_login_after_proxy = false;
         self.account.signing_in = None;
+        self.resolver.set_spotify(None);
         self.delete_login(None);
         self.ui
             .episode_cleanup(self.episode_file.signed_out(&mut self.player));
@@ -290,7 +324,8 @@ impl Controller {
             let removed = with_store(|| {
                 // A retry can queue behind a new sign-in.
                 if login.lock_or_recover().id == id {
-                    outside.delete(SecretKey::YtCookies)
+                    let _ = outside.delete(SecretKey::SpotifyCredentials);
+            outside.delete(SecretKey::YtCookies)
                 } else {
                     Ok(())
                 }

@@ -1060,6 +1060,7 @@ dependencies = [
  "featherplay-store",
  "featherplay-streams",
  "featherplay-ytm",
+ "featherspot-spotify",
  "flate2",
  "hyper",
  "hyper-util",

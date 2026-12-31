@@ -183,7 +183,7 @@ impl Controller {
             Resolver::Fake(_) => Ok(AudioEngine::new_null_for_session(
                 device, folder, runtime, tell,
             )),
-            Resolver::Live(_) => AudioEngine::for_session(device, folder, runtime, tell),
+            Resolver::Live { .. } => AudioEngine::for_session(device, folder, runtime, tell),
         }
     }
 

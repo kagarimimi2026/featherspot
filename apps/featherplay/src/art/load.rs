@@ -258,12 +258,14 @@ pub(super) async fn read(
             .ok_or(Failure::Retry)
         }
         #[cfg(not(any(test, feature = "probe")))]
-        Source::Live(_) | Source::SignedOut(_) | Source::Unreachable => {
+        Source::Live(_) | Source::Spotify(_) | Source::SignedOut(_) | Source::Unreachable => {
             let online = !matches!(source.as_ref(), Source::Unreachable);
             live::fetch(disk, &url, physical, crop, online).await
         }
         #[cfg(any(test, feature = "probe"))]
-        Source::Live(_) | Source::SignedOut(_) | Source::Unreachable => Err(Failure::Refused),
+        Source::Live(_) | Source::Spotify(_) | Source::SignedOut(_) | Source::Unreachable => {
+            Err(Failure::Refused)
+        }
     }
 }
 
