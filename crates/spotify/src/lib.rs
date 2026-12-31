@@ -5,6 +5,7 @@
 pub mod api;
 pub mod auth;
 pub mod convert;
+pub mod spclient;
 pub mod stream;
 
 pub use api::SpotifyClient;

@@ -214,6 +214,9 @@ impl SpotifyClient {
     }
 
     pub async fn account_info(&self) -> Result<AccountInfo, ApiError> {
+        if let Ok(info) = crate::spclient::account_info(&self.session).await {
+            return Ok(info);
+        }
         let user: SpUser = self.get_json("/me").await?;
         if let Ok(mut guard) = self.user_id.write() {
             *guard = Some(user.id.clone());
@@ -236,6 +239,11 @@ impl SpotifyClient {
     }
 
     pub async fn home(&self) -> Result<HomeFeed, ApiError> {
+        if let Ok(feed) = crate::spclient::home(&self.session).await
+            && !feed.shelves.is_empty()
+        {
+            return Ok(feed);
+        }
         let mut shelves = Vec::new();
 
         // 1. Recently played
@@ -378,6 +386,11 @@ impl SpotifyClient {
     }
 
     pub async fn library_playlists(&self) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
+        if let Ok(read) = crate::spclient::library_playlists(&self.session).await
+            && !read.rows.is_empty()
+        {
+            return Ok(read);
+        }
         let me = self.current_user_id();
         let mut rows = Vec::new();
         let mut next = Some("/me/playlists?limit=50".to_owned());
@@ -444,6 +457,9 @@ impl SpotifyClient {
     }
 
     pub async fn album(&self, id: &AlbumId) -> Result<Album, ApiError> {
+        if let Ok(al) = crate::spclient::album(&self.session, id).await {
+            return Ok(al);
+        }
         let full: SpAlbumFull = self.get_json(&format!("/albums/{}", id.0)).await?;
         let saved = self
             .get_json::<Vec<bool>>(&format!("/me/albums/contains?ids={}", id.0))
@@ -454,6 +470,9 @@ impl SpotifyClient {
     }
 
     pub async fn artist(&self, id: &ArtistId) -> Result<Artist, ApiError> {
+        if let Ok(ar) = crate::spclient::artist(&self.session, id).await {
+            return Ok(ar);
+        }
         let artist: SpArtist = self.get_json(&format!("/artists/{}", id.0)).await?;
         let top_tracks: TopTracksResp = self
             .get_json(&format!("/artists/{}/top-tracks", id.0))
@@ -494,6 +513,9 @@ impl SpotifyClient {
     }
 
     pub async fn playlist(&self, id: &PlaylistId) -> Result<Playlist, ApiError> {
+        if let Ok(pl) = crate::spclient::playlist(&self.session, id).await {
+            return Ok(pl);
+        }
         let me = self.current_user_id();
         let mut full: SpPlaylistFull = self.get_json(&format!("/playlists/{}", id.0)).await?;
         let mut next = full.tracks.next.take();
@@ -518,6 +540,9 @@ impl SpotifyClient {
         query: &str,
         filter: SearchFilter,
     ) -> Result<SearchResults, ApiError> {
+        if let Ok(res) = crate::spclient::search(&self.session, query, filter).await {
+            return Ok(res);
+        }
         let types = match filter {
             SearchFilter::Songs | SearchFilter::Videos => "track",
             SearchFilter::Albums => "album",
@@ -571,8 +596,15 @@ impl SpotifyClient {
     }
 
     pub async fn song(&self, id: &TrackId) -> Result<Option<Track>, ApiError> {
+        if let Ok(t) = crate::spclient::song(&self.session, id).await {
+            return Ok(t);
+        }
         let track: SpTrack = self.get_json(&format!("/tracks/{}", id.0)).await?;
         Ok(track.into_track(None, None))
+    }
+
+    pub async fn lyrics(&self, id: &TrackId) -> Result<Option<featherplay_ytm::SongLyrics>, ApiError> {
+        crate::spclient::lyrics(&self.session, id).await
     }
 
     pub async fn linked_track(&self, id: &TrackId) -> Result<LinkedTrack, ApiError> {

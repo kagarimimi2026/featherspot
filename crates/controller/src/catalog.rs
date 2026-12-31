@@ -599,7 +599,8 @@ impl Source {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
             Source::Live(api) => api.lyrics(id).await,
-            Source::Spotify(_) | Source::Fixtures(_) => Ok(None),
+            Source::Spotify(sp) => sp.lyrics(id).await,
+            Source::Fixtures(_) => Ok(None),
         }
     }
 

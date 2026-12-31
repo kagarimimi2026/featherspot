@@ -1,0 +1,774 @@
+//! Internal Spotify `spclient` + `librespot-metadata` catalog implementation.
+//!
+//! Uses `spclient.wg.spotify.com` (via `librespot_core::Session`) rather than
+//! `api.spotify.com/v1`, avoiding the shared Keymaster client ID's 429 rate limits.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use featherplay_core::model::{
+    AlbumId, AlbumRef, ArtistId, ArtistRef, LikeStatus, PlaylistId, Track, TrackId, VideoType,
+    known_length,
+};
+use featherplay_ytm::api::LibraryRead;
+use featherplay_ytm::{
+    AccountInfo, Album, AlbumSummary, ApiError, Artist, ArtistSummary, EntryId, HomeFeed, HomeItem,
+    Playlist, PlaylistSummary, SearchFilter, SearchResults, SongLyrics, TimedLine, TimedLyrics,
+};
+use librespot_core::{FileId, Session, SpotifyId, SpotifyUri};
+use librespot_metadata::album::AlbumType;
+use librespot_metadata::image::Images;
+use librespot_metadata::{Album as LsAlbum, Artist as LsArtist, Lyrics as LsLyrics, Metadata, Playlist as LsPlaylist, Track as LsTrack};
+use librespot_protocol::playlist4_external::SelectedListContent as ProtoSelectedListContent;
+use protobuf::Message;
+use serde::Deserialize;
+use tokio::task::JoinSet;
+
+use crate::convert::shelf;
+
+const MAX_CONCURRENT: usize = 8;
+
+/// Converts a `librespot` image `FileId` to a Spotify CDN URL.
+fn image_url(id: &FileId) -> Option<String> {
+    id.to_base16()
+        .ok()
+        .map(|hex| format!("https://i.scdn.co/image/{hex}"))
+}
+
+fn best_meta_image(images: &Images) -> Option<String> {
+    images
+        .iter()
+        .max_by_key(|img| img.width)
+        .or_else(|| images.first())
+        .and_then(|img| image_url(&img.id))
+}
+
+fn uri_base62(uri: &SpotifyUri) -> Option<String> {
+    match uri {
+        SpotifyUri::Track { id }
+        | SpotifyUri::Album { id }
+        | SpotifyUri::Artist { id }
+        | SpotifyUri::Playlist { id, .. }
+        | SpotifyUri::Episode { id }
+        | SpotifyUri::Show { id } => id.to_base62().ok(),
+        _ => None,
+    }
+}
+
+fn spotify_uri_to_id(uri: &str) -> Option<String> {
+    let id = uri.rsplit(':').next()?;
+    (id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| id.to_owned())
+}
+
+fn normalize_image_uri(uri: Option<String>) -> Option<String> {
+    let raw = uri?;
+    if raw.starts_with("https://") {
+        Some(raw)
+    } else if let Some(hex) = raw.strip_prefix("spotify:image:") {
+        Some(format!("https://i.scdn.co/image/{hex}"))
+    } else {
+        None
+    }
+}
+
+pub fn ls_track_to_model(t: LsTrack) -> Option<Track> {
+    let id = uri_base62(&t.id)?;
+    let duration = (t.duration > 0)
+        .then(|| Duration::from_millis(t.duration as u64))
+        .and_then(known_length);
+    let album_id = uri_base62(&t.album.id);
+    let thumbnail = best_meta_image(&t.album.covers).or_else(|| best_meta_image(&t.album.cover_group));
+    let album = album_id.map(|aid| AlbumRef {
+        id: AlbumId(aid),
+        title: t.album.name.clone(),
+    });
+    let artists = t
+        .artists
+        .iter()
+        .map(|a| ArtistRef {
+            id: uri_base62(&a.id).map(ArtistId),
+            name: a.name.clone(),
+        })
+        .collect();
+    Some(Track {
+        episode: None,
+        id: TrackId(id),
+        title: t.name,
+        artists,
+        album,
+        duration,
+        video_type: VideoType::Song,
+        thumbnail,
+        like: LikeStatus::Indifferent,
+        like_known: false,
+        counterpart: None,
+        library: None,
+        explicit: t.is_explicit,
+    })
+}
+
+fn ls_album_summary(a: &LsAlbum) -> Option<AlbumSummary> {
+    let id = uri_base62(&a.id)?;
+    let year = (a.date.year() > 0).then(|| a.date.year().to_string());
+    let single = matches!(a.album_type, AlbumType::SINGLE | AlbumType::EP);
+    Some(AlbumSummary {
+        id: AlbumId(id),
+        title: a.name.clone(),
+        artists: a
+            .artists
+            .iter()
+            .map(|ar| ArtistRef {
+                id: uri_base62(&ar.id).map(ArtistId),
+                name: ar.name.clone(),
+            })
+            .collect(),
+        year,
+        thumbnail: best_meta_image(&a.covers).or_else(|| best_meta_image(&a.cover_group)),
+        single,
+        list: None,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct ProfilePlaylist {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    image_url: Option<String>,
+    #[serde(default)]
+    owner_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProfileArtist {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    image_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UserProfileView {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    image_url: Option<String>,
+    #[serde(default)]
+    public_playlists: Vec<ProfilePlaylist>,
+    #[serde(default)]
+    recently_played_artists: Vec<ProfileArtist>,
+}
+
+async fn fetch_profile(session: &Session) -> Result<UserProfileView, ApiError> {
+    let username = session.username();
+    if username.is_empty() {
+        return Err(ApiError::AuthExpired);
+    }
+    let bytes = session
+        .spclient()
+        .get_user_profile(&username, Some(20), Some(15))
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient profile: {e}")))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|e| ApiError::Parse(format!("spclient profile json: {e}")))
+}
+
+pub async fn account_info(session: &Session) -> Result<AccountInfo, ApiError> {
+    let username = session.username();
+    match fetch_profile(session).await {
+        Ok(p) => Ok(AccountInfo {
+            name: p
+                .name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| username.clone()),
+            handle: (!username.is_empty()).then(|| format!("@{username}")),
+            photo: normalize_image_uri(p.image_url),
+        }),
+        Err(_) if !username.is_empty() => Ok(AccountInfo {
+            name: username.clone(),
+            handle: Some(format!("@{username}")),
+            photo: None,
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+/// Fetches playlist URIs from the user's Spotify rootlist.
+async fn rootlist_playlist_ids(session: &Session, limit: usize) -> Result<Vec<SpotifyId>, ApiError> {
+    let bytes = session
+        .spclient()
+        .get_rootlist(0, Some(limit))
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient rootlist: {e}")))?;
+    let proto = ProtoSelectedListContent::parse_from_bytes(&bytes)
+        .map_err(|e| ApiError::Parse(format!("rootlist protobuf: {e}")))?;
+    let mut ids = Vec::new();
+    for item in &proto.contents.items {
+        if let Some(id_str) = spotify_uri_to_id(item.uri())
+            && let Ok(sid) = SpotifyId::from_base62(&id_str)
+        {
+            ids.push(sid);
+        }
+    }
+    Ok(ids)
+}
+
+async fn playlist_summary_from_id(
+    session: &Session,
+    id: SpotifyId,
+    me: &str,
+) -> Option<PlaylistSummary> {
+    let base62 = id.to_base62().ok()?;
+    let uri = SpotifyUri::Playlist { user: None, id };
+    let pl = LsPlaylist::get(session, &uri).await.ok()?;
+    let thumbnail = pl
+        .attributes
+        .picture_sizes
+        .iter()
+        .find_map(|p| normalize_image_uri(Some(p.url.clone())))
+        .or_else(|| {
+            (!pl.attributes.picture.is_empty())
+                .then(|| FileId::from_raw(&pl.attributes.picture))
+                .and_then(|fid| image_url(&fid))
+        });
+    let owned = !me.is_empty();
+    Some(PlaylistSummary {
+        id: PlaylistId(base62),
+        title: pl.attributes.name,
+        author: (!me.is_empty()).then(|| me.to_owned()),
+        count: (pl.length >= 0).then_some(pl.length as u32),
+        views: None,
+        avatar: None,
+        thumbnail,
+        owned,
+        web_only: false,
+    })
+}
+
+pub async fn library_playlists(session: &Session) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
+    let ids = rootlist_playlist_ids(session, 80).await?;
+    let me = session.username();
+    let mut out = vec![None; ids.len()];
+    let mut set = JoinSet::new();
+    let mut iter = ids.into_iter().enumerate();
+
+    loop {
+        while set.len() < MAX_CONCURRENT
+            && let Some((idx, sid)) = iter.next()
+        {
+            let sess = session.clone();
+            let me_clone = me.clone();
+            set.spawn(async move { (idx, playlist_summary_from_id(&sess, sid, &me_clone).await) });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        if let Ok((idx, Some(summary))) = res {
+            out[idx] = Some(summary);
+        }
+    }
+
+    let rows: Vec<PlaylistSummary> = out.into_iter().flatten().collect();
+    Ok(LibraryRead::complete(rows))
+}
+
+pub async fn home(session: &Session) -> Result<HomeFeed, ApiError> {
+    let mut shelves = Vec::new();
+    let mut seen_playlists = HashSet::new();
+
+    if let Ok(profile) = fetch_profile(session).await {
+        let artists: Vec<HomeItem> = profile
+            .recently_played_artists
+            .into_iter()
+            .filter_map(|a| {
+                let id = spotify_uri_to_id(&a.uri)?;
+                Some(HomeItem::Artist(ArtistSummary {
+                    id: ArtistId(id),
+                    name: a.name,
+                    thumbnail: normalize_image_uri(a.image_url),
+                }))
+            })
+            .collect();
+        if let Some(s) = shelf("Recently played artists", artists) {
+            shelves.push(s);
+        }
+
+        let public_lists: Vec<HomeItem> = profile
+            .public_playlists
+            .into_iter()
+            .filter_map(|p| {
+                let id = spotify_uri_to_id(&p.uri)?;
+                seen_playlists.insert(id.clone());
+                Some(HomeItem::Playlist(PlaylistSummary {
+                    id: PlaylistId(id),
+                    title: p.name,
+                    author: p.owner_name,
+                    count: None,
+                    views: None,
+                    avatar: None,
+                    thumbnail: normalize_image_uri(p.image_url),
+                    owned: true,
+                    web_only: false,
+                }))
+            })
+            .collect();
+        if let Some(s) = shelf("Your playlists", public_lists) {
+            shelves.push(s);
+        }
+    }
+
+    if let Ok(lib) = library_playlists(session).await {
+        let items: Vec<HomeItem> = lib
+            .rows
+            .into_iter()
+            .filter(|p| seen_playlists.insert(p.id.0.clone()))
+            .take(20)
+            .map(HomeItem::Playlist)
+            .collect();
+        if let Some(s) = shelf("Library playlists", items) {
+            shelves.push(s);
+        }
+    }
+
+    Ok(HomeFeed {
+        shelves,
+        more: None,
+    })
+}
+
+async fn fetch_tracks_concurrent(session: &Session, uris: Vec<SpotifyUri>) -> Vec<Track> {
+    let mut out = vec![None; uris.len()];
+    let mut set = JoinSet::new();
+    let mut iter = uris.into_iter().enumerate();
+
+    loop {
+        while set.len() < MAX_CONCURRENT
+            && let Some((idx, uri)) = iter.next()
+        {
+            let sess = session.clone();
+            set.spawn(async move {
+                let track = LsTrack::get(&sess, &uri).await.ok().and_then(ls_track_to_model);
+                (idx, track)
+            });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        if let Ok((idx, Some(track))) = res {
+            out[idx] = Some(track);
+        }
+    }
+    out.into_iter().flatten().collect()
+}
+
+pub async fn playlist(session: &Session, id: &PlaylistId) -> Result<Playlist, ApiError> {
+    let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
+    let uri = SpotifyUri::Playlist { user: None, id: sid };
+    let pl = LsPlaylist::get(session, &uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient playlist: {e}")))?;
+
+    let thumbnail = pl
+        .attributes
+        .picture_sizes
+        .iter()
+        .find_map(|p| normalize_image_uri(Some(p.url.clone())))
+        .or_else(|| {
+            (!pl.attributes.picture.is_empty())
+                .then(|| FileId::from_raw(&pl.attributes.picture))
+                .and_then(|fid| image_url(&fid))
+        });
+
+    let track_uris: Vec<SpotifyUri> = pl
+        .tracks()
+        .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+        .take(100)
+        .cloned()
+        .collect();
+    let tracks = fetch_tracks_concurrent(session, track_uris).await;
+    let entries = tracks
+        .iter()
+        .map(|t| Some(EntryId(t.id.0.clone())))
+        .collect();
+
+    let summary = PlaylistSummary {
+        id: id.clone(),
+        title: pl.attributes.name,
+        author: None,
+        count: (pl.length >= 0).then_some(pl.length as u32),
+        views: None,
+        avatar: None,
+        thumbnail,
+        owned: false,
+        web_only: false,
+    };
+
+    Ok(Playlist {
+        show_order: None,
+        from_show_card: false,
+        summary,
+        tracks,
+        pages: 1,
+        missing_shelf: false,
+        entries,
+        added: Vec::new(),
+        gone: 0,
+        gone_at: Vec::new(),
+        editable: false,
+        privacy: None,
+        saved: None,
+    })
+}
+
+pub async fn album(session: &Session, id: &AlbumId) -> Result<Album, ApiError> {
+    let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
+    let uri = SpotifyUri::Album { id: sid };
+    let al = LsAlbum::get(session, &uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient album: {e}")))?;
+    let summary = ls_album_summary(&al).ok_or(ApiError::NotFound)?;
+    let track_uris: Vec<SpotifyUri> = al.tracks().cloned().collect();
+    let tracks = fetch_tracks_concurrent(session, track_uris).await;
+    Ok(Album {
+        summary,
+        artist_thumbnail: None,
+        tracks,
+        plays: Vec::new(),
+        saved: None,
+        playlist: None,
+    })
+}
+
+pub async fn artist(session: &Session, id: &ArtistId) -> Result<Artist, ApiError> {
+    let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
+    let uri = SpotifyUri::Artist { id: sid };
+    let ar = LsArtist::get(session, &uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient artist: {e}")))?;
+
+    let summary = ArtistSummary {
+        id: id.clone(),
+        name: ar.name.clone(),
+        thumbnail: best_meta_image(&ar.portraits).or_else(|| best_meta_image(&ar.portrait_group)),
+    };
+
+    let top_uris: Vec<SpotifyUri> = ar
+        .top_tracks
+        .iter()
+        .flat_map(|c| c.tracks.iter())
+        .take(10)
+        .cloned()
+        .collect();
+    let top_songs = fetch_tracks_concurrent(session, top_uris).await;
+
+    let mut album_uris: Vec<SpotifyUri> = ar
+        .albums
+        .iter()
+        .filter_map(|g| g.0.first().cloned())
+        .take(12)
+        .collect();
+    let single_uris: Vec<SpotifyUri> = ar
+        .singles
+        .iter()
+        .filter_map(|g| g.0.first().cloned())
+        .take(12)
+        .collect();
+    album_uris.extend(single_uris);
+
+    let mut albums = Vec::new();
+    let mut singles = Vec::new();
+    let mut set = JoinSet::new();
+    for u in album_uris {
+        let sess = session.clone();
+        set.spawn(async move { LsAlbum::get(&sess, &u).await.ok().and_then(|a| ls_album_summary(&a)) });
+    }
+    while let Some(res) = set.join_next().await {
+        if let Ok(Some(sum)) = res {
+            if sum.single {
+                singles.push(sum);
+            } else {
+                albums.push(sum);
+            }
+        }
+    }
+
+    let related: Vec<ArtistSummary> = ar
+        .related
+        .iter()
+        .filter_map(|rel| {
+            Some(ArtistSummary {
+                id: ArtistId(uri_base62(&rel.id)?),
+                name: rel.name.clone(),
+                thumbnail: best_meta_image(&rel.portraits)
+                    .or_else(|| best_meta_image(&rel.portrait_group)),
+            })
+        })
+        .collect();
+
+    Ok(Artist {
+        summary,
+        top_songs,
+        albums,
+        singles,
+        videos: Vec::new(),
+        live: Vec::new(),
+        playlists: Vec::new(),
+        featured_on: Vec::new(),
+        related,
+        songs_all: None,
+        albums_all: None,
+        singles_all: None,
+        videos_all: None,
+        channel: None,
+        subscribed: false,
+        subscribers: None,
+        podcast: false,
+        no_subscribe: false,
+    })
+}
+
+pub async fn song(session: &Session, id: &TrackId) -> Result<Option<Track>, ApiError> {
+    let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
+    let uri = SpotifyUri::Track { id: sid };
+    let track = LsTrack::get(session, &uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient track: {e}")))?;
+    Ok(ls_track_to_model(track))
+}
+
+pub async fn lyrics(session: &Session, id: &TrackId) -> Result<Option<SongLyrics>, ApiError> {
+    let sid = SpotifyId::from_base62(&id.0).map_err(|_| ApiError::NotFound)?;
+    let Ok(lyrics) = LsLyrics::get(session, &sid).await else {
+        return Ok(None);
+    };
+    let lines: Vec<TimedLine> = lyrics
+        .lyrics
+        .lines
+        .into_iter()
+        .filter_map(|l| {
+            let ms: u64 = l.start_time_ms.parse().ok()?;
+            Some(TimedLine {
+                start: Duration::from_millis(ms),
+                text: l.words,
+            })
+        })
+        .collect();
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(SongLyrics::Timed(TimedLyrics {
+        lines,
+        source: Some(lyrics.lyrics.provider_display_name),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchViewResp {
+    #[serde(default)]
+    results: SearchViewResults,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SearchViewResults {
+    #[serde(default)]
+    tracks: SearchViewSection,
+    #[serde(default)]
+    albums: SearchViewSection,
+    #[serde(default)]
+    artists: SearchViewSection,
+    #[serde(default)]
+    playlists: SearchViewSection,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SearchViewSection {
+    #[serde(default)]
+    hits: Vec<SearchViewHit>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchViewHit {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    image: Option<String>,
+    #[serde(default)]
+    duration: Option<u64>,
+    #[serde(default)]
+    explicit: bool,
+    #[serde(default)]
+    artists: Vec<SearchViewArtist>,
+    #[serde(default)]
+    album: Option<SearchViewAlbum>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchViewArtist {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchViewAlbum {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// Spotify's internal search endpoint on `spclient.wg.spotify.com` (zero Web API 429s).
+pub async fn search(
+    session: &Session,
+    query: &str,
+    _filter: SearchFilter,
+) -> Result<SearchResults, ApiError> {
+    let encoded: String = query
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            b' ' => "%20".to_owned(),
+            other => format!("%{other:02X}"),
+        })
+        .collect();
+    let endpoint = format!(
+        "/searchview/v3/search?query={encoded}&limit=20&catalogue=premium&entityType=track,album,artist,playlist"
+    );
+    let bytes = session
+        .spclient()
+        .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient search: {e}")))?;
+    let resp: SearchViewResp = serde_json::from_slice(&bytes)
+        .map_err(|e| ApiError::Parse(format!("spclient search json: {e}")))?;
+
+    let songs: Vec<Track> = resp
+        .results
+        .tracks
+        .hits
+        .into_iter()
+        .filter_map(|h| {
+            let id = spotify_uri_to_id(&h.uri)?;
+            let album = h.album.and_then(|a| {
+                Some(AlbumRef {
+                    id: AlbumId(spotify_uri_to_id(&a.uri)?),
+                    title: a.name,
+                })
+            });
+            let artists = h
+                .artists
+                .into_iter()
+                .map(|a| ArtistRef {
+                    id: spotify_uri_to_id(&a.uri).map(ArtistId),
+                    name: a.name,
+                })
+                .collect();
+            Some(Track {
+                episode: None,
+                id: TrackId(id),
+                title: h.name,
+                artists,
+                album,
+                duration: h.duration.filter(|&d| d > 0).map(Duration::from_millis),
+                video_type: VideoType::Song,
+                thumbnail: normalize_image_uri(h.image),
+                like: LikeStatus::Indifferent,
+                like_known: false,
+                counterpart: None,
+                library: None,
+                explicit: h.explicit,
+            })
+        })
+        .collect();
+
+    let albums: Vec<AlbumSummary> = resp
+        .results
+        .albums
+        .hits
+        .into_iter()
+        .filter_map(|h| {
+            let id = spotify_uri_to_id(&h.uri)?;
+            let artists = h
+                .artists
+                .into_iter()
+                .map(|a| ArtistRef {
+                    id: spotify_uri_to_id(&a.uri).map(ArtistId),
+                    name: a.name,
+                })
+                .collect();
+            Some(AlbumSummary {
+                id: AlbumId(id),
+                title: h.name,
+                artists,
+                year: None,
+                thumbnail: normalize_image_uri(h.image),
+                single: false,
+                list: None,
+            })
+        })
+        .collect();
+
+    let artists: Vec<ArtistSummary> = resp
+        .results
+        .artists
+        .hits
+        .into_iter()
+        .filter_map(|h| {
+            let id = spotify_uri_to_id(&h.uri)?;
+            Some(ArtistSummary {
+                id: ArtistId(id),
+                name: h.name,
+                thumbnail: normalize_image_uri(h.image),
+            })
+        })
+        .collect();
+
+    let playlists: Vec<PlaylistSummary> = resp
+        .results
+        .playlists
+        .hits
+        .into_iter()
+        .filter_map(|h| {
+            let id = spotify_uri_to_id(&h.uri)?;
+            Some(PlaylistSummary {
+                id: PlaylistId(id),
+                title: h.name,
+                author: None,
+                count: None,
+                views: None,
+                avatar: None,
+                thumbnail: normalize_image_uri(h.image),
+                owned: false,
+                web_only: false,
+            })
+        })
+        .collect();
+
+    let top = songs
+        .first()
+        .cloned()
+        .map(HomeItem::Track)
+        .or_else(|| artists.first().cloned().map(HomeItem::Artist))
+        .or_else(|| albums.first().cloned().map(HomeItem::Album))
+        .or_else(|| playlists.first().cloned().map(HomeItem::Playlist));
+
+    Ok(SearchResults {
+        podcasts: Vec::new(),
+        episodes: Vec::new(),
+        top,
+        videos: Vec::new(),
+        songs,
+        albums,
+        artists,
+        playlists,
+    })
+}
