@@ -108,7 +108,10 @@ fn unanswered() -> String {
 }
 
 fn claim(ask: Ask) -> Start {
-    let key = instance::key(std::env::var_os("FEATHERPLAY_HOME").as_deref());
+    let home = std::env::var_os("FEATHERSPOT_HOME")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("FEATHERPLAY_HOME"));
+    let key = instance::key(home.as_deref());
     claim_within(&key, ask, PATIENCE, || {
         instance::ask(&key, ask).unwrap_or_else(|e| {
             log!("single instance: {e}");

@@ -41,7 +41,7 @@ fn socket_for(key: &str) -> PathBuf {
 }
 
 fn file_for(key: &str, extension: &str) -> PathBuf {
-    runtime_dir().join(format!("featherplay-{key}.{extension}"))
+    runtime_dir().join(format!("featherspot-{key}.{extension}"))
 }
 
 /// Makes sure `dir` exists and only its user may enter it: made with mode 0700 if missing.
@@ -243,7 +243,7 @@ pub(crate) fn serve(show: Show) -> Result<(), String> {
     }
     let listener = bind(&path).map_err(|e| format!("single instance: {}: {e}", path.display()))?;
     std::thread::Builder::new()
-        .name("featherplay-instance".into())
+        .name("featherspot-instance".into())
         .spawn(move || {
             for stream in listener.incoming() {
                 match stream {

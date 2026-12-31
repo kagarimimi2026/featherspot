@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The AppUserModelID, in Microsoft's `Company.Product` form (no spaces, 128 characters at
 /// most). No version part, so upgrades keep the same identity. Changing it orphans the
 /// shortcut and registry key written under the old one, so it changes only with the name.
-pub const AUMID: &str = "featherplay.featherplay";
+pub const AUMID: &str = "featherspot.featherspot";
 /// The name the media card, Start and the notification settings show.
-pub const DISPLAY_NAME: &str = "featherplay";
+pub const DISPLAY_NAME: &str = "featherspot";
 /// The Start menu shortcut, directly in the user's Programs folder.
-pub const SHORTCUT_FILE: &str = "featherplay.lnk";
+pub const SHORTCUT_FILE: &str = "featherspot.lnk";
 /// The icon `IconUri` points at, in the app's data dir.
-pub const ICON_FILE: &str = "featherplay.ico";
+pub const ICON_FILE: &str = "featherspot.ico";
 
 /// Whether this run may write or remove the per-user registration: only a release build
 /// run without `FEATHERPLAY_HOME`, which is how a user runs the app. Dev runs and tests set
@@ -27,10 +27,10 @@ pub fn registration_allowed(release: bool, featherplay_home: Option<&OsStr>) -> 
 
 /// `registration_allowed` for this build and environment.
 pub fn registration_allowed_here() -> bool {
-    registration_allowed(
-        !cfg!(debug_assertions),
-        std::env::var_os("FEATHERPLAY_HOME").as_deref(),
-    )
+    let home = std::env::var_os("FEATHERSPOT_HOME")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("FEATHERPLAY_HOME"));
+    registration_allowed(!cfg!(debug_assertions), home.as_deref())
 }
 
 /// Set by `mark_registered` once this run's `register` succeeded.
@@ -84,14 +84,14 @@ mod tests {
 
     #[test]
     fn aumid_follows_microsofts_form() {
-        assert_eq!(AUMID, "featherplay.featherplay");
+        assert_eq!(AUMID, "featherspot.featherspot");
         assert!(AUMID.len() <= 128);
         assert!(!AUMID.contains(char::is_whitespace));
         assert!(AUMID.split('.').count() >= 2);
         assert!(AUMID.split('.').all(|part| !part.is_empty()));
         let lower = AUMID.to_lowercase();
         assert!(!lower.contains("youtube") && !lower.contains("ytm"));
-        assert_eq!(DISPLAY_NAME, "featherplay");
+        assert_eq!(DISPLAY_NAME, "featherspot");
     }
 
     #[test]

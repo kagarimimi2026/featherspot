@@ -50,14 +50,14 @@ pub fn key(home: Option<&OsStr>) -> String {
 
 /// The named mutex, in the session's namespace: one featherplay per user session and home.
 pub fn mutex_name(key: &str) -> String {
-    format!(r"Local\featherplay-{key}")
+    format!(r"Local\featherspot-{key}")
 }
 
 /// The window message a second launch asks with, registered under the key.
 pub fn show_message(key: &str) -> Result<u32, String> {
     // SAFETY: a NUL-terminated string that outlives the call.
     let message =
-        unsafe { RegisterWindowMessageW(&HSTRING::from(format!("featherplay-show-{key}"))) };
+        unsafe { RegisterWindowMessageW(&HSTRING::from(format!("featherspot-show-{key}"))) };
     if message == 0 {
         // SAFETY: reads this thread's last error, set by RegisterWindowMessageW.
         let e = unsafe { GetLastError() };

@@ -27,9 +27,9 @@ use windows::core::{HSTRING, PCWSTR};
 pub use crate::common::session_end::*;
 
 /// The hidden window's class, also used to look it up when uninstalling.
-pub const CLASS: &str = "featherplay-endsession";
+pub const CLASS: &str = "featherspot-endsession";
 /// Its title, which the uninstaller matches too.
-pub const TITLE: &str = "featherplay";
+pub const TITLE: &str = "featherspot";
 
 /// How long WM_ENDSESSION waits for the session to be saved before it returns. At
 /// sign-out Windows may end the process any time after that.

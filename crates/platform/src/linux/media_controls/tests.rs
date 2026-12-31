@@ -110,7 +110,7 @@ fn both_seek_commands_obey_can_seek_and_ignore_stale_positions() {
 /// An uncached proxy on `iface`: each read asks the player, as `playerctl` does.
 fn proxy<'a>(bus: &'a Connection, iface: &'a str) -> Proxy<'a> {
     let name = format!(
-        "org.mpris.MediaPlayer2.featherplay.instance{}",
+        "org.mpris.MediaPlayer2.featherspot.instance{}",
         std::process::id()
     );
     block_on(
