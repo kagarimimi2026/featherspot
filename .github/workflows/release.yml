@@ -1,12 +1,70 @@
 name: Release
 
+# On a `v*` tag: build featherplay.exe for x64 and for ARM64 with the release profile from
+# Cargo.toml, check the size budget and package per-user installers with Inno Setup.
+# Build the Linux AppImage, .tar.gz, .deb and .rpm for x86_64 and aarch64 (automated
+# tests only for aarch64), plus a .pisi for x86_64. Attach all files and checksums to a draft
+# GitHub Release. Publishing the draft stays a manual step.
+#
+# Dry run, from any branch: Actions > Release > Run workflow, or
+#   gh workflow run release.yml --ref <branch>
+# It runs every job but the last: tests, both builds, both installers, the Linux files, the
+# checksums and the notes, all uploaded as the run's `release-assets` artifact. It creates no release and no
+# tag, whatever the branch. Only a pushed `v*` tag runs `publish`.
+#
+# Jobs:
+#   test         the whole x64 suite, on windows-2025
+#   build-x64    the x64 exe and installer artwork on windows-2025 after test
+#   test-arm64   the `ci` profile, on windows-11-arm
+#   build-arm64  the ARM64 exe, built natively on windows-11-arm after test-arm64
+#   test-linux   the Linux suite, on ubuntu-24.04 and ubuntu-24.04-arm (the `ci` profile, as
+#                CI's `linux` job)
+#   build-linux  the AppImage, the .tar.gz, the .deb and the .rpm, on ubuntu-22.04 and
+#                ubuntu-24.04-arm after test-linux
+#   build-pisi   the x86_64 Pisi Linux package, from build-linux's archive
+#   package      both installers (Inno runs on x64 only), the checksums
+#   publish      the draft release, from package's artifact (tags only)
+#
+# Release assets. The x64 names are the ones 0.1.0 shipped with: the site, the README, Scoop
+# and winget link to them, so they never change. ARM64 gets its own names beside them.
+#   featherplay.exe                          the portable exe, x64
+#   featherplay-setup-<version>.exe          the installer, x64 (packaging/windows/featherplay.iss)
+#   featherplay-arm64.exe                    the portable exe, ARM64
+#   featherplay-setup-<version>-arm64.exe    the installer, ARM64
+#   featherplay-x86_64.AppImage              Linux, x86_64 (experimental); it updates itself in
+#                                            place, so its name carries no version
+#   featherplay-x86_64.tar.gz                the same program as a plain archive
+#   featherplay-aarch64.AppImage             Linux, aarch64 (experimental, tested automatically
+#   featherplay-aarch64.tar.gz               only: CI's ARM64 runner, never by hand)
+#   featherplay_<version>_amd64.deb          the same program as a Debian/Ubuntu package, x86_64;
+#   featherplay_<version>_arm64.deb          and aarch64 (packaging/linux/build-packages.sh).
+#   featherplay-<version>.x86_64.rpm         Fedora, x86_64
+#   featherplay-<version>.aarch64.rpm        Fedora, aarch64
+#   featherplay-<version>.x86_64.pisi        Pisi Linux, x86_64 only
+#   <each of the above>.sha256               its `sha256sum` line (Scoop's autoupdate reads featherplay.exe.sha256)
+#   featherplay-<arch>.AppImage.zsync        for AppImageUpdate, which each AppImage's update
+#                                            information points to (x86_64 and aarch64)
+#   SHA256SUMS.txt                           all of them, plus THIRD_PARTY.md: `sha256sum -c SHA256SUMS.txt`
+#   THIRD_PARTY.md                           the licence notices, which a portable exe needs beside it
+# The release notes list each file's SHA256 as well. One more file is added by hand, never
+# here: SHA256SUMS.txt.minisig, the maintainer's signature on SHA256SUMS.txt, made on their
+# PC with a key GitHub never sees (packaging/sign-release.sh, RELEASING.md step 4). The
+# installed app's updater won't download a release without it.
+#
+# Build keys: three repository secrets, the same names as the variables in featherplay.env
+# (Settings > Secrets and variables > Actions > New repository secret):
+#   LASTFM_API_KEY, LASTFM_API_SECRET, DISCORD_CLIENT_ID
+# They are compiled in with `option_env!`. Without them (a fork, say) the build still
+# succeeds: Last.fm then needs the user's own API key and Discord status is unavailable.
+# The run warns, and the draft's notes say so.
+
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Nothing by default; each job asks for what it needs. Only `publish` can write.
+permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
@@ -15,10 +73,271 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Each featherplay.exe must stay at 49 MB or less (raised from 44 MB to 47 on 2026-12-27: the
+  # player drawn with Rune is 45.6 MB on x64; from 40 MB on 2026-12-17 for
+  # Listen together, Play on speakers, playlist tools, the visualizer and karaoke, keyboard
+  # menus and accessibility: 0.11.0 is 42.4 MB; from 38 MB on 2026-12-02 for
+  # custom proxies, frosted glass, lyrics glow and depth, Card size, the renderer and headroom
+  # for ARM64 and translations; from 32 MB on 2026-11-27 for GPU rendering, 5.3 MB;
+  # from 31 MB on 2026-11-06 for the Opus decoder, from 30 MB on 2026-10-31).
+  # The helpers (yt-dlp, Deno) are downloaded at run time and don't count.
+  # Raised to 49 MB on 2026-12-28 for 0.13.0: search across YouTube, tuning a radio, comments
+  # and podcasts (0.12.0 is 46.1 MB).
+  MAX_EXE_BYTES: "49000000"
+  # The Linux binary (stripped; the same one in both Linux files) must stay at 50 MB or
+  # less: 29.3 MB at the first measurement (2026-11-12), 30.3 MB with the tray and the media
+  # controls, 32.1 MB with rustls compiled in instead of the system's OpenSSL (raised from
+  # 31 MB on 2026-11-12, so no distro needs a particular OpenSSL), 33.1 MB with 0.4.0's
+  # desktop lyrics, quick search, sleep timer and start with the system (raised from 33 MB
+  # on 2026-11-13).
+  # Raised to 37 MB on 2026-12-03 after 0.9.0 reached 35.7 MB with rendering optimisations.
+  # Raised to 40 MB on 2026-12-17: 0.11.0's features (Listen together, Play on speakers, the
+  # Linux title bar, package updates, karaoke) took it from 35.9 MB to about 38.2 MB.
+  # Raised to 46 MB on 2026-12-26 for the player drawn with Rune, and to 48 MB on
+  # 2026-12-27 with its paint code built for speed: 46.8 MB on x86_64.
+  # Raised to 50 MB on 2026-12-28 for the same features.
+  MAX_LINUX_BIN_BYTES: "50000000"
+  # The newest glibc the Linux binary may need: that of ubuntu-22.04, where it's built. It
+  # then runs on Ubuntu 22.04, Debian 12, Fedora 36 and anything newer.
+  LINUX_MAX_GLIBC: "2.35"
+  # Inno Setup, pinned: the official installer from jrsoftware/issrc's GitHub release, checked
+  # against this SHA256 (the release's own asset digest) before it runs.
+  INNO_VERSION: "6.7.4"
+  INNO_SHA256: "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
+  # Where build-installer.sh --arch arm64 looks for the ARM64 exe (cargo's path for
+  # `--target aarch64-pc-windows-msvc`).
+  ARM64_EXE: target/aarch64-pc-windows-msvc/release/featherspot.exe
 
 jobs:
-  build-linux:
-    name: Linux (${{ matrix.arch }})
+  # Only the unprivileged test jobs restore CI's dependency caches. Use the
+  # corresponding CI job IDs as shared keys. All release builds start clean.
+  # Windows x64 includes the serial 4K checks.
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: check
+          cache-bin: "false"
+          save-if: "false"
+
+      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
+        with:
+          tool: nextest
+
+      - name: Test
+        shell: bash
+        run: |
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          mkdir -p "$FEATHERPLAY_HOME"
+          # The probe excludes the native startup and desktop modules. Test both configurations.
+          failed=0
+          cargo nextest run -p featherspot --locked --no-fail-fast || failed=1
+          # The runner has no graphics card for the glass tests.
+          cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast \
+            -E 'not (package(featherspot) & test(/^probe::glass::gpu::/))' || failed=1
+          cargo test --workspace --doc --locked || failed=1
+          exit $failed
+
+  # The suite on ARM64, natively. The `ci` profile: everything but the frame-cost and
+  # CPU-time ceilings, whose numbers were set on x64 machines (the x64 job runs them).
+  test-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The ARM64 host toolchain, so the build and the tests are native ARM64, not x64 under
+      # emulation. Fails if rustc's host is anything else.
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != aarch64-pc-windows-msvc ]; then
+            echo "::error::rustc's host is '$host', not aarch64-pc-windows-msvc"
+            exit 1
+          fi
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: arm64
+          cache-bin: "false"
+          save-if: "false"
+
+      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
+        with:
+          tool: nextest
+
+      - name: Test
+        shell: bash
+        run: |
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          mkdir -p "$FEATHERPLAY_HOME"
+          failed=0
+          cargo nextest run -p featherspot --locked --no-fail-fast --profile ci || failed=1
+          cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast --profile ci || failed=1
+          cargo test --workspace --doc --locked || failed=1
+          exit $failed
+
+  build-x64:
+    needs: test
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      missing: ${{ steps.keys.outputs.missing }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      # A tag must match the crate version; a dry run takes the crate version as it is.
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          pkgid=$(cargo pkgid -p featherplay)
+          version=${pkgid##*[@#]}
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the crate version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Pass only missing key names to the release notes.
+      - name: Check the build keys
+        id: keys
+        shell: bash
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+        run: |
+          missing=
+          for name in LASTFM_API_KEY LASTFM_API_SECRET DISCORD_CLIENT_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::building without the secrets:$missing. Without the Last.fm pair, Last.fm needs the user's own API key; without DISCORD_CLIENT_ID, Discord status is unavailable."
+          fi
+          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        shell: bash
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+        run: cargo build --release --locked -p featherspot -p featherplay-store
+
+      - name: Check the exe size
+        shell: bash
+        run: |
+          size=$(stat -c %s target/release/featherplay.exe)
+          echo "featherplay.exe: $size bytes (limit $MAX_EXE_BYTES)"
+          if [ "$size" -gt "$MAX_EXE_BYTES" ]; then
+            echo "::error::featherplay.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
+            exit 1
+          fi
+
+      # Both installers use build.rs's art. Preserve its path for either
+      # Cargo build-directory layout, without uploading the rest of target.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: featherplay-x64-exe
+          path: |
+            target/release/featherplay.exe
+            target/release/featherplay-cleanup.exe
+            target/release/build/featherplay*/**/out/featherplay.ico
+            target/release/build/featherplay*/**/out/installer-*.png
+          if-no-files-found: error
+          retention-days: 7
+
+  # Build natively with the ARM64 MSVC tools. The package job collects both exes.
+  build-arm64:
+    needs: test-arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != aarch64-pc-windows-msvc ]; then
+            echo "::error::rustc's host is '$host', not aarch64-pc-windows-msvc"
+            exit 1
+          fi
+
+      - name: Build
+        shell: bash
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+        run: cargo build --release --locked -p featherspot -p featherplay-store
+
+      - name: Check the exe size
+        shell: bash
+        run: |
+          size=$(stat -c %s target/release/featherplay.exe)
+          echo "featherplay.exe (ARM64): $size bytes (limit $MAX_EXE_BYTES)"
+          if [ "$size" -gt "$MAX_EXE_BYTES" ]; then
+            echo "::error::the ARM64 featherplay.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: featherplay-arm64-exe
+          path: |
+            target/release/featherplay.exe
+            target/release/featherplay-cleanup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # The Linux suite, as CI's `linux` job runs it: the `ci` profile (the frame-cost, CPU-time
+  # and memory ceilings were set on Windows), the pixel checks that measure the body font
+  # only saving their images, and a session bus of their own. One entry per architecture,
+  # each on its own native runner (aarch64 on GitHub's ARM64 one: the same packages, from
+  # Ubuntu's ports mirror).
+  test-linux:
     strategy:
       fail-fast: false
       matrix:
@@ -28,124 +347,381 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: System libraries
+      # The headers the build needs (as in ci.yml), and for the tests a session bus and the
+      # Noto fonts.
+      - name: System packages
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             pkg-config clang libfontconfig1-dev libfreetype-dev libasound2-dev libdbus-1-dev \
-            libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 libx11-6
+            libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 libx11-6 libxcursor1 libxi6 \
+            dbus fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
 
+      # Native to the runner: fails if rustc's host isn't the machine's architecture.
       - name: Rust toolchain
-        run: rustup toolchain install --no-self-update
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != "$(uname -m)-unknown-linux-gnu" ]; then
+            echo "::error::rustc's host is '$host' on a $(uname -m) runner"
+            exit 1
+          fi
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: release-linux-${{ matrix.arch }}
+          shared-key: linux
           cache-bin: "false"
+          save-if: "false"
 
-      - name: Build release
-        env:
-          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: cargo build --locked --release -p featherspot
-
-      - name: Package tarball
-        run: |
-          mkdir -p dist/featherspot
-          cp target/release/featherspot dist/featherspot/
-          cp packaging/linux/io.github.kagarimimi2026.featherspot.desktop dist/featherspot/
-          cp apps/featherplay/ui/logo/featherspot-icon.png dist/featherspot/
-          cp LICENSE README.md CHANGELOG.md dist/featherspot/
-          tar -C dist -czf "dist/featherspot-linux-${{ matrix.arch }}.tar.gz" featherspot
-          rm -rf dist/featherspot
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
         with:
-          name: dist-linux-${{ matrix.arch }}
-          path: dist/featherspot-linux-${{ matrix.arch }}.tar.gz
-          retention-days: 7
+          tool: nextest
 
-  build-windows:
-    name: Windows (x86_64)
-    runs-on: windows-latest
-    timeout-minutes: 35
+      - name: Test
+        shell: bash
+        run: |
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          export FEATHERPLAY_TEST_SHOTS="$RUNNER_TEMP/test-shots"
+          mkdir -p "$FEATHERPLAY_HOME" "$FEATHERPLAY_TEST_SHOTS"
+          failed=0
+          dbus-run-session -- cargo nextest run -p featherspot --locked --no-fail-fast --profile ci || failed=1
+          dbus-run-session -- cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast --profile ci || failed=1
+          dbus-run-session -- cargo test --workspace --doc --locked || failed=1
+          exit $failed
+
+  # The Linux files, made by packaging/linux/build-linux.sh on the oldest Ubuntu image GitHub
+  # has, for each architecture natively (ubuntu-22.04, and ubuntu-24.04-arm for aarch64), so
+  # the binary needs no newer glibc than that image's (LINUX_MAX_GLIBC, the same on both). The
+  # script downloads appimagetool and the AppImage runtime for the machine's architecture,
+  # pinned by version and SHA256, checks the binary's architecture, size (one budget for both)
+  # and glibc, and validates the desktop entry and the AppStream metadata. package takes every
+  # `featherplay-linux-*` artifact.
+  build-linux:
+    needs: test-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # The headers the build needs (as in ci.yml), the checkers for the desktop entry and
+      # the metadata, patchelf (build-linux.sh's AppImage libraries), and rpm for rpmbuild
+      # (build-packages.sh; the image's dpkg-deb makes the .deb). Their versions are the
+      # image's, which the run's log prints.
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libfontconfig1-dev libfreetype-dev libasound2-dev libdbus-1-dev \
+            libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 libx11-6 libxcursor1 libxi6 \
+            desktop-file-utils appstream patchelf rpm
+          dpkg-deb --version | head -1
+          rpmbuild --version
+
+      # Native to the runner, as in test-linux.
       - name: Rust toolchain
         shell: bash
-        run: rustup toolchain install --no-self-update
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          if [ "$host" != "$(uname -m)-unknown-linux-gnu" ]; then
+            echo "::error::rustc's host is '$host' on a $(uname -m) runner"
+            exit 1
+          fi
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: release-windows-x86_64
-          cache-bin: "false"
-
-      - name: Build release
+      # The same secrets as the Windows builds. build-x64 warns about missing keys.
+      - name: Build
         shell: bash
         env:
-          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
-        run: cargo build --locked --release -p featherspot
+          DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
+        run: cargo build --release --locked -p featherspot
 
-      - name: Package portable binary
+      - name: Package
         shell: bash
         run: |
-          mkdir -p dist
-          cp target/release/featherspot.exe dist/featherspot-windows-x86_64.exe
+          MAX_BIN_BYTES="$MAX_LINUX_BIN_BYTES" MAX_GLIBC="$LINUX_MAX_GLIBC" \
+            TOOLS_DIR="$RUNNER_TEMP/linux-tools" packaging/linux/build-linux.sh --skip-build
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-windows-x86_64
-          path: dist/featherspot-windows-x86_64.exe
+          name: featherplay-linux-${{ matrix.arch }}
+          path: |
+            target/linux/featherplay-${{ matrix.arch }}.AppImage
+            target/linux/featherplay-${{ matrix.arch }}.AppImage.zsync
+            target/linux/featherplay-${{ matrix.arch }}.tar.gz
+            target/linux/featherplay_*.deb
+            target/linux/featherplay-*.${{ matrix.arch }}.rpm
+          if-no-files-found: error
           retention-days: 7
 
-  publish:
-    name: Publish draft release
-    needs: [build-linux, build-windows]
-    runs-on: ubuntu-latest
+  # Reuse the release binary with the build keys already in it. Packs offline with Python
+  # (no Docker or Pisi image needed) and checks every file against the archive.
+  build-pisi:
+    needs: build-linux
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: dist
+          name: featherplay-linux-x86_64
+          path: target/linux
+
+      - run: packaging/linux/build-pisi.sh target/linux
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: featherplay-linux-pisi
+          path: target/linux/featherplay-*.x86_64.pisi
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: [build-x64, build-arm64, build-linux, build-pisi]
+    env:
+      VERSION: ${{ needs.build-x64.outputs.version }}
+      MISSING_KEYS: ${{ needs.build-x64.outputs.missing }}
+    # Install the tested Inno version regardless of which one ships on the image.
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # build-installer.sh still reads the crate version with cargo pkgid.
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup show active-toolchain
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'is-' + ($env:INNO_VERSION -replace '\.', '_')
+          $url = "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION.exe"
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest -Uri $url -OutFile $setup
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          if ($hash -ne $env:INNO_SHA256) {
+            Write-Output "::error::innosetup-$env:INNO_VERSION.exe has SHA256 $hash, expected $env:INNO_SHA256"
+            exit 1
+          }
+          # Portable mode for the current user: no admin, no uninstaller, no registry entries.
+          $dir = Join-Path $env:RUNNER_TEMP 'inno-setup'
+          $p = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+            '/CURRENTUSER', '/PORTABLE=1', '/NOICONS', "/DIR=`"$dir`"")
+          if ($p.ExitCode -ne 0) {
+            Write-Output "::error::the Inno Setup installer exited with $($p.ExitCode)"
+            exit 1
+          }
+          $iscc = Join-Path $dir 'ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            Write-Output "::error::no ISCC.exe in $dir"
+            exit 1
+          }
+          "ISCC=$($iscc -replace '\\', '/')" >> $env:GITHUB_ENV
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: featherplay-x64-exe
+          path: target/release
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: featherplay-arm64-exe
+          path: target/aarch64-pc-windows-msvc/release
+
+      # Both architectures from build-linux and the x86_64 package from build-pisi.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: featherplay-linux-*
+          path: target/linux
           merge-multiple: true
 
-      - name: Generate checksums
+      # Each exe is the architecture its name says: the PE header's machine field.
+      - name: Check the exes' architectures
+        shell: bash
         run: |
+          machine() {
+            local pe
+            pe=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
+            od -An -tx2 -j$((pe + 4)) -N2 "$1" | tr -d ' '
+          }
+          x64=$(machine target/release/featherplay.exe)
+          arm64=$(machine "$ARM64_EXE")
+          x64_cleanup=$(machine target/release/featherplay-cleanup.exe)
+          arm64_cleanup=$(machine "$(dirname "$ARM64_EXE")/featherplay-cleanup.exe")
+          echo "machine: x64 player $x64, cleanup $x64_cleanup, ARM64 player $arm64, cleanup $arm64_cleanup"
+          if [ "$x64_cleanup" != 8664 ] || [ "$arm64_cleanup" != aa64 ]; then
+            echo "::error::unexpected cleanup architecture"
+            exit 1
+          fi
+          if [ "$x64" != 8664 ] || [ "$arm64" != aa64 ]; then
+            echo "::error::expected machine 8664 (x64) and aa64 (ARM64), got $x64 and $arm64"
+            exit 1
+          fi
+
+      # Packages the exes built above (--skip-build); the keys are already compiled in.
+      - name: Build the installers
+        shell: bash
+        run: |
+          packaging/windows/build-installer.sh --skip-build
+          packaging/windows/build-installer.sh --arch arm64 --skip-build
+
+      - name: Checksums
+        shell: bash
+        run: |
+          setup="featherplay-setup-$VERSION.exe"
+          setup_arm64="featherplay-setup-$VERSION-arm64.exe"
+          mkdir dist
+          cp target/release/featherplay.exe dist/
+          cp "$ARM64_EXE" dist/featherplay-arm64.exe
+          cp "target/installer/$setup" "target/installer/$setup_arm64" dist/
+          cp target/linux/featherplay-*.AppImage target/linux/featherplay-*.AppImage.zsync \
+            target/linux/featherplay-*.tar.gz target/linux/featherplay_*.deb \
+            target/linux/featherplay-*.rpm "target/linux/featherplay-$VERSION.x86_64.pisi" dist/
+          cp THIRD_PARTY.md dist/
           cd dist
-          sha256sum featherspot-* > SHA256SUMS.txt
+          linux=()
+          zsync=()
+          for arch in x86_64 aarch64; do
+            deb_arch=amd64
+            [ "$arch" = aarch64 ] && deb_arch=arm64
+            deb="featherplay_${VERSION}_$deb_arch.deb"
+            rpm="featherplay-$VERSION.$arch.rpm"
+            for f in "featherplay-$arch.AppImage" "featherplay-$arch.tar.gz" "featherplay-$arch.AppImage.zsync" "$deb" "$rpm"; do
+              if [ ! -f "$f" ]; then
+                echo "::error::build-linux's $f is missing"
+                exit 1
+              fi
+            done
+            linux+=("featherplay-$arch.AppImage" "featherplay-$arch.tar.gz" "$deb" "$rpm")
+            zsync+=("featherplay-$arch.AppImage.zsync")
+          done
+          linux+=("featherplay-$VERSION.x86_64.pisi")
+          files=(featherplay.exe "$setup" featherplay-arm64.exe "$setup_arm64" "${linux[@]}")
+          for f in "${files[@]}"; do
+            sha256sum "$f" > "$f.sha256"
+          done
+          # The .zsync files are in SHA256SUMS.txt but get no .sha256 of their own.
+          sha256sum "${files[@]}" "${zsync[@]}" THIRD_PARTY.md > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Release notes
+        shell: bash
+        run: |
+          setup="featherplay-setup-$VERSION.exe"
+          setup_arm64="featherplay-setup-$VERSION-arm64.exe"
+          {
+            echo "featherplay $VERSION for Windows 10 and 11, x64 and ARM64."
+            echo
+            echo "- \`$setup\`: the installer for x64 PCs (per user, no admin prompt). It also runs on ARM64 Windows 11, under emulation."
+            echo "- \`$setup_arm64\`: the installer for ARM64 PCs, such as Snapdragon laptops."
+            echo "- \`featherplay.exe\` (x64) and \`featherplay-arm64.exe\` (ARM64): the portable exes. Keep \`THIRD_PARTY.md\` with them; it holds the licence notices."
+            echo
+            echo "Linux (experimental), for Ubuntu 22.04, Debian 12, Fedora 36 and openSUSE Leap 16.0 or newer, openSUSE Tumbleweed, and Pisi Linux:"
+            echo
+            echo "- \`featherplay-x86_64.AppImage\`: for x86_64 PCs. Make it executable and run it. It updates itself."
+            echo "- \`featherplay_${VERSION}_amd64.deb\` (Ubuntu, Debian) and \`featherplay-$VERSION.x86_64.rpm\` (Fedora, openSUSE): the same program as a package, installed with \`sudo apt install ./featherplay_${VERSION}_amd64.deb\`, \`sudo dnf install ./featherplay-$VERSION.x86_64.rpm\` or \`sudo zypper install ./featherplay-$VERSION.x86_64.rpm\`."
+            echo "- \`featherplay-$VERSION.x86_64.pisi\` (Pisi Linux, x86_64 only). Install it with \`sudo pisi install ./featherplay-$VERSION.x86_64.pisi\`."
+            echo "- For all three packages, **Install update** opens the desktop installer or shows the command to copy."
+            echo "- \`featherplay-x86_64.tar.gz\`: the same program as plain files, with a README on installing it. It tells you about updates but doesn't install them."
+            echo "- \`featherplay-aarch64.AppImage\`, \`featherplay_${VERSION}_arm64.deb\`, \`featherplay-$VERSION.aarch64.rpm\` and \`featherplay-aarch64.tar.gz\`: the same for 64-bit ARM (aarch64). Experimental, tested automatically only."
+            echo
+            echo "SHA256:"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+            if [ -n "$MISSING_KEYS" ]; then
+              echo
+              echo "**Built without the secrets $MISSING_KEYS.** Without the Last.fm key and secret, Last.fm needs your own API key in this build; without the Discord client ID, Discord status is unavailable."
+            fi
+          } > dist/notes.md
+
+      # A dry run ends here: the run's page has every asset, the notes included.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
-          path: dist/*
+          path: dist/
+          if-no-files-found: error
           retention-days: 14
 
-      - name: Create draft GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  # Only for a pushed tag, and the only job that can write: it gets package's files and
+  # runs nothing from the repository.
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # gh release create.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist
+
+      - name: Draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" dist/* \
+          version=${GITHUB_REF_NAME#v}
+          setup="featherplay-setup-$version.exe"
+          setup_arm64="featherplay-setup-$version-arm64.exe"
+          linux=()
+          for f in dist/featherplay-*.AppImage dist/featherplay-*.tar.gz dist/featherplay_*.deb \
+            dist/featherplay-*.rpm; do
+            linux+=("$f" "$f.sha256")
+          done
+          linux+=("dist/featherplay-$version.x86_64.pisi" "dist/featherplay-$version.x86_64.pisi.sha256")
+          linux+=(dist/featherplay-*.AppImage.zsync)
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/featherplay.exe" "dist/featherplay.exe.sha256" \
+            "dist/$setup" "dist/$setup.sha256" \
+            "dist/featherplay-arm64.exe" "dist/featherplay-arm64.exe.sha256" \
+            "dist/$setup_arm64" "dist/$setup_arm64.sha256" \
+            "${linux[@]}" \
+            "dist/SHA256SUMS.txt" "dist/THIRD_PARTY.md" \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
-            --title "featherspot $TAG" \
-            --generate-notes
+            --verify-tag \
+            --title "featherplay $GITHUB_REF_NAME" \
+            --notes-file dist/notes.md
