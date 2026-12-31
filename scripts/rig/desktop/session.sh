@@ -48,7 +48,7 @@ EOF
     >"$logs/gnome-keyring.log" 2>&1 &
   echo $! >"$RIG/keyring.pid"
   wait_for 15 has_name org.freedesktop.secrets || die "gnome-keyring didn't take org.freedesktop.secrets"
-  printf 'rig-secret' | secret-tool store --label='featherplay rig probe' rig probe ||
+  printf 'rig-secret' | secret-tool store --label='featherspot rig probe' rig probe ||
     die "secret-tool couldn't store an item (the keyring is locked?)"
   [ "$(secret-tool lookup rig probe)" = rig-secret ] || die "secret-tool read back something else"
   secret-tool clear rig probe

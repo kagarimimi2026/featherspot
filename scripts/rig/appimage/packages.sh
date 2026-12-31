@@ -5,7 +5,7 @@
 #            pacman -Syu, zypper update/dist-upgrade, or pisi ur + pisi up -dvys
 #            --ignore-safety), and record the package version diff (before -> after) in
 #            $OUT/upgrade.txt and $OUT/upgrade-summary.txt.
-#   runtime  what featherplay's AppImage needs and a desktop install already has: the
+#   runtime  what featherspot's AppImage needs and a desktop install already has: the
 #            libraries the binary links (fontconfig, FreeType, ALSA; no OpenSSL, its TLS is
 #            built in) and those it loads at run time for an X11 or Wayland window (libX11,
 #            libX11-xcb, libXcursor, libXi, libxcb, libxkbcommon, libxkbcommon-x11,
@@ -14,7 +14,7 @@
 #   rig      what the rig itself needs: an X server (Xvfb), and for the tests python3 (the
 #            update server), procps (pgrep), findutils and useradd.
 #   sound    a sound server for the null sink, as a desktop has one: PulseAudio, pactl, and
-#            ALSA's pulse plugin (the route ALSA programs such as featherplay take to it).
+#            ALSA's pulse plugin (the route ALSA programs such as featherspot take to it).
 #   bare     for bare.sh, Ubuntu and Debian only: of the libraries the binary loads, only
 #            those the AppImage excludelist expects every system to have (fontconfig,
 #            FreeType, ALSA, libX11, libX11-xcb, libxcb, libwayland-client), and the

@@ -19,14 +19,14 @@
 #            sha256, its mode, executable), and the newer version must start from it; then
 #            SIGTERM.
 #   package  the copy the .deb, .rpm or .pisi installed (container.sh installs it as root first;
-#            not a default test): `featherplay --version`, then as `start`, from the PATH;
+#            not a default test): `featherspot --version`, then as `start`, from the PATH;
 #            its log must match the installed package marker.
 #
 # Results: one PASS/FAIL/SKIP line per test in $OUT/results.txt, and every log in $OUT. The
 # exit code is 1 if anything failed.
 #
-# Layout under $RIG (default /rig): release/featherplay-<arch>.AppImage,
-# test/{old,new}/featherplay-<arch>.AppImage, test/versions.txt ("<old> <new>"),
+# Layout under $RIG (default /rig): release/featherspot-<arch>.AppImage,
+# test/{old,new}/featherspot-<arch>.AppImage, test/versions.txt ("<old> <new>"),
 # server/ and keys/ (release.sh), scripts/ (this folder), tone-10s.m4a, and fixtures/ (the
 # recorded API responses, crates/ytm/tests/fixtures: the test build looks for them in the
 # source tree it was built from unless FEATHERPLAY_FIXTURES_DIR names them).
@@ -38,7 +38,7 @@ rig=${RIG:-/rig}
 out=${OUT:-$rig/out}
 tests=${RIG_TESTS:-start play update}
 arch=$(uname -m)
-name=featherplay-$arch.AppImage
+name=featherspot-$arch.AppImage
 port=${RIG_PORT:-8765}
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fp-rig.XXXXXX")
@@ -93,7 +93,7 @@ say "display $DISPLAY; sound: ${sound:-none}"
 
 cleanup() {
     pkill -TERM -u "$(id -u)" -f '/appimage_extracted_[0-9a-f]*/AppRun' 2>/dev/null
-    pkill -TERM -u "$(id -u)" -x featherplay 2>/dev/null
+    pkill -TERM -u "$(id -u)" -x featherspot 2>/dev/null
     [ -n "${server_pid:-}" ] && kill "$server_pid" 2>/dev/null
     [ -n "$null_module" ] && pa unload-module "$null_module" 2>/dev/null
     [ -n "$pulse" ] && kill "$pulse" 2>/dev/null
@@ -114,7 +114,7 @@ fresh_home() {
     echo "$h"
 }
 
-# The log files of the home $1, one per run (featherplay-<start time>.log), oldest first.
+# The log files of the home $1, one per run (featherspot-<start time>.log), oldest first.
 logs_of() { find "$1" -name 'featherplay-*.log' 2>/dev/null | LC_ALL=C sort; }
 
 # start <test> <home> <AppImage or program> [VAR=value...]: starts it in the background;
@@ -192,7 +192,7 @@ keep() {
     printf '%s\n' "$logs" | xargs -d '\n' cat >"$out/$1.log" 2>/dev/null
 }
 
-closed='the system asked featherplay to close'
+closed='the system asked featherspot to close'
 
 # ----- start ---------------------------------------------------------------------------
 
@@ -227,9 +227,9 @@ test_start() {
 
 test_package() {
     local bin h ms ff code version kind marker
-    bin=$(command -v featherplay) || { result FAIL package "no featherplay on the PATH"; return; }
+    bin=$(command -v featherspot) || { result FAIL package "no featherspot on the PATH"; return; }
     version=$("$bin" --version 2>&1)
-    if ! [[ $version =~ ^featherplay\ [0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if ! [[ $version =~ ^featherspot\ [0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         result FAIL package "--version printed '$version'"
         return
     fi
@@ -253,7 +253,7 @@ test_package() {
         result FAIL package "first frame in $ms ms, but exit code $code after SIGTERM"
     elif ! grep -q "$closed" "$out/package.log" 2>/dev/null; then
         result FAIL package "exit code 0, but no close line in the log"
-    elif ! marker=$(cat /usr/share/featherplay/package) || [[ $kind != "Package(${marker^})" ]]; then
+    elif ! marker=$(cat /usr/share/featherspot/package) || [[ $kind != "Package(${marker^})" ]]; then
         result FAIL package "the updater took it for '$kind', expected Package(${marker^})"
     else
         result PASS package "$bin ($version, $kind): first frame in $ms ms; SIGTERM: exit 0"
@@ -360,7 +360,7 @@ test_update() {
     code=$?
     # The newer version, started from the replaced file by the restart, in a log of its own.
     for _ in $(seq 600); do
-        logs_of "$h" | xargs -r -d '\n' grep -qs "featherplay $new_version on" && break
+        logs_of "$h" | xargs -r -d '\n' grep -qs "featherspot $new_version on" && break
         sleep 0.1
     done
     sleep 2
@@ -384,7 +384,7 @@ test_update() {
     [ "$want" = "$got" ] || why="$why; the file isn't the newer AppImage"
     [ -x "$target" ] || why="$why; the file isn't executable"
     [ "$mode_after" = "$mode_before" ] || why="$why; mode $mode_before became $mode_after"
-    grep -q "featherplay $new_version on" "$out/update.log" ||
+    grep -q "featherspot $new_version on" "$out/update.log" ||
         why="$why; $new_version never started"
     grep -q "\"version\":\"$new_version\"" "$out/update-perf.jsonl" 2>/dev/null ||
         why="$why; the harness never ran in $new_version"

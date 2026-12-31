@@ -5,12 +5,12 @@
 # backends and system fonts. Vulkan is optional
 # because Rune can draw with the CPU on a bare desktop.
 #
-# Usage: libs.sh <AppImage or installed featherplay binary>
+# Usage: libs.sh <AppImage or installed featherspot binary>
 set -uo pipefail
 
-image=${1:?usage: libs.sh <AppImage or installed featherplay binary>}
+image=${1:?usage: libs.sh <AppImage or installed featherspot binary>}
 out=${OUT:-/rig/out}
-if [ "$image" = /usr/bin/featherplay ]; then
+if [ "$image" = /usr/bin/featherspot ]; then
     bin=$image
 else
     work=$(mktemp -d)
@@ -21,14 +21,14 @@ else
         echo "libs.sh: the AppImage didn't extract" >&2
         exit 1
     }
-    bin=$work/squashfs-root/usr/bin/featherplay
+    bin=$work/squashfs-root/usr/bin/featherspot
 fi
 
 dlopened="libX11.so.6 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6 libxcb.so.1 libxkbcommon.so.0
           libxkbcommon-x11.so.0 libwayland-client.so.0 libfontconfig.so.1 libfreetype.so.6"
 
 has_library() {
-    if [ "$bin" = /usr/bin/featherplay ]; then
+    if [ "$bin" = /usr/bin/featherspot ]; then
         # The chroot's ldconfig cache can miss newly installed libraries. Ask
         # the loader itself, using the Python interpreter that runs PiSi.
         python -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$1"
@@ -47,7 +47,7 @@ has_library() {
     fi
     echo "$list"
     echo "# loaded at run time"
-    if [ "$bin" != /usr/bin/featherplay ]; then
+    if [ "$bin" != /usr/bin/featherspot ]; then
         ldconfig=$(command -v ldconfig || echo /sbin/ldconfig)
         cache=$("$ldconfig" -p 2>/dev/null)
     fi

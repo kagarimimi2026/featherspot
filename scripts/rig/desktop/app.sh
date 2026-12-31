@@ -29,7 +29,7 @@ case "$mode" in
     exit 2
     ;;
 esac
-[ -x "$APP" ] || die "no app at $APP (cargo build -p featherplay --features perf-harness)"
+[ -x "$APP" ] || die "no app at $APP (cargo build -p featherspot --features perf-harness)"
 # Only a build with the harness reads its variables. A test build of the app (its
 # integration tests, live.sh's glyph test) puts one without it at the same path.
 grep -qa FEATHERPLAY_PERF_SCRIPT "$APP" ||
@@ -98,7 +98,7 @@ shot() {
   case "$mode" in
     x11)
       local win
-      win=$(xdotool search --onlyvisible --name '^featherplay' 2>/dev/null | head -1)
+      win=$(xdotool search --onlyvisible --name '^featherspot' 2>/dev/null | head -1)
       import -window "${win:-root}" "$png" 2>>"$out/shots.log"
       ;;
     wayland) grim "$png" 2>>"$out/shots.log" ;;
@@ -123,7 +123,7 @@ cp "$here/tour.txt" "$out/tour.txt"
 app_env=(FEATHERPLAY_PERF_SCRIPT="$out/tour.txt" FEATHERPLAY_PERF_OUT="$out/perf.jsonl")
 # The app writes a log per run, named by its start time; the newest is this run's.
 newest_log() { find "$1" -maxdepth 1 -name 'featherplay-*.log' 2>/dev/null | LC_ALL=C sort | tail -1; }
-log_dir="$h/xdg/state/featherplay/logs"
+log_dir="$h/xdg/state/featherspot/logs"
 if [ "$mode" = x11 ]; then
   # Every request through a local proxy that refuses them: none leaves the machine, and
   # the proxy writes down what was asked.
@@ -136,7 +136,7 @@ if [ "$mode" = x11 ]; then
 else
   # FEATHERPLAY_HOME overrides the XDG folders.
   mkdir -p "$h/fphome/config"
-  cp "$h/xdg/config/featherplay/settings.toml" "$h/fphome/config/"
+  cp "$h/xdg/config/featherspot/settings.toml" "$h/fphome/config/"
   app_env+=(FEATHERPLAY_HOME="$h/fphome")
   log_dir="$h/fphome/cache/logs"
 fi
@@ -168,7 +168,7 @@ own_pid() {
   done
   return 1
 }
-wait_for 15 own_pid || die "$mode: no featherplay process under pid $app (stderr.log)"
+wait_for 15 own_pid || die "$mode: no featherspot process under pid $app (stderr.log)"
 app_pid=$(own_pid)
 pids+=($app_pid)
 echo "app pid $app_pid (shell $app)"
@@ -214,8 +214,8 @@ if [ "$mode" = x11 ]; then
 
   say "x11: single instance"
   second_ok() {
-    compgen -G "$XDG_RUNTIME_DIR/featherplay-*.sock" >/dev/null || {
-      echo "no featherplay socket in XDG_RUNTIME_DIR"
+    compgen -G "$XDG_RUNTIME_DIR/featherspot-*.sock" >/dev/null || {
+      echo "no featherspot socket in XDG_RUNTIME_DIR"
       return 1
     }
     in_home "$h" env FEATHERPLAY_PERF_SCRIPT= timeout 30 "$APP" >"$out/second-launch.log" 2>&1
@@ -254,7 +254,7 @@ def walk(n):
     for c in n.get("nodes", []) + n.get("floating_nodes", []):
         yield from walk(c)
 views = [n for n in walk(json.load(open(sys.argv[1]))) if n.get("pid")]
-sys.exit(0 if views and all(v.get("app_id") == "dev.candygoogy.featherplay" for v in views) else 1)
+sys.exit(0 if views and all(v.get("app_id") == "io.github.kagarimimi2026.featherspot" for v in views) else 1)
 EOF
     }
     check "the window's app ID is the desktop entry's" app_id
@@ -280,15 +280,15 @@ ended() {
 check "the app quits cleanly within 30 s" ended
 
 log_file=$(newest_log "$log_dir")
-cp "$log_file" "$out/featherplay.log" 2>/dev/null || echo "::warning::$mode: no log in $log_dir"
+cp "$log_file" "$out/featherspot.log" 2>/dev/null || echo "::warning::$mode: no log in $log_dir"
 
 say "$mode: fonts"
 # The app logs once which scripts no font here has (crates/platform/src/linux/fonts.rs).
 # Noto CJK lacks CJK extension B, so that one may be named; the tour's scripts may not.
 fonts_found() {
-  grep -E "fonts: (body text|no font)" "$out/featherplay.log"
+  grep -E "fonts: (body text|no font)" "$out/featherspot.log"
   local line
-  line=$(grep -h "no font here has" "$out/featherplay.log")
+  line=$(grep -h "no font here has" "$out/featherspot.log")
   for script in emoji Chinese Japanese Korean Arabic; do
     if [[ "$line" == *"$script"* ]]; then
       echo "no font for $script"
@@ -302,18 +302,18 @@ if [ "$mode" = x11 ]; then
   say "x11: XDG folders"
   find "$h" -path "$h/xdg/data" -prune -o -print | sed "s|^$h/||" | sort >"$out/files.txt"
   xdg_ok() {
-    [ -n "$(newest_log "$h/xdg/state/featherplay/logs")" ] || {
+    [ -n "$(newest_log "$h/xdg/state/featherspot/logs")" ] || {
       echo "no log in XDG_STATE_HOME"
       return 1
     }
-    [ -f "$h/xdg/config/featherplay/settings.toml" ] || {
+    [ -f "$h/xdg/config/featherspot/settings.toml" ] || {
       echo "no settings in XDG_CONFIG_HOME"
       return 1
     }
     local stray
-    stray=$(find "$h/home" -ipath '*featherplay*')
+    stray=$(find "$h/home" -ipath '*featherspot*')
     [ -z "$stray" ] || {
-      echo "featherplay files in HOME, outside the XDG folders: $stray"
+      echo "featherspot files in HOME, outside the XDG folders: $stray"
       return 1
     }
   }
@@ -321,14 +321,14 @@ if [ "$mode" = x11 ]; then
 
   say "x11: proxy"
   proxied() {
-    grep -iE "proxy" "$out/featherplay.log" | head -5
+    grep -iE "proxy" "$out/featherspot.log" | head -5
     local asked
     asked=$(grep -cv '"method": "-"' "$out/proxy.jsonl")
     echo "the proxy saw $asked requests:"
     grep -v '"method": "-"' "$out/proxy.jsonl" | head -20
     # The log says which kind and where it came from, never the address.
-    grep -q "proxy: http (environment)" "$out/featherplay.log" || return 1
-    ! grep -q "127.0.0.1:$proxy_port" "$out/featherplay.log"
+    grep -q "proxy: http (environment)" "$out/featherspot.log" || return 1
+    ! grep -q "127.0.0.1:$proxy_port" "$out/featherspot.log"
   }
   check "the app's log says it uses the proxy from HTTPS_PROXY, without its address" proxied
   if [ "$(grep -cv '"method": "-"' "$out/proxy.jsonl")" = 0 ]; then
@@ -360,7 +360,7 @@ EOF
     log=$(newest_log "$ctl/fphome/cache/logs")
     line=$(grep -h "no font here has" "$log" 2>/dev/null)
     echo "$line"
-    cp "$log" "$out/nofonts-featherplay.log" 2>/dev/null
+    cp "$log" "$out/nofonts-featherspot.log" 2>/dev/null
     for script in emoji Chinese Japanese Korean; do
       [[ "$line" == *"$script"* ]] || {
         echo "the line doesn't name $script"

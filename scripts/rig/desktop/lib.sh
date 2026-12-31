@@ -16,9 +16,9 @@ if [ -f "$RIG/session.env" ]; then
   . "$RIG/session.env"
 fi
 
-# The app the rig runs: a dev build with the performance harness (`cargo build -p featherplay
+# The app the rig runs: a dev build with the performance harness (`cargo build -p featherspot
 # --features perf-harness`), unless FEATHERPLAY_BIN names another.
-APP="${FEATHERPLAY_BIN:-$repo/target/debug/featherplay}"
+APP="${FEATHERPLAY_BIN:-$repo/target/debug/featherspot}"
 
 say() { printf '\n== %s\n' "$*"; }
 
@@ -77,8 +77,8 @@ free_port() {
 app_home() {
   local name="$1" h="$RIG/homes/$1"
   rm -rf "$h"
-  mkdir -p "$h/home" "$h/xdg/config/featherplay" "$h/xdg/cache" "$h/xdg/state" "$h/xdg/data"
-  printf 'schema = 1\nnotifications = true\n' >"$h/xdg/config/featherplay/settings.toml"
+  mkdir -p "$h/home" "$h/xdg/config/featherspot" "$h/xdg/cache" "$h/xdg/state" "$h/xdg/data"
+  printf 'schema = 1\nnotifications = true\n' >"$h/xdg/config/featherspot/settings.toml"
   printf 'pcm.!default pulse\nctl.!default pulse\n' >"$h/home/.asoundrc"
   echo "$h"
 }

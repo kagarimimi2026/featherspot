@@ -73,8 +73,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-22.04
+            max_glibc: "2.35"
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            max_glibc: "2.39"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -115,7 +117,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          MAX_GLIBC="$LINUX_MAX_GLIBC" TOOLS_DIR="$RUNNER_TEMP/linux-tools" \
+          MAX_GLIBC="${{ matrix.max_glibc }}" TOOLS_DIR="$RUNNER_TEMP/linux-tools" \
             packaging/linux/build-linux.sh --skip-build
           if [ "${{ matrix.arch }}" = x86_64 ]; then
             packaging/linux/build-pisi.sh target/linux
@@ -139,8 +141,10 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-22.04
+            max_glibc: "2.35"
           - arch: aarch64
             runner: ubuntu-24.04-arm
+            max_glibc: "2.39"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:

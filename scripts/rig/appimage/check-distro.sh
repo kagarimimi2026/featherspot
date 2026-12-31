@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Runs the distribution container test on today's updated system (container.sh with
 # RIG_UPGRADE=1), and when it fails, tells an upstream change or mirror outage apart from
-# a fault in featherplay by retrying the exact same files on the untouched baseline image
+# a fault in featherspot by retrying the exact same files on the untouched baseline image
 # (RIG_UPGRADE=0, using RIG_BASELINE_IMAGE when set or the same base image otherwise).
 #
 # Writes a structured verdict to <rig>/out/verdict.txt:
 #   PASS              passed on today's updated system
 #   OUR_FAULT         failed on both today's updated system and the untouched baseline image
 #   UPSTREAM_CHANGED  failed on today's updated system, passed on the untouched baseline image
-#   UPSTREAM_SYSTEM   the distribution's own upgrade failed before featherplay ran
+#   UPSTREAM_SYSTEM   the distribution's own upgrade failed before featherspot ran
 #   UPSTREAM_MIRROR   registry or package mirror unreachable
 #   UPSTREAM_TOOLS    test tools unavailable, so the system wasn't tested
 #
@@ -49,7 +49,7 @@ if [ "$rc" = 0 ]; then
     verdict=PASS
     reason="passed on today's updated $os_pretty"
 elif ! setup_verdict "$rc" "$os_pretty" "$stage"; then
-    # Failed on a featherplay step (packages, libs, install, run or remove).
+    # Failed on a featherspot step (packages, libs, install, run or remove).
     # Compare against the untouched baseline image using the exact same artifacts.
     echo "check-distro.sh: $os_pretty failed at stage '$stage'; retrying on untouched baseline ($baseline_image) to tell upstream change apart from our fault"
     base_rig=$(mktemp -d)

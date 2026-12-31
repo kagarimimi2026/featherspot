@@ -120,7 +120,7 @@ fi
 # Titles in other scripts: with the Noto fonts, no .notdef box; with only DejaVu, boxes.
 export FEATHERPLAY_PIXELS=unchecked
 mkdir -p "$out/glyphs-noto"
-FEATHERPLAY_TEST_SHOTS="$out/glyphs-noto" run glyphs-noto -p featherplay --features probe \
+FEATHERPLAY_TEST_SHOTS="$out/glyphs-noto" run glyphs-noto -p featherspot --features probe \
   -E 'test(glyph_fallback)'
 mkdir -p "$out/glyphs-dejavu-only" "$RIG/fontconfig-cache"
 cat >"$RIG/fonts-dejavu-only.conf" <<EOF
@@ -134,7 +134,7 @@ EOF
 say "glyphs without the Noto fonts"
 if (cd "$repo" && FONTCONFIG_FILE="$RIG/fonts-dejavu-only.conf" \
   FEATHERPLAY_TEST_SHOTS="$out/glyphs-dejavu-only" \
-  cargo nextest run --no-fail-fast --no-capture -p featherplay --features probe -E 'test(glyph_fallback)') \
+  cargo nextest run --no-fail-fast --no-capture -p featherspot --features probe -E 'test(glyph_fallback)') \
   >"$out/glyphs-dejavu-only.log" 2>&1; then
   echo "::error::live: with only DejaVu the glyph test still passed: it can't see boxes"
   echo "FAIL: live: glyph test control" >>"$OUT/summary.txt"

@@ -3,7 +3,7 @@
 # the system fully up to date (packages.sh upgrade, on by default via RIG_UPGRADE=1), installs
 # the runtime packages (packages.sh runtime), checks the AppImage finds its libraries with only
 # those (libs.sh), adds the rig's own and a sound server (packages.sh rig, sound), installs
-# featherplay's .deb (Ubuntu, Debian), .rpm (Fedora, openSUSE) or .pisi (Pisi Linux, package test only)
+# featherspot's .deb (Ubuntu, Debian), .rpm (Fedora, openSUSE) or .pisi (Pisi Linux, package test only)
 # from <rig>/release with the system's package manager (package.sh install), takes the
 # container off the network, runs the tests (run.sh; with the package, its `package` test too)
 # as an unprivileged user, and removes the package again (package.sh remove). Everything they
@@ -11,9 +11,9 @@
 #
 # Exit codes:
 #   0  all tests passed
-#   1  featherplay test or package check failed
+#   1  featherspot test or package check failed
 #   2  mirror, repository or registry unreachable (network/infrastructure, not our fault)
-#   3  upstream system upgrade failed before featherplay ran
+#   3  upstream system upgrade failed before featherspot ran
 #   4  test tools unavailable (the runtime and package dependencies are checked separately)
 #
 # Usage: container.sh <image> <rig dir>
@@ -142,7 +142,7 @@ if [ "$upgrade" = 1 ]; then
             exit 2
         fi
         set_stage upgrade
-        echo "FAIL upgrade: $os_pretty failed to upgrade before featherplay ran (upgrade.log)" >"$rig/out/results.txt"
+        echo "FAIL upgrade: $os_pretty failed to upgrade before featherspot ran (upgrade.log)" >"$rig/out/results.txt"
         prepend_header
         exit 3
     fi
@@ -184,7 +184,7 @@ tools_failed() {
 }
 
 if [ "$os_id" = pisilinux ]; then
-    # Install nothing else until featherplay's package and libraries are checked.
+    # Install nothing else until featherspot's package and libraries are checked.
     tests=
 else
     if ! in_box bash /rig/scripts/packages.sh runtime; then
@@ -200,7 +200,7 @@ else
         exit 1
     fi
     tests=${RIG_APPIMAGE_TESTS:-start play update}
-    if ! in_box bash /rig/scripts/libs.sh "/rig/release/featherplay-$arch.AppImage"; then
+    if ! in_box bash /rig/scripts/libs.sh "/rig/release/featherspot-$arch.AppImage"; then
         echo "container.sh: $image: the AppImage misses libraries with the runtime packages alone (libs.txt)" >&2
         record_fail libs
     fi
@@ -220,16 +220,16 @@ files=()
 shopt -s nullglob
 case $os_id in
 ubuntu | debian)
-    pkg_pattern="featherplay_*_$deb_arch.deb"
-    files=("$rig"/release/featherplay_*_"$deb_arch".deb)
+    pkg_pattern="featherspot_*_$deb_arch.deb"
+    files=("$rig"/release/featherspot_*_"$deb_arch".deb)
     ;;
 fedora | opensuse-leap | opensuse-tumbleweed)
-    pkg_pattern="featherplay-*.$arch.rpm"
-    files=("$rig"/release/featherplay-*."$arch".rpm)
+    pkg_pattern="featherspot-*.$arch.rpm"
+    files=("$rig"/release/featherspot-*."$arch".rpm)
     ;;
 pisilinux)
-    pkg_pattern="featherplay-*.$arch.pisi"
-    files=("$rig"/release/featherplay-*."$arch".pisi)
+    pkg_pattern="featherspot-*.$arch.pisi"
+    files=("$rig"/release/featherspot-*."$arch".pisi)
     ;;
 esac
 shopt -u nullglob
@@ -262,9 +262,9 @@ if [ -n "$pkg" ]; then
         record_fail install
     fi
     # Installed, even with a check failed: run it and remove it.
-    if in_box test -x /usr/bin/featherplay; then
+    if in_box test -x /usr/bin/featherspot; then
         if [ "$os_id" = pisilinux ]; then
-            in_box bash /rig/scripts/libs.sh /usr/bin/featherplay || record_fail libs
+            in_box bash /rig/scripts/libs.sh /usr/bin/featherspot || record_fail libs
             # Skip the chroot's system.base bootstrap here too (see package.sh).
             in_box pisi it --ignore-safety -y xorg-server-xvfb >"$rig/out/packages-rig.log" 2>&1 || tools_failed
         fi
