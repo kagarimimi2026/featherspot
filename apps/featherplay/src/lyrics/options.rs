@@ -322,7 +322,7 @@ pub(super) fn choices(s: &State, compact: bool) -> El {
                 .find(|l| !l.trim().is_empty())
                 .map_or("", String::as_str);
             let name = track.display_title();
-            let source = s.tr("From YouTube Music");
+            let source = s.tr("From Spotify");
             list = list.child(
                 match_row(s, "lyrics-match-song", &name, &source, first, true).on_press(dismiss),
             );

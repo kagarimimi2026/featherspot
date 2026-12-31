@@ -58,7 +58,7 @@ fn format_count(n: u64, code: &str) -> (String, String) {
         return (
             n.to_string(),
             featherplay_core::trn!(
-                "{n} public play on YouTube Music" | "{n} public plays on YouTube Music" % n
+                "{n} public play on Spotify" | "{n} public plays on Spotify" % n
             ),
         );
     }
@@ -82,7 +82,7 @@ fn format_count(n: u64, code: &str) -> (String, String) {
     };
     (
         format!("{amount}{suffix}"),
-        tr!("About {} {} public plays on YouTube Music", amount, word),
+        tr!("About {} {} public plays on Spotify", amount, word),
     )
 }
 
@@ -110,7 +110,7 @@ fn the_cutoff_needs_a_clear_lead_and_a_representative_album() {
         (
             "4,6 mi".into(),
             tr!(
-                "About {} {} public plays on YouTube Music",
+                "About {} {} public plays on Spotify",
                 "4,6",
                 tr!("million")
             )

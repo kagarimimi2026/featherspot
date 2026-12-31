@@ -219,21 +219,21 @@ pub(crate) fn searched(s: &State) -> &'static str {
         (true, true) =>
         /* tr */
         {
-            "Searched Unison, LRCLIB and YouTube Music."
+            "Searched Unison, LRCLIB and Spotify."
         }
         (true, false) => {
             /* tr */
-            "Searched Unison and YouTube Music. LRCLIB is off in Settings."
+            "Searched Unison and Spotify. LRCLIB is off in Settings."
         }
         (false, true) =>
         /* tr */
         {
-            "Searched LRCLIB and YouTube Music."
+            "Searched LRCLIB and Spotify."
         }
         (false, false) =>
         /* tr */
         {
-            "Searched YouTube Music. LRCLIB is off in Settings."
+            "Searched Spotify. LRCLIB is off in Settings."
         }
     }
 }

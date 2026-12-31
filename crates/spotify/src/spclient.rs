@@ -1317,8 +1317,15 @@ pub async fn library_albums(session: &Session) -> Result<LibraryRead<Vec<AlbumSu
 pub async fn library_podcasts(
     session: &Session,
 ) -> Result<LibraryRead<Vec<PlaylistSummary>>, ApiError> {
-    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 300, 10)
-        .await?
+    let mut raw = collection_uris(session, "collection", 300, 10)
+        .await
+        .unwrap_or_default();
+    if !raw.iter().any(|u| u.starts_with("spotify:show:"))
+        && let Ok(shows) = collection_uris(session, "show", 200, 3).await
+    {
+        raw.extend(shows);
+    }
+    let uris: Vec<SpotifyUri> = raw
         .into_iter()
         .filter(|u| u.starts_with("spotify:show:"))
         .take(100)

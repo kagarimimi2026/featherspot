@@ -1425,7 +1425,7 @@ fn nothing(s: &State) -> El {
             Glyph::Microphone,
             /* tr */ "No podcasts yet",
             /* tr */
-            "Podcasts saved on YouTube or YouTube Music appear here.\nIf the creator didn't mark a show as a podcast, check Playlists.",
+            "Podcasts saved on Spotify appear here.",
         ),
     };
     let tab = s.browse.tab;

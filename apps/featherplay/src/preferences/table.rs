@@ -223,7 +223,7 @@ pub(super) static SECTIONS: [Section; COUNT] = [
             ], note: /* tr */ "Boosts turn the overall level down a little, so nothing distorts.", ..GROUP },
             Group { name: "Volume", rows: &[
                 row("Match song volumes")
-                    .text("Turns down louder songs, as YouTube Music does. Use Even out loudness for changes within a song.")
+                    .text("Turns down louder songs, as Spotify does. Use Even out loudness for changes within a song.")
                         .words("volume normalization normalisation loudness replaygain tracks"),
                 row("Even out loudness")
                     .text("Raises quiet parts and lowers loud ones. Strong reduces the music's dynamics more than Light.")
@@ -520,7 +520,7 @@ pub(super) static SECTIONS: [Section; COUNT] = [
                     .text("System uses your display language when available and falls back to English."),
                 row("Settings file")
                     .text("Includes service choices and shortcuts. Sign-ins and passwords stay on this PC.")
-                    .more("**Playlist folders** stay on this PC, separate for each account. A playlist can be in one folder. Deleting the folder keeps its playlists.\n**When saving,** you can include folder names and playlist IDs. Anyone with the file can read them.\n**Loading a file** adds folders without moving your playlists or changing YouTube Music.")
+                    .more("**Playlist folders** stay on this PC, separate for each account. A playlist can be in one folder. Deleting the folder keeps its playlists.\n**When saving,** you can include folder names and playlist IDs. Anyone with the file can read them.\n**Loading a file** adds folders without moving your playlists or changing Spotify.")
                     .words("folders pastas save load export import backup restore transfer copy settings preferences json copiar salvar carregar importar exportar restaurar"),
             ], ..GROUP },
             Group { name: "Start and close", rows: &[
@@ -675,7 +675,7 @@ pub(super) static SECTIONS: [Section; COUNT] = [
             Group { name: /* tr */ "If something goes wrong", rows: &[
                 row("Logs and bug reports")
                     .text("Neither names your account.")
-                    .more("**The log folder** holds the ids of songs played, settings changed, times and errors, with a crash file for each crash.\n**Copy diagnostics** puts on the clipboard the versions, whether you're signed in, which services are on, whether you chose a sound device, the kind of proxy, the DNS check, the country YouTube sees you in, the last errors, and when and how the last songs got their stream.")
+                    .more("**The log folder** holds the ids of songs played, settings changed, times and errors, with a crash file for each crash.\n**Copy diagnostics** puts on the clipboard the versions, whether you're signed in, which services are on, whether you chose a sound device, the kind of proxy, the DNS check, the country Spotify sees you in, the last errors, and when and how the last songs got their stream.")
                     .words("copy diagnostics open log folder"),
             ], ..GROUP },
             Group { name: /* tr */ "Licences", rows: &[
