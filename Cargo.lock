@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-audio"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "cpal",
@@ -1045,7 +1045,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-controller"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-audio",
  "featherplay-controller",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-core"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-integrations"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-lastfm"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-core",
  "featherplay-proxy",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-listenbrainz"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-proxy",
  "proptest",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-lyrics"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-proxy",
  "proptest",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-platform"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "aes 0.9.4",
  "apple-native-keyring-store",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-proxy"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-platform",
  "hyper-util",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-speakers"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-store"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-core",
  "featherplay-platform",
@@ -1232,7 +1232,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-streams"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-core",
  "featherplay-platform",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "featherplay-ytm"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-core",
  "featherplay-proxy",
@@ -1267,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "featherspot"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "embed-resource",
  "featherplay-audio",
@@ -1303,7 +1303,7 @@ dependencies = [
 
 [[package]]
 name = "featherspot-spotify"
-version = "0.14.1"
+version = "0.1.0"
 dependencies = [
  "featherplay-core",
  "featherplay-proxy",

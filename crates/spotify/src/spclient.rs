@@ -839,12 +839,90 @@ pub async fn search(
                 .take(20)
                 .collect();
             let songs = fetch_tracks_concurrent(session, track_uris).await;
+
+            // Derive unique artists and albums from the matched tracks so Artists / Albums
+            // search tabs work cleanly without hitting the rate-limited Web API.
+            let q_lower = query.trim().to_ascii_lowercase();
+            let mut artist_ids: Vec<(String, String, bool)> = Vec::new();
+            let mut seen_artists = HashSet::new();
+            let mut albums: Vec<AlbumSummary> = Vec::new();
+            let mut seen_albums = HashSet::new();
+            for t in &songs {
+                for ar in &t.artists {
+                    if let Some(ref aid) = ar.id
+                        && seen_artists.insert(aid.0.clone())
+                    {
+                        let name_match = ar.name.to_ascii_lowercase().contains(&q_lower);
+                        artist_ids.push((aid.0.clone(), ar.name.clone(), name_match));
+                    }
+                }
+                if let Some(ref al) = t.album
+                    && seen_albums.insert(al.id.0.clone())
+                {
+                    albums.push(AlbumSummary {
+                        id: al.id.clone(),
+                        title: al.title.clone(),
+                        artists: t.artists.clone(),
+                        year: None,
+                        thumbnail: t.thumbnail.clone(),
+                        single: false,
+                        list: None,
+                    });
+                }
+            }
+            // Put artists whose name matches the query first.
+            artist_ids.sort_by_key(|(_, _, matched)| !*matched);
+            artist_ids.truncate(8);
+
+            let mut artist_out = vec![None; artist_ids.len()];
+            let mut aset = JoinSet::new();
+            for (idx, (aid, fallback_name, _)) in artist_ids.into_iter().enumerate() {
+                let sess = session.clone();
+                aset.spawn(async move {
+                    let thumb = SpotifyId::from_base62(&aid).ok().map(|sid| async move {
+                        let ar = LsArtist::get(&sess, &SpotifyUri::Artist { id: sid }).await.ok()?;
+                        let name = if ar.name.is_empty() {
+                            fallback_name
+                        } else {
+                            ar.name
+                        };
+                        let img = best_meta_image(&ar.portraits)
+                            .or_else(|| best_meta_image(&ar.portrait_group));
+                        Some(ArtistSummary {
+                            id: ArtistId(aid),
+                            name,
+                            thumbnail: img,
+                        })
+                    });
+                    let summary = match thumb {
+                        Some(fut) => fut.await,
+                        None => None,
+                    };
+                    (idx, summary)
+                });
+            }
+            while let Some(res) = aset.join_next().await {
+                if let Ok((idx, Some(summary))) = res {
+                    artist_out[idx] = Some(summary);
+                }
+            }
+            let artists: Vec<ArtistSummary> = artist_out.into_iter().flatten().collect();
+
+            let top = if artists
+                .first()
+                .is_some_and(|a| a.name.to_ascii_lowercase().contains(&q_lower))
+            {
+                artists.first().cloned().map(HomeItem::Artist)
+            } else {
+                songs.first().cloned().map(HomeItem::Track)
+            };
+
             return Ok(SearchResults {
-                top: songs.first().cloned().map(HomeItem::Track),
+                top,
                 songs,
                 videos: Vec::new(),
-                albums: Vec::new(),
-                artists: Vec::new(),
+                albums,
+                artists,
                 playlists: Vec::new(),
                 podcasts: Vec::new(),
                 episodes: Vec::new(),

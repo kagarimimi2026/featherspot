@@ -22,9 +22,8 @@ use tokio::sync::Mutex;
 
 use crate::auth::{self, OAuthResult, StoredCredentials};
 use crate::convert::{
-    SpAlbumFull, SpAlbumSimple, SpArtist, SpCategory, SpPage, SpPlaylistFull, SpPlaylistSimple,
-    SpPlaylistTrackItem, SpSearchResponse, SpShowSimple, SpTrack, SpUser, build_artist,
-    categories_to_moods, shelf,
+    SpAlbumFull, SpAlbumSimple, SpArtist, SpPage, SpSearchResponse, SpTrack, SpUser, build_artist,
+    shelf,
 };
 use crate::stream::{SpotifyStream, resolve_audio};
 
@@ -705,36 +704,6 @@ struct RecentlyPlayedResp {
 #[derive(Deserialize)]
 struct RecentlyPlayedItem {
     track: SpTrack,
-}
-
-#[derive(Deserialize)]
-struct NewReleasesResp {
-    albums: SpPage<SpAlbumSimple>,
-}
-
-#[derive(Deserialize)]
-struct CategoriesResp {
-    categories: SpPage<SpCategory>,
-}
-
-#[derive(Deserialize)]
-struct SavedTrackItem {
-    track: SpTrack,
-}
-
-#[derive(Deserialize)]
-struct SavedAlbumItem {
-    album: SpAlbumSimple,
-}
-
-#[derive(Deserialize)]
-struct SavedShowItem {
-    show: SpShowSimple,
-}
-
-#[derive(Deserialize)]
-struct FollowedArtistsResp {
-    artists: SpPage<SpArtist>,
 }
 
 #[derive(Default, Deserialize)]

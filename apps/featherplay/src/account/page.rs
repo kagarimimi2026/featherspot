@@ -11,6 +11,7 @@ use crate::ui::tokens::{Type, lifted, radius};
 
 /// What a control of the page asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum Act {
     Spotify,
     Google,
@@ -43,12 +44,14 @@ pub(crate) const INTRO: &str = /* tr */
     "Sign in with Spotify to browse your library, search, and stream audio.";
 pub(crate) const CHECKING: &str = /* tr */ "Waiting for Spotify sign-in in your browser…";
 
+#[allow(dead_code)]
 pub(crate) struct Browser<'a> {
     pub name: &'a str,
     /// It keeps apps from reading its sign-in.
     pub blocked: bool,
 }
 
+#[allow(dead_code)]
 pub(crate) struct Ways<'a> {
     pub intro: &'static str,
     /// Google's page can be opened from here.
@@ -122,6 +125,7 @@ struct Draw<'a> {
     revision: u64,
 }
 
+#[allow(dead_code)]
 impl Draw<'_> {
     fn pill(&self, key: &str, label: &'static str, solid: bool, act: Act) -> El {
         let label = self.s.tr(label);

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kagarimimi2026.featherspot</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>featherspot</name>
+  <summary>Native desktop Spotify player in Rust</summary>
+  <description>
+    <p>
+      featherspot is a fast, native desktop Spotify player built in Rust with Rune UI and librespot,
+      featuring Ogg/Vorbis 320 kbps streaming, parametric EQ, headphone tuning, crossfade, synced lyrics,
+      and Discord Rich Presence.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.kagarimimi2026.featherspot.desktop</launchable>
+  <url type="homepage">https://github.com/kagarimimi2026/featherspot</url>
+  <url type="bugtracker">https://github.com/kagarimimi2026/featherspot/issues</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-31">
+      <description>
+        <p>Initial release of featherspot based on featherplay@810bff4f.</p>
+      </description>
+    </release>
+  </releases>
+</component>

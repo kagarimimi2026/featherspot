@@ -21,8 +21,6 @@ mod page;
 #[cfg(feature = "probe")]
 mod preview;
 pub(crate) use menu::question;
-#[cfg(not(feature = "probe"))]
-use menu::who;
 pub(crate) use page::{Kind, face, sleeve};
 #[cfg(feature = "probe")]
 pub(crate) use preview::{Account, asks_out, named, preview, stay};
