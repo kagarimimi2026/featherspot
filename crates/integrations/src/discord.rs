@@ -27,7 +27,7 @@ const MIN_FIELD: usize = 2;
 const MAX_URL: usize = 256;
 /// The button's label (Pear's says "Play on …" with the site's name).
 pub fn play_label() -> &'static str {
-    tr!("Play song")
+    tr!("Play on Spotify")
 }
 /// The cover's hover text while paused.
 pub fn paused() -> &'static str {
@@ -74,7 +74,7 @@ pub fn card(np: &NowPlaying, read_at: SystemTime, o: &DiscordOptions) -> Card {
         (DiscordTime::Elapsed, Some((s, _))) => (Some(s), None),
         _ => (None, None),
     };
-    let song = link("https://music.youtube.com/watch?v=", np.track_id.as_deref());
+    let song = link("https://open.spotify.com/track/", np.track_id.as_deref());
     let image_text = if np.playing {
         // A single is often named after its only song.
         np.album
@@ -95,13 +95,13 @@ pub fn card(np: &NowPlaying, read_at: SystemTime, o: &DiscordOptions) -> Card {
         details_url: song.clone().filter(|_| o.links),
         state: field(&np.artist),
         state_url: link(
-            "https://music.youtube.com/channel/",
+            "https://open.spotify.com/artist/",
             np.artist_id.as_deref(),
         )
         .filter(|_| o.links),
         image,
         image_text,
-        image_url: link("https://music.youtube.com/browse/", np.album_id.as_deref())
+        image_url: link("https://open.spotify.com/album/", np.album_id.as_deref())
             .filter(|_| o.links),
         start,
         end,

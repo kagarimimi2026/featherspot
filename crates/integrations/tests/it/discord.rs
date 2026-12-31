@@ -37,15 +37,15 @@ fn discord_card_defaults_show_the_bar_links_and_button() {
     assert_eq!(c.end, Some(1_700_000_090_000));
     assert_eq!(
         c.details_url.as_deref(),
-        Some("https://music.youtube.com/watch?v=vid123")
+        Some("https://open.spotify.com/track/vid123")
     );
     assert_eq!(
         c.state_url.as_deref(),
-        Some("https://music.youtube.com/channel/UCartist")
+        Some("https://open.spotify.com/artist/UCartist")
     );
     assert_eq!(
         c.image_url.as_deref(),
-        Some("https://music.youtube.com/browse/MPREb_album")
+        Some("https://open.spotify.com/album/MPREb_album")
     );
     assert_eq!(c.image_text.as_deref(), Some("Windowlicker EP"));
     let mut single = playing();
@@ -59,7 +59,7 @@ fn discord_card_defaults_show_the_bar_links_and_button() {
         c.button,
         Some((
             play_label().to_string(),
-            "https://music.youtube.com/watch?v=vid123".to_string()
+            "https://open.spotify.com/track/vid123".to_string()
         ))
     );
 }
@@ -166,7 +166,7 @@ fn discord_serializes_the_cover_separately_from_the_album_link() {
             assert_eq!(assets["large_image"], image);
             assert_eq!(
                 assets["large_url"].as_str(),
-                links.then_some("https://music.youtube.com/browse/MPREb_album")
+                links.then_some("https://open.spotify.com/album/MPREb_album")
             );
         }
     }
@@ -182,7 +182,7 @@ fn discord_activity_sends_the_play_song_button() {
         sent["buttons"],
         serde_json::json!([{
             "label": play_label(),
-            "url": "https://music.youtube.com/watch?v=vid123",
+            "url": "https://open.spotify.com/track/vid123",
         }])
     );
     assert_eq!(sent["type"], 2, "a Listening activity");
