@@ -1052,6 +1052,54 @@ fn decode_page_response(bytes: &[u8]) -> Result<(Vec<String>, Option<String>), A
     Ok((uris, next_token))
 }
 
+async fn spclient_proto_post(
+    session: &Session,
+    endpoint: &str,
+    body: Vec<u8>,
+) -> Result<Vec<u8>, ApiError> {
+    let base = session
+        .spclient()
+        .base_url()
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient base_url: {e}")))?;
+    let token = session
+        .login5()
+        .auth_token()
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient login5 token: {e}")))?;
+    let url = format!("{base}{endpoint}");
+    let mut req = featherplay_proxy::shared_api_client()
+        .post(&url)
+        .header(
+            reqwest::header::AUTHORIZATION,
+            format!("{} {}", token.token_type, token.access_token),
+        )
+        .header(reqwest::header::CONTENT_TYPE, "application/x-protobuf")
+        .header(reqwest::header::ACCEPT, "application/x-protobuf")
+        .body(body);
+    if let Ok(ct) = session.spclient().client_token().await {
+        req = req.header("client-token", ct);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient {endpoint}: {e}")))?;
+    let status = resp.status();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient {endpoint} body: {e}")))?;
+    if !status.is_success() {
+        let snippet = String::from_utf8_lossy(&bytes);
+        let snippet: String = snippet.chars().take(240).collect();
+        log::warn!("spclient POST {endpoint} -> {status}: {snippet}");
+        return Err(ApiError::Network(format!(
+            "spclient POST {endpoint}: HTTP {status}"
+        )));
+    }
+    Ok(bytes.to_vec())
+}
+
 async fn collection_uris(
     session: &Session,
     set: &str,
@@ -1066,24 +1114,7 @@ async fn collection_uris(
     let mut token: Option<String> = None;
     for _ in 0..max_pages {
         let body = encode_page_request(&username, set, token.as_deref(), page_size);
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::CONTENT_TYPE,
-            reqwest::header::HeaderValue::from_static("application/x-protobuf"),
-        );
-        let bytes = session
-            .spclient()
-            .request(
-                &reqwest::Method::POST,
-                "/collection/v2/paging",
-                Some(headers),
-                Some(&body),
-            )
-            .await
-            .map_err(|e| {
-                log::warn!("spclient collection({set}) failed: {e}");
-                ApiError::Network(format!("spclient collection({set}): {e}"))
-            })?;
+        let bytes = spclient_proto_post(session, "/collection/v2/paging", body).await?;
         let (page, next) = decode_page_response(&bytes)?;
         all.extend(page);
         match next {
@@ -1109,21 +1140,7 @@ pub async fn collection_write(
         .map(|d| d.as_secs() as i32)
         .unwrap_or(0);
     let body = encode_write_request(&username, set, uri, now, remove);
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/x-protobuf"),
-    );
-    session
-        .spclient()
-        .request(
-            &reqwest::Method::POST,
-            "/collection/v2/write",
-            Some(headers),
-            Some(&body),
-        )
-        .await
-        .map_err(|e| ApiError::Network(format!("spclient collection write({set}): {e}")))?;
+    let _ = spclient_proto_post(session, "/collection/v2/write", body).await?;
     Ok(())
 }
 
