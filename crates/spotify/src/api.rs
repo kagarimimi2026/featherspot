@@ -309,6 +309,11 @@ impl SpotifyClient {
     }
 
     pub async fn new_releases(&self) -> Result<Vec<HomeShelf>, ApiError> {
+        if let Ok(shelves) = crate::spclient::new_releases(&self.session).await
+            && !shelves.is_empty()
+        {
+            return Ok(shelves);
+        }
         let resp: NewReleasesResp = self.get_json("/browse/new-releases?limit=20").await?;
         let items: Vec<HomeItem> = resp
             .albums
@@ -321,19 +326,11 @@ impl SpotifyClient {
     }
 
     pub async fn charts(&self, _country: Option<&str>) -> Result<Charts, ApiError> {
-        let shelves = self.new_releases().await.unwrap_or_default();
-        Ok(Charts {
-            country: Some("ZZ".into()),
-            countries: Vec::new(),
-            shelves,
-            artists: Vec::new(),
-        })
+        crate::spclient::charts(&self.session).await
     }
 
     pub async fn moods(&self) -> Result<Vec<MoodSection>, ApiError> {
-        let resp: CategoriesResp = self.get_json("/browse/categories?limit=40").await?;
-        let cats: Vec<SpCategory> = resp.categories.items.into_iter().flatten().collect();
-        Ok(categories_to_moods(cats))
+        Ok(crate::spclient::moods())
     }
 
     pub async fn mood_playlists(&self, category_id: &str) -> Result<MoodPage, ApiError> {
@@ -428,6 +425,9 @@ impl SpotifyClient {
     }
 
     pub async fn library_artists(&self) -> Result<LibraryRead<Vec<ArtistSummary>>, ApiError> {
+        if let Ok(read) = crate::spclient::library_artists(&self.session).await {
+            return Ok(read);
+        }
         let resp: FollowedArtistsResp = self
             .get_json("/me/following?type=artist&limit=50")
             .await?;
@@ -563,11 +563,7 @@ impl SpotifyClient {
         if query.trim().len() < 2 {
             return Ok(SearchSuggestions::default());
         }
-        let encoded = url_encode(query);
-        let resp: SpSearchResponse = self
-            .get_json(&format!("/search?q={encoded}&type=track,artist,album&limit=4"))
-            .await?;
-        let res = resp.into_results(self.current_user_id().as_deref());
+        let res = self.search(query, SearchFilter::All).await?;
         let mut results = Vec::new();
         for t in res.songs.into_iter().take(3) {
             let subtitle = format!(
@@ -616,7 +612,12 @@ impl SpotifyClient {
     }
 
     pub async fn radio(&self, seed: &TrackId) -> Result<RadioPage, ApiError> {
-        // Fetch the seed track's primary artist top tracks as a lightweight radio continuation.
+        if let Ok(page) = crate::spclient::radio(&self.session, seed).await
+            && !page.tracks.is_empty()
+        {
+            return Ok(page);
+        }
+        // Fallback: seed track's primary artist top tracks.
         let track: SpTrack = self.get_json(&format!("/tracks/{}", seed.0)).await?;
         let mut tracks = Vec::new();
         if let Some(artist_id) = track.artists.first().and_then(|a| a.id.as_deref())

@@ -772,3 +772,129 @@ pub async fn search(
         playlists,
     })
 }
+
+pub async fn new_releases(session: &Session) -> Result<Vec<featherplay_ytm::HomeShelf>, ApiError> {
+    let res = search(session, "new releases", SearchFilter::Albums).await?;
+    let items: Vec<HomeItem> = res.albums.into_iter().map(HomeItem::Album).collect();
+    Ok(shelf("New releases", items).into_iter().collect())
+}
+
+pub async fn charts(session: &Session) -> Result<featherplay_ytm::Charts, ApiError> {
+    let mut shelves = Vec::new();
+    if let Ok(res) = search(session, "Top 50 Global", SearchFilter::Playlists).await {
+        let items: Vec<HomeItem> = res.playlists.into_iter().map(HomeItem::Playlist).collect();
+        if let Some(s) = shelf("Top charts", items) {
+            shelves.push(s);
+        }
+    }
+    if let Ok(mut nr) = new_releases(session).await {
+        shelves.append(&mut nr);
+    }
+    Ok(featherplay_ytm::Charts {
+        country: Some("ZZ".into()),
+        countries: Vec::new(),
+        shelves,
+        artists: Vec::new(),
+    })
+}
+
+pub fn moods() -> Vec<featherplay_ytm::MoodSection> {
+    let make = |items: &[&str]| {
+        items
+            .iter()
+            .map(|&name| featherplay_ytm::Mood {
+                title: name.into(),
+                params: name.into(),
+            })
+            .collect()
+    };
+    vec![
+        featherplay_ytm::MoodSection {
+            title: "Moods & moments".into(),
+            moods: make(&[
+                "Chill", "Focus", "Workout", "Party", "Sleep", "Commute", "Feel Good", "Gaming",
+            ]),
+        },
+        featherplay_ytm::MoodSection {
+            title: "Genres".into(),
+            moods: make(&[
+                "Pop",
+                "Hip-Hop",
+                "Rock",
+                "Indie",
+                "Electronic",
+                "Lo-Fi",
+                "R&B",
+                "Jazz",
+                "Classical",
+                "Metal",
+                "K-Pop",
+                "Anime",
+            ]),
+        },
+    ]
+}
+
+#[derive(Debug, Deserialize)]
+struct RadioResp {
+    #[serde(default, rename = "mediaItems")]
+    media_items: Vec<RadioItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RadioItem {
+    #[serde(default)]
+    uri: String,
+}
+
+pub async fn radio(
+    session: &Session,
+    seed: &TrackId,
+) -> Result<featherplay_core::radio::RadioPage, ApiError> {
+    let sid = SpotifyId::from_base62(&seed.0).map_err(|_| ApiError::NotFound)?;
+    let uri = SpotifyUri::Track { id: sid };
+    let bytes = session
+        .spclient()
+        .get_radio_for_track(&uri)
+        .await
+        .map_err(|e| ApiError::Network(format!("spclient radio: {e}")))?;
+    let resp: RadioResp = serde_json::from_slice(&bytes)
+        .map_err(|e| ApiError::Parse(format!("spclient radio json: {e}")))?;
+    let mut tracks = Vec::new();
+    for item in resp.media_items {
+        if let Some(pid) = spotify_uri_to_id(&item.uri)
+            && let Ok(pl) = playlist(session, &PlaylistId(pid)).await
+        {
+            tracks = pl
+                .tracks
+                .into_iter()
+                .filter(|t| t.id != *seed)
+                .collect();
+            if !tracks.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(featherplay_core::radio::RadioPage {
+        tracks,
+        continuation: None,
+        tuning: None,
+    })
+}
+
+pub async fn library_artists(session: &Session) -> Result<LibraryRead<Vec<ArtistSummary>>, ApiError> {
+    let profile = fetch_profile(session).await?;
+    let rows: Vec<ArtistSummary> = profile
+        .recently_played_artists
+        .into_iter()
+        .filter_map(|a| {
+            let id = spotify_uri_to_id(&a.uri)?;
+            Some(ArtistSummary {
+                id: ArtistId(id),
+                name: a.name,
+                thumbnail: normalize_image_uri(a.image_url),
+            })
+        })
+        .collect();
+    Ok(LibraryRead::complete(rows))
+}
