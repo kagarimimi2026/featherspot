@@ -144,30 +144,7 @@ impl Controller {
                 .with_signed_player(signed_player(ui.catalog.clone())),
         );
         resolver.set_quality(stream_quality(settings.streaming_quality));
-        log!("player challenges: {}", featherplay_streams::js_engine());
-        // The performance harness's fixtures play nothing: no helpers to fetch or start.
-        if opts.fixture_stream.is_none() {
-            // A first run fetches and preprocesses YouTube's player now (seconds), so the
-            // native request is ready for the first click, signed in or not.
-            let native = resolver.clone();
-            crate::task::spawn_detached(async move { native.prepare().await });
-            let helpers = super::resolver::Resolver::live(resolver.clone(), paths.cache.join("tmp"));
-            crate::task::spawn_detached(async move {
-                // A first run also downloads yt-dlp and deno now, in the background: only a
-                // song the native request can't give waits for them (`HelpersWait`). It logs
-                // its own start and end; a failure is tried again later (`retry_helpers`).
-                let installed = install_helpers(&helpers).await;
-                // After the startup's own work: the daily `yt-dlp -U` (skipped when the last one,
-                // or the download, is under a day old), then once, for the log and Copy
-                // diagnostics, the versions. Short processes, off this task.
-                tokio::time::sleep(TOOL_VERSIONS_AFTER).await;
-                if installed {
-                    helpers.update_daily().await;
-                }
-                let (ytdlp, deno) = probe.versions().await;
-                crate::diagnostics::set_tool_versions(ytdlp, deno);
-            });
-        }
+        let _ = (probe, TOOL_VERSIONS_AFTER);
 
         let mut initial = Vec::new();
         let mut unreachable = None;

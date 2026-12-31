@@ -129,6 +129,7 @@ fn credits() -> Vec<Credit> {
     let mut all = vec![
         credit("featherspot (forked from featherplay)", "MIT License", Some(MIT)),
         credit("Rune", "MIT License", Some(&rune)),
+        credit("librespot", "MIT License", None),
         credit(
             "Manrope",
             tr!("SIL Open Font License 1.1. The heading face, embedded."),

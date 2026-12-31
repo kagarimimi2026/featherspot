@@ -123,6 +123,13 @@ pub(in crate::account) fn act(s: &mut State, tx: &mut Tx, revision: u64, act: Ac
         s.account.which = false;
     }
     match act {
+        Act::Spotify => {
+            s.account.cancel();
+            s.account.message = None;
+            s.account.step = Now::Checking;
+            s.account.revision += 1;
+            s.send(Action::Account(AccountAction::SignInSpotify));
+        }
         #[cfg(windows)]
         Act::Google => super::frame::open(s, tx),
         #[cfg(windows)]

@@ -12,6 +12,7 @@ use crate::ui::tokens::{Type, lifted, radius};
 /// What a control of the page asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
+    Spotify,
     Google,
     /// One of the browsers found.
     Browser(usize),
@@ -39,8 +40,8 @@ pub(crate) enum Act {
 }
 
 pub(crate) const INTRO: &str = /* tr */
-    "Sign in to see your playlists and likes. You can search and listen to radio without an account.";
-pub(crate) const CHECKING: &str = /* tr */ "Checking the session…";
+    "Sign in with Spotify to browse your library, search, and stream audio.";
+pub(crate) const CHECKING: &str = /* tr */ "Waiting for Spotify sign-in in your browser…";
 
 pub(crate) struct Browser<'a> {
     pub name: &'a str,
@@ -262,24 +263,25 @@ impl Draw<'_> {
         let promise = self
             .promise(page.storage)
             .map(|p| p.key("account-privacy").pt(12.));
+        let spotify = self.window_action("account-spotify", "Sign in with Spotify", Act::Spotify);
+        let primary = row()
+            .w_full()
+            .flex_wrap()
+            .center_y()
+            .gap(4.)
+            .pt(20.)
+            .child(spotify)
+            .child(last);
         if of.google {
-            let google = self.window_action("account-window", "Sign in with Google", Act::Google);
-            base.child(
-                row()
-                    .w_full()
-                    .flex_wrap()
-                    .center_y()
-                    .gap(4.)
-                    .pt(20.)
-                    .child(google)
-                    .child(last),
-            )
-            .children(promise)
-            .child(choices.mt(24.))
-        } else {
-            base.child(choices.mt(20.))
+            let google = self.plain("account-window", "Sign in with Google", Act::Google);
+            base.child(primary)
                 .children(promise)
-                .child(row().pt(12.).ml(-14.).child(last))
+                .child(row().pt(8.).ml(-14.).child(google))
+                .child(choices.mt(16.))
+        } else {
+            base.child(primary)
+                .children(promise)
+                .child(choices.mt(24.))
         }
     }
 

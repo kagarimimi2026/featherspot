@@ -160,6 +160,7 @@ pub(super) fn act(s: &mut State, _: &mut Tx, _: u64, act: Act) {
     s.account.menu = false;
     s.account.which = act == Act::Which(true);
     let to = match act {
+        Act::Spotify => "wait",
         Act::Google => "window",
         Act::Browser(_) => "browser",
         Act::Paste => "paste",
