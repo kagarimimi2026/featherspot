@@ -32,15 +32,20 @@ enum Site {
     Video,
     /// The music site.
     Music,
+    /// Spotify (`open.spotify.com`).
+    Spotify,
 }
 
 /// The link in `text`, if it is one of ours. The text is one token, with or without
-/// `http://` or `https://`, on one of our hosts (no user, no port); the id is the only thing
-/// taken from it.
+/// `http://` or `https://`, on one of our hosts (no user, no port), or a `spotify:` URI;
+/// the id is the only thing taken from it.
 pub fn parse(text: &str) -> Option<Link> {
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_LEN || text.contains(char::is_whitespace) {
         return None;
+    }
+    if let Some(rest) = text.strip_prefix("spotify:") {
+        return parse_spotify_uri(rest);
     }
     let url = if text.contains("://") {
         reqwest::Url::parse(text).ok()?
@@ -58,6 +63,7 @@ pub fn parse(text: &str) -> Option<Link> {
         "youtu.be" => Site::Short,
         "youtube.com" | "www.youtube.com" | "m.youtube.com" => Site::Video,
         "music.youtube.com" => Site::Music,
+        "open.spotify.com" | "play.spotify.com" => Site::Spotify,
         _ => return None,
     };
     // A trailing slash leaves an empty last segment.
@@ -67,6 +73,23 @@ pub fn parse(text: &str) -> Option<Link> {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into_owned())
     };
+    if site == Site::Spotify {
+        // Strip optional locale segment like `intl-en` or `intl-tr`.
+        let segs = match segments.as_slice() {
+            [first, rest @ ..] if first.starts_with("intl-") => rest,
+            other => other,
+        };
+        return match segs {
+            ["track", id] => spotify_id(id).map(|id| Link::Track(TrackId(id))),
+            ["episode", id] => spotify_id(id).map(|id| Link::Episode(TrackId(id))),
+            ["album", id] => spotify_id(id).map(|id| Link::Album(AlbumId(id))),
+            ["artist", id] => spotify_id(id).map(|id| Link::Artist(ArtistId(id))),
+            ["playlist", id] | ["show", id] => {
+                spotify_id(id).map(|id| Link::Playlist(PlaylistId(id)))
+            }
+            _ => None,
+        };
+    }
     match (site, segments.as_slice()) {
         (Site::Short, [id]) => video(id),
         (Site::Short, _) => None,
@@ -89,6 +112,25 @@ pub fn parse(text: &str) -> Option<Link> {
 pub(crate) fn id_chars(id: &str) -> bool {
     id.bytes()
         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A Spotify base62 ID: 22 ASCII alphanumeric characters.
+fn spotify_id(id: &str) -> Option<String> {
+    (id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| id.to_owned())
+}
+
+/// Parses `track:<id>`, `album:<id>`, `artist:<id>`, `playlist:<id>`, `episode:<id>`, `show:<id>`.
+fn parse_spotify_uri(rest: &str) -> Option<Link> {
+    let (kind, id) = rest.split_once(':')?;
+    let id = spotify_id(id)?;
+    match kind {
+        "track" => Some(Link::Track(TrackId(id))),
+        "episode" => Some(Link::Episode(TrackId(id))),
+        "album" => Some(Link::Album(AlbumId(id))),
+        "artist" => Some(Link::Artist(ArtistId(id))),
+        "playlist" | "show" => Some(Link::Playlist(PlaylistId(id))),
+        _ => None,
+    }
 }
 
 /// A video id: 11 characters.
@@ -319,7 +361,7 @@ mod tests {
             "javascript:alert(1)",
             "file:///C:/watch?v=UjiL0RxrDAI",
             "https://youtu.be/UjiL0RxrDAI and more",
-            "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+            "https://music.apple.com/us/album/123456",
             // Artists and albums are only taken from the music site.
             "https://www.youtube.com/channel/UCX5Rv4Lv4h3E2Vh7RmQ9GfQ",
             "https://www.youtube.com/browse/MPREb_dMHztPsrDgN",
@@ -333,6 +375,36 @@ mod tests {
     fn a_very_long_text_is_no_link() {
         let long = format!("https://youtu.be/{ID}?si={}", "a".repeat(5000));
         assert_eq!(parse(&long), None);
+    }
+
+    #[test]
+    fn spotify_urls_and_uris_parse() {
+        let tid = "4cOdK2wGLETKBW3PvgPWqT";
+        assert_eq!(
+            parse(&format!("https://open.spotify.com/track/{tid}?si=abc123")),
+            Some(Link::Track(TrackId(tid.into())))
+        );
+        assert_eq!(
+            parse(&format!("https://open.spotify.com/intl-en/album/{tid}")),
+            Some(Link::Album(AlbumId(tid.into())))
+        );
+        assert_eq!(
+            parse(&format!("open.spotify.com/playlist/{tid}")),
+            Some(Link::Playlist(PlaylistId(tid.into())))
+        );
+        assert_eq!(
+            parse(&format!("https://open.spotify.com/artist/{tid}")),
+            Some(Link::Artist(ArtistId(tid.into())))
+        );
+        assert_eq!(
+            parse(&format!("spotify:track:{tid}")),
+            Some(Link::Track(TrackId(tid.into())))
+        );
+        assert_eq!(
+            parse(&format!("spotify:album:{tid}")),
+            Some(Link::Album(AlbumId(tid.into())))
+        );
+        assert_eq!(parse("spotify:track:short"), None);
     }
 
     #[test]

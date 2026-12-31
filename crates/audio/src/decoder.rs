@@ -256,6 +256,8 @@ pub(crate) struct Decoder {
     ended: bool,
     /// A WebM file: no MP4 layout, and seeks go through `seek_webm`.
     webm: bool,
+    /// An Ogg/Vorbis file (e.g. Spotify via librespot): no MP4 layout, seeks via Symphonia Ogg reader.
+    ogg: bool,
     /// Frames the codec puts before the stream's start (Opus's pre-skip, an MP4's edit),
     /// dropped from the start of the track.
     lead: u64,
@@ -285,7 +287,8 @@ impl Decoder {
             hint.mime_type(mime.split(';').next().unwrap_or_default().trim());
         }
         let webm = crate::media::hint_for(mime) == Some("webm");
-        let layout = if webm {
+        let ogg = crate::media::hint_for(mime) == Some("ogg");
+        let layout = if webm || ogg {
             // The identity view: a header of 0 bytes, then the file.
             Layout::default()
         } else {
@@ -297,11 +300,11 @@ impl Decoder {
             layout
         };
         let head_end = layout.head_end;
-        let mut format = match reader(&media, &hint, head_end, head_end, len, false) {
+        let mut format = match reader(&media, &hint, head_end, head_end, len, ogg) {
             Ok(f) => f,
             // Not streamable (the `moov` comes after the data): read it the slow way.
             Err(_) => {
-                if !webm {
+                if !webm && !ogg {
                     let mut m = media.lock_or_recover();
                     tables_fit(&mut *m, head_end, len, len, &TABLES)
                         .and_then(refuse_tables)
@@ -380,7 +383,7 @@ impl Decoder {
         let channels = ChannelCount::new(spec_channels).ok_or("decoder: no channels")?;
         let rate = SampleRate::new(spec_rate).ok_or("decoder: no sample rate")?;
         let ch = u64::from(channels.get());
-        let edit = layout.edit.filter(|_| !webm);
+        let edit = layout.edit.filter(|_| !webm && !ogg);
         let lead = edit.map_or(pre_skip, |e| e.lead(spec_rate));
         let length = edit
             .and_then(|e| e.length())
@@ -404,6 +407,7 @@ impl Decoder {
             peeked: None,
             ended: false,
             webm,
+            ogg,
             lead,
         })
     }
@@ -421,6 +425,9 @@ impl Decoder {
     pub fn try_seek(&mut self, to: Duration) -> Result<(), String> {
         if self.webm {
             return self.seek_webm(to);
+        }
+        if self.ogg {
+            return self.seek_ogg(to);
         }
         // The track's time `to` is `lead` later in the media. YouTube's `sidx` counts in
         // the track's time (its length is the edit's), ffmpeg's in the media's.
@@ -517,6 +524,37 @@ impl Decoder {
             }
         };
         self.skip = samples(target.saturating_sub(landed), self.channels);
+        Ok(())
+    }
+
+    /// Moves to `to` in an Ogg/Vorbis stream via Symphonia's accurate page seek.
+    fn seek_ogg(&mut self, to: Duration) -> Result<(), String> {
+        self.codec.reset();
+        self.idx = 0;
+        self.stop = 0;
+        self.peeked = None;
+        self.given = samples(frames_in(to, self.rate.get()), self.channels);
+        self.ended = false;
+        let at = SeekTo::Time {
+            time: to.into(),
+            track_id: Some(self.track),
+        };
+        let seeked = match self.format.seek(SeekMode::Accurate, at) {
+            Ok(s) => s,
+            Err(Error::SeekError(_)) | Err(Error::IoError(_)) => {
+                self.ended = true;
+                return Ok(());
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Some(tb) = self.codec.time_base() {
+            let early =
+                Duration::from(tb.calc_time(seeked.required_ts.saturating_sub(seeked.actual_ts)));
+            let frames = (early.as_secs_f64() * self.rate.get() as f64).round() as u64;
+            self.skip = samples(frames, self.channels);
+        } else {
+            self.skip = 0;
+        }
         Ok(())
     }
 

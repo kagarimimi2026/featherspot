@@ -21,7 +21,7 @@ rodio = { workspace = true, features = ["playback"] }
 # AAC-in-MP4 (itag 140) and Opus-in-WebM (itag 251) demuxing, plus the AAC decoder, driven
 # directly (not through rodio's decoder) so the MP4 reader can start on the first fragment of
 # a download (`decoder.rs`). The version rodio 0.23 pairs with (its decoder isn't built).
-symphonia = { version = "=0.5.5", default-features = false, features = ["aac", "isomp4", "mkv"] }
+symphonia = { version = "=0.5.5", default-features = false, features = ["aac", "isomp4", "mkv", "ogg", "vorbis"] }
 # symphonia 0.5 has no Opus decoder: this pure-Rust one sits behind its `Decoder` trait
 # (`opus.rs`). Patched in from vendor/opus-decoder for a fast FFT (see its VENDORED.md).
 opus-decoder = "=0.1.1"

@@ -250,7 +250,9 @@ pub fn is_cover(url: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
-        && ["ytimg.com", "googleusercontent.com"].iter().any(|d| {
+        && ["ytimg.com", "googleusercontent.com", "scdn.co", "spotifycdn.com"]
+            .iter()
+            .any(|d| {
             host == *d
                 || host
                     .strip_suffix(d)

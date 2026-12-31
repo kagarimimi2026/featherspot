@@ -209,7 +209,11 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.symphonia-codec-aac]
 opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
 [profile.release.package.symphonia-format-isomp4]
+opt-level = 3
+[profile.release.package.symphonia-format-ogg]
 opt-level = 3
 # The Opus path too (2026-11-14): nearly every song is Opus, and its decoder thread is half of
 # the CPU while playing. At 3 that thread takes a sixth less (0.030 to 0.026 % of a 16-thread
