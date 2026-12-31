@@ -765,11 +765,58 @@ pub async fn search(
     let endpoint = format!(
         "/searchview/v3/search?query={encoded}&limit=20&catalogue=premium&entityType=track,album,artist,playlist"
     );
-    let bytes = session
+    let bytes = match session
         .spclient()
         .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
         .await
-        .map_err(|e| ApiError::Network(format!("spclient search: {e}")))?;
+    {
+        Ok(b) => b,
+        Err(_) => {
+            // Fallback: librespot's built-in context-resolve for `spotify:search:<query>`.
+            let plus_query: String = query
+                .trim()
+                .split_whitespace()
+                .map(|w| {
+                    w.bytes()
+                        .map(|b| match b {
+                            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                                (b as char).to_string()
+                            }
+                            other => format!("%{other:02X}"),
+                        })
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("+");
+            let ctx = session
+                .spclient()
+                .get_context(&format!("spotify:search:{plus_query}"))
+                .await
+                .map_err(|e| ApiError::Network(format!("spclient search context: {e}")))?;
+            let track_uris: Vec<SpotifyUri> = ctx
+                .pages
+                .into_iter()
+                .flat_map(|p| p.tracks)
+                .filter_map(|t| {
+                    let id = spotify_uri_to_id(t.uri())?;
+                    let sid = SpotifyId::from_base62(&id).ok()?;
+                    Some(SpotifyUri::Track { id: sid })
+                })
+                .take(20)
+                .collect();
+            let songs = fetch_tracks_concurrent(session, track_uris).await;
+            return Ok(SearchResults {
+                top: songs.first().cloned().map(HomeItem::Track),
+                songs,
+                videos: Vec::new(),
+                albums: Vec::new(),
+                artists: Vec::new(),
+                playlists: Vec::new(),
+                podcasts: Vec::new(),
+                episodes: Vec::new(),
+            });
+        }
+    };
     let resp: SearchViewResp = serde_json::from_slice(&bytes)
         .map_err(|e| ApiError::Parse(format!("spclient search json: {e}")))?;
 
@@ -1330,6 +1377,116 @@ pub async fn collection_write(
     )
     .await?;
     Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+struct RecentlyPlayedContext {
+    #[serde(default)]
+    uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpRecentlyPlayedResp {
+    #[serde(default, rename = "playContexts")]
+    play_contexts: Vec<RecentlyPlayedContext>,
+    #[serde(default)]
+    items: Vec<RecentlyPlayedContext>,
+}
+
+pub async fn history(session: &Session) -> Result<Vec<featherplay_ytm::HistoryDay>, ApiError> {
+    let username = session.username();
+    if username.is_empty() {
+        return Err(ApiError::AuthExpired);
+    }
+    let endpoint = format!("/recently-played/v3/user/{username}/recently-played?limit=50");
+    let bytes = match session
+        .spclient()
+        .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
+        .await
+    {
+        Ok(b) => b,
+        Err(e) => {
+            log::warn!("spclient recently-played failed: {e}");
+            return Ok(Vec::new());
+        }
+    };
+    let resp: SpRecentlyPlayedResp = match serde_json::from_slice(&bytes) {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("spclient recently-played json: {e}");
+            return Ok(Vec::new());
+        }
+    };
+    let mut track_uris = Vec::new();
+    let mut seen = HashSet::new();
+    let contexts = resp
+        .play_contexts
+        .into_iter()
+        .chain(resp.items.into_iter());
+    for ctx in contexts {
+        if track_uris.len() >= 40 {
+            break;
+        }
+        let u = ctx.uri;
+        if u.starts_with("spotify:track:") {
+            if let Some(id) = spotify_uri_to_id(&u)
+                && seen.insert(id.clone())
+                && let Ok(sid) = SpotifyId::from_base62(&id)
+            {
+                track_uris.push(SpotifyUri::Track { id: sid });
+            }
+        } else if u.starts_with("spotify:album:") {
+            if let Some(id) = spotify_uri_to_id(&u)
+                && let Ok(sid) = SpotifyId::from_base62(&id)
+                && let Ok(al) = LsAlbum::get(session, &SpotifyUri::Album { id: sid }).await
+            {
+                for tr in al.tracks().take(3) {
+                    if let Some(tid) = uri_base62(tr)
+                        && seen.insert(tid)
+                    {
+                        track_uris.push(tr.clone());
+                    }
+                }
+            }
+        } else if u.starts_with("spotify:artist:") {
+            if let Some(id) = spotify_uri_to_id(&u)
+                && let Ok(sid) = SpotifyId::from_base62(&id)
+                && let Ok(ar) = LsArtist::get(session, &SpotifyUri::Artist { id: sid }).await
+            {
+                for tr in ar.top_tracks.iter().flat_map(|c| c.tracks.iter()).take(2) {
+                    if let Some(tid) = uri_base62(tr)
+                        && seen.insert(tid)
+                    {
+                        track_uris.push(tr.clone());
+                    }
+                }
+            }
+        } else if u.contains(":playlist:")
+            && let Some(id) = spotify_uri_to_id(&u)
+            && let Ok(sid) = SpotifyId::from_base62(&id)
+            && let Ok(pbytes) = session.spclient().get_playlist(&sid).await
+            && let Ok(proto) = ProtoSelectedListContent::parse_from_bytes(&pbytes)
+        {
+            for item in proto.contents.items.iter().take(3) {
+                let iu = item.uri();
+                if iu.starts_with("spotify:track:")
+                    && let Some(tid) = spotify_uri_to_id(iu)
+                    && seen.insert(tid.clone())
+                    && let Ok(tsid) = SpotifyId::from_base62(&tid)
+                {
+                    track_uris.push(SpotifyUri::Track { id: tsid });
+                }
+            }
+        }
+    }
+    let tracks = fetch_tracks_concurrent(session, track_uris).await;
+    if tracks.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![featherplay_ytm::HistoryDay {
+        title: "Recently played".into(),
+        tracks,
+    }])
 }
 
 pub async fn liked_songs(session: &Session) -> Result<LibraryRead<Vec<Track>>, ApiError> {

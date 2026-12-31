@@ -325,24 +325,7 @@ impl SpotifyClient {
     }
 
     pub async fn history(&self) -> Result<Vec<HistoryDay>, ApiError> {
-        let Ok(resp) = self
-            .get_json::<RecentlyPlayedResp>("/me/player/recently-played?limit=50")
-            .await
-        else {
-            return Ok(Vec::new());
-        };
-        let tracks: Vec<Track> = resp
-            .items
-            .into_iter()
-            .filter_map(|it| it.track.into_track(None, None))
-            .collect();
-        if tracks.is_empty() {
-            return Ok(Vec::new());
-        }
-        Ok(vec![HistoryDay {
-            title: "Recently played".into(),
-            tracks,
-        }])
+        crate::spclient::history(&self.session).await
     }
 
     pub async fn liked_songs(&self) -> Result<LibraryRead<Vec<Track>>, ApiError> {
