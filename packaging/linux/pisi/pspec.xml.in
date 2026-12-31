@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PISI>
     <Source>
-        <Name>featherplay</Name>
-        <Homepage>https://featherplay.candygoogy.dev/</Homepage>
+        <Name>featherspot</Name>
+        <Homepage>https://github.com/kagarimimi2026/featherspot</Homepage>
         <Packager>
-            <Name>featherplay</Name>
+            <Name>featherspot</Name>
             <Email>186837547+candygoogy@users.noreply.github.com</Email>
         </Packager>
         <License>MIT</License>
         <IsA>app:gui</IsA>
         <PartOf>multimedia.sound</PartOf>
-        <Summary>A light native player for YouTube Music</Summary>
+        <Summary>A light native player for Spotify</Summary>
         <Description>Play music, follow synced lyrics and control playback with the media keys.</Description>
         <!-- Use the finished release archive instead of GitHub's source archive so packing needs no Rust build or network. -->
-        <Archive type="targz" sha1sum="@SHA1@">https://github.com/candygoogy/featherplay/releases/download/v@VERSION@/featherplay-x86_64.tar.gz</Archive>
+        <Archive type="targz" sha1sum="@SHA1@">https://github.com/kagarimimi2026/featherspot/releases/download/v@VERSION@/featherspot-x86_64.tar.gz</Archive>
     </Source>
     <Package>
-        <Name>featherplay</Name>
+        <Name>featherspot</Name>
         <RuntimeDependencies>
             <Dependency versionFrom="2.35">glibc</Dependency>
             <Dependency>libgcc</Dependency>
@@ -34,20 +34,20 @@
             <Dependency>icon-theme-hicolor</Dependency>
         </RuntimeDependencies>
         <Files>
-            <Path fileType="executable">/usr/bin/featherplay</Path>
+            <Path fileType="executable">/usr/bin/featherspot</Path>
             <Path fileType="data">/usr/share/applications</Path>
             <Path fileType="data">/usr/share/icons</Path>
             <Path fileType="data">/usr/share/metainfo</Path>
-            <Path fileType="data">/usr/share/featherplay</Path>
-            <Path fileType="doc">/usr/share/doc/featherplay</Path>
+            <Path fileType="data">/usr/share/featherspot</Path>
+            <Path fileType="doc">/usr/share/doc/featherspot</Path>
         </Files>
     </Package>
     <History>
         <Update release="@RELEASE@">
             <Date>@DATE@</Date>
             <Version>@VERSION@</Version>
-            <Comment>featherplay @VERSION@</Comment>
-            <Name>featherplay</Name>
+            <Comment>featherspot @VERSION@</Comment>
+            <Name>featherspot</Name>
             <Email>186837547+candygoogy@users.noreply.github.com</Email>
         </Update>
     </History>

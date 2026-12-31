@@ -125,10 +125,10 @@ jobs:
         with:
           name: rig-appimage-release-${{ matrix.arch }}
           path: |
-            target/linux/featherplay-${{ matrix.arch }}.AppImage
-            target/linux/featherplay_*.deb
-            target/linux/featherplay-*.rpm
-            ${{ matrix.arch == 'x86_64' && 'target/linux/featherplay-*.pisi' || '' }}
+            target/linux/featherspot-${{ matrix.arch }}.AppImage
+            target/linux/featherspot_*.deb
+            target/linux/featherspot-*.rpm
+            ${{ matrix.arch == 'x86_64' && 'target/linux/featherspot-*.pisi' || '' }}
           if-no-files-found: error
           retention-days: 3
 
@@ -178,8 +178,8 @@ jobs:
           cargo build --release --locked -p featherspot --features "$FEATURES"
           TOOLS_DIR="$RUNNER_TEMP/linux-tools" packaging/linux/build-linux.sh --skip-build
           mkdir -p rig-test/old rig-test/new
-          cp "target/linux/featherplay-${{ matrix.arch }}.AppImage" rig-test/old/
-          pkgid=$(cargo pkgid -p featherplay)
+          cp "target/linux/featherspot-${{ matrix.arch }}.AppImage" rig-test/old/
+          pkgid=$(cargo pkgid -p featherspot)
           echo "OLD=${pkgid##*[@#]}" >> "$GITHUB_ENV"
 
       # The newer one: the workspace's version bumped (Cargo.lock follows, so no --locked).
@@ -191,7 +191,7 @@ jobs:
           sed -i "0,/^version = \"$OLD\"/s//version = \"$new\"/" Cargo.toml
           cargo build --release -p featherspot --features "$FEATURES"
           TOOLS_DIR="$RUNNER_TEMP/linux-tools" packaging/linux/build-linux.sh --skip-build
-          cp "target/linux/featherplay-${{ matrix.arch }}.AppImage" rig-test/new/
+          cp "target/linux/featherspot-${{ matrix.arch }}.AppImage" rig-test/new/
           echo "$OLD $new" > rig-test/versions.txt
           cat rig-test/versions.txt
           git checkout -- Cargo.toml Cargo.lock
@@ -272,7 +272,7 @@ jobs:
             cp crates/audio/tests/fixtures/tone-10s.m4a rig/
             cp -r crates/ytm/tests/fixtures rig/fixtures
             new=$(cut -d' ' -f2 rig/test/versions.txt)
-            scripts/rig/appimage/release.sh "rig/test/new/featherplay-$(uname -m).AppImage" \
+            scripts/rig/appimage/release.sh "rig/test/new/featherspot-$(uname -m).AppImage" \
               "$new" rig/server rig/keys
           fi
 
@@ -324,7 +324,7 @@ jobs:
         shell: bash
         env:
           RIG_INSTALL_HOST_TOOLS: "1"
-        run: scripts/rig/appimage/bare.sh ubuntu:22.04 rig/release/featherplay-x86_64.AppImage rig/out
+        run: scripts/rig/appimage/bare.sh ubuntu:22.04 rig/release/featherspot-x86_64.AppImage rig/out
 
       - name: Summary
         if: always()

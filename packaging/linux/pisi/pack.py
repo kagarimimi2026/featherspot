@@ -34,10 +34,10 @@ def file_type_for(rel_path, path_rules):
 def collect_files(source):
     """Return sorted list of (rel_path, mode, data_bytes) to place in install.tar.xz."""
     entries = {
-        "usr/bin/featherplay": (0o755, (source / "featherplay").read_bytes()),
-        "usr/share/doc/featherplay/LICENSE": (0o644, (source / "LICENSE").read_bytes()),
-        "usr/share/doc/featherplay/THIRD_PARTY.md": (0o644, (source / "THIRD_PARTY.md").read_bytes()),
-        "usr/share/featherplay/package": (0o644, b"pisi\n"),
+        "usr/bin/featherspot": (0o755, (source / "featherspot").read_bytes()),
+        "usr/share/doc/featherspot/LICENSE": (0o644, (source / "LICENSE").read_bytes()),
+        "usr/share/doc/featherspot/THIRD_PARTY.md": (0o644, (source / "THIRD_PARTY.md").read_bytes()),
+        "usr/share/featherspot/package": (0o644, b"pisi\n"),
     }
     for path in sorted((source / "share").rglob("*")):
         if path.is_file():
@@ -115,7 +115,7 @@ def build_metadata_xml(spec_root, installed_size, install_tar_hash):
     if history is not None:
         out_pkg.append(deepcopy(history))
 
-    ET.SubElement(out_pkg, "BuildHost").text = "featherplay"
+    ET.SubElement(out_pkg, "BuildHost").text = "featherspot"
     ET.SubElement(out_pkg, "Distribution").text = "PisiLinux"
     ET.SubElement(out_pkg, "DistributionRelease").text = "2.0"
     ET.SubElement(out_pkg, "Architecture").text = "x86_64"
@@ -132,7 +132,7 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: pack.py <work dir>")
     work = Path(sys.argv[1])
-    source = work / "featherplay"
+    source = work / "featherspot"
     spec_root = ET.parse(work / "pspec.xml").getroot()
 
     date_str = spec_root.findtext("History/Update/Date") or "1980-01-01"

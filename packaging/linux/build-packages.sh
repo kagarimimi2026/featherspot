@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Builds the Debian and Fedora packages from the files build-linux.sh staged, for this
 # machine's architecture (`uname -m`):
-#   target/linux/featherplay_<version>_<amd64|arm64>.deb      Debian, Ubuntu and their kin
-#   target/linux/featherplay-<version>.<x86_64|aarch64>.rpm   Fedora, openSUSE and their kin
+#   target/linux/featherspot_<version>_<amd64|arm64>.deb      Debian, Ubuntu and their kin
+#   target/linux/featherspot-<version>.<x86_64|aarch64>.rpm   Fedora, openSUSE and their kin
 # build-pisi.sh makes the x86_64 Pisi Linux package separately, from the archive.
 # Both packages here install the staged files in the system's folders:
-#   /usr/bin/featherplay, the binary as it is (no RUNPATH, no libraries of its own)
+#   /usr/bin/featherspot, the binary as it is (no RUNPATH, no libraries of its own)
 #   /usr/share/applications/, metainfo/, icons/hicolor/  the desktop entry (with its
-#       featherplay:// handler), the AppStream metadata and the icons
-#   /usr/share/doc/featherplay/  LICENSE and THIRD_PARTY.md (the .deb's LICENSE is named
+#       featherspot:// handler), the AppStream metadata and the icons
+#   /usr/share/doc/featherspot/  LICENSE and THIRD_PARTY.md (the .deb's LICENSE is named
 #       `copyright`, where Debian looks for it); the .rpm marks both as licence files, which
 #       dnf installs even with `tsflags=nodocs` (Fedora's container images set it)
-#   /usr/share/featherplay/package  "deb" or "rpm": how the updater knows a package's copy
+#   /usr/share/featherspot/package  "deb" or "rpm": how the updater knows a package's copy
 #       (crates/controller/src/updates/install.rs, `package`). The desktop installer handles
 #       the downloaded update.
 # No maintainer scripts: the desktop database, the icon cache and the AppStream catalogue
@@ -25,7 +25,7 @@
 # (opening links) are recommended. The names are docs/linux.md's table.
 #
 # Usage: packaging/linux/build-packages.sh <binary> <share dir> <version>
-#   <binary>     the release binary (target/release/featherplay)
+#   <binary>     the release binary (target/release/featherspot)
 #   <share dir>  build-linux.sh's target/linux/stage/share
 #   <version>    x.y.z
 # Needs: dpkg-deb, rpmbuild (Ubuntu's `rpm` package), readelf. No root: dpkg-deb and rpmbuild
@@ -55,7 +55,7 @@ for tool in dpkg-deb rpmbuild readelf; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 
-app_id=dev.candygoogy.featherplay
+app_id=io.github.kagarimimi2026.featherspot
 arch=$(uname -m)
 case $arch in
 x86_64) deb_arch=amd64 ;;
@@ -64,8 +64,8 @@ aarch64) deb_arch=arm64 ;;
 esac
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 maintainer="candygoogy <186837547+candygoogy@users.noreply.github.com>"
-homepage=https://featherplay.candygoogy.dev/
-summary="A light native player for YouTube Music"
+homepage=https://github.com/kagarimimi2026/featherspot
+summary="A light native player for Spotify"
 
 # ----- Dependencies ----------------------------------------------------------------------
 
@@ -121,31 +121,31 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 tree=$out/pkg/root
 rm -rf "$out/pkg"
-mkdir -p "$tree/usr/bin" "$tree/usr/share/featherplay" "$tree/usr/share/doc/featherplay"
-install -m 755 "$bin" "$tree/usr/bin/featherplay"
+mkdir -p "$tree/usr/bin" "$tree/usr/share/featherspot" "$tree/usr/share/doc/featherspot"
+install -m 755 "$bin" "$tree/usr/bin/featherspot"
 cp -r "$share/applications" "$share/metainfo" "$share/icons" "$tree/usr/share/"
-install -m 644 THIRD_PARTY.md "$tree/usr/share/doc/featherplay/"
+install -m 644 THIRD_PARTY.md "$tree/usr/share/doc/featherspot/"
 find "$tree" -type d -exec chmod 755 {} +
 find "$tree/usr/share" -type f -exec chmod 644 {} +
 
 # stamp <format>: the package marker, then every file's time.
 stamp() {
-    echo "$1" >"$tree/usr/share/featherplay/package"
-    chmod 644 "$tree/usr/share/featherplay/package"
+    echo "$1" >"$tree/usr/share/featherspot/package"
+    chmod 644 "$tree/usr/share/featherspot/package"
     find "$tree" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 }
 
 # ----- .deb --------------------------------------------------------------------------------
 
-deb=$out/featherplay_${version}_$deb_arch.deb
+deb=$out/featherspot_${version}_$deb_arch.deb
 rm -f "$deb"
-install -m 644 LICENSE "$tree/usr/share/doc/featherplay/copyright"
+install -m 644 LICENSE "$tree/usr/share/doc/featherspot/copyright"
 stamp deb
 mkdir -p "$tree/DEBIAN"
 (cd "$tree" && find usr -type f | LC_ALL=C sort | xargs md5sum) >"$tree/DEBIAN/md5sums"
 size_kb=$(du -sk --exclude=DEBIAN "$tree" | cut -f1)
 cat >"$tree/DEBIAN/control" <<EOF
-Package: featherplay
+Package: featherspot
 Version: $version
 Architecture: $deb_arch
 Maintainer: $maintainer
@@ -156,7 +156,7 @@ Section: sound
 Priority: optional
 Homepage: $homepage
 Description: $summary
- featherplay plays your YouTube Music library, playlists, search results and
+ featherspot plays your Spotify library, playlists, search results and
  radio from one native program written in Rust, with no web browser behind
  its window. It keeps Last.fm and ListenBrainz scrobbling, media keys,
  SponsorBlock, Discord status and synced lyrics.
@@ -168,20 +168,20 @@ chmod 644 "$tree/DEBIAN/control" "$tree/DEBIAN/md5sums"
 chmod 755 "$tree/DEBIAN"
 touch -d "@$SOURCE_DATE_EPOCH" "$tree/DEBIAN" "$tree/DEBIAN"/*
 dpkg-deb --root-owner-group -Zxz --build "$tree" "$deb" >/dev/null
-rm -rf "$tree/DEBIAN" "$tree/usr/share/doc/featherplay/copyright"
+rm -rf "$tree/DEBIAN" "$tree/usr/share/doc/featherspot/copyright"
 
 # ----- .rpm --------------------------------------------------------------------------------
 
-rpm_file=$out/featherplay-$version.$arch.rpm
+rpm_file=$out/featherspot-$version.$arch.rpm
 rm -f "$rpm_file"
-install -m 644 LICENSE "$tree/usr/share/doc/featherplay/LICENSE"
+install -m 644 LICENSE "$tree/usr/share/doc/featherspot/LICENSE"
 stamp rpm
 top=$out/pkg/rpmbuild
 mkdir -p "$top/SPECS" "$top/BUILD" "$top/rpmdb"
-spec=$top/SPECS/featherplay.spec
+spec=$top/SPECS/featherspot.spec
 {
     cat <<EOF
-Name: featherplay
+Name: featherspot
 Version: $version
 Release: 1
 Summary: $summary
@@ -200,7 +200,7 @@ EOF
     cat <<EOF
 
 %description
-featherplay plays your YouTube Music library, playlists, search results and radio from one
+featherspot plays your Spotify library, playlists, search results and radio from one
 native program written in Rust, with no web browser behind its window. It keeps Last.fm and
 ListenBrainz scrobbling, media keys, SponsorBlock, Discord status and synced lyrics.
 
@@ -211,15 +211,15 @@ Linux version is experimental.
 cp -a "$tree/." %{buildroot}/
 
 %files
-/usr/bin/featherplay
+/usr/bin/featherspot
 /usr/share/applications/$app_id.desktop
 /usr/share/metainfo/$app_id.metainfo.xml
 /usr/share/icons/hicolor/*/apps/$app_id.*
-%dir /usr/share/featherplay
-/usr/share/featherplay/package
-%dir /usr/share/doc/featherplay
-%license /usr/share/doc/featherplay/THIRD_PARTY.md
-%license /usr/share/doc/featherplay/LICENSE
+%dir /usr/share/featherspot
+/usr/share/featherspot/package
+%dir /usr/share/doc/featherspot
+%license /usr/share/doc/featherspot/THIRD_PARTY.md
+%license /usr/share/doc/featherspot/LICENSE
 EOF
 } >"$spec"
 # Its own empty package database (Ubuntu has none to read), the payload in xz, which every rpm reads; the build time and every file's time from
@@ -230,12 +230,12 @@ rpmbuild -bb --quiet --target "$arch" \
     --define "_rpmdir $top/RPMS" \
     --define "_build_name_fmt %%{NAME}-%%{VERSION}.%%{ARCH}.rpm" \
     --define "_binary_payload w6.xzdio" \
-    --define "_buildhost featherplay" \
+    --define "_buildhost featherspot" \
     --define "use_source_date_epoch_as_buildtime 1" \
     --define "clamp_mtime_to_source_date_epoch 1" \
     --define "build_mtime_policy clamp_to_source_date_epoch" \
     "$spec"
-mv "$top/RPMS/featherplay-$version.$arch.rpm" "$rpm_file"
+mv "$top/RPMS/featherspot-$version.$arch.rpm" "$rpm_file"
 rm -rf "$out/pkg"
 
 ls -l "$deb" "$rpm_file"

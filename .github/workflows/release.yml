@@ -1,6 +1,6 @@
 name: Release
 
-# On a `v*` tag: build featherplay.exe for x64 and for ARM64 with the release profile from
+# On a `v*` tag: build featherspot.exe for x64 and for ARM64 with the release profile from
 # Cargo.toml, check the size budget and package per-user installers with Inno Setup.
 # Build the Linux AppImage, .tar.gz, .deb and .rpm for x86_64 and aarch64 (automated
 # tests only for aarch64), plus a .pisi for x86_64. Attach all files and checksums to a draft
@@ -27,22 +27,22 @@ name: Release
 #
 # Release assets. The x64 names are the ones 0.1.0 shipped with: the site, the README, Scoop
 # and winget link to them, so they never change. ARM64 gets its own names beside them.
-#   featherplay.exe                          the portable exe, x64
-#   featherplay-setup-<version>.exe          the installer, x64 (packaging/windows/featherplay.iss)
-#   featherplay-arm64.exe                    the portable exe, ARM64
-#   featherplay-setup-<version>-arm64.exe    the installer, ARM64
-#   featherplay-x86_64.AppImage              Linux, x86_64 (experimental); it updates itself in
+#   featherspot.exe                          the portable exe, x64
+#   featherspot-setup-<version>.exe          the installer, x64 (packaging/windows/featherspot.iss)
+#   featherspot-arm64.exe                    the portable exe, ARM64
+#   featherspot-setup-<version>-arm64.exe    the installer, ARM64
+#   featherspot-x86_64.AppImage              Linux, x86_64 (experimental); it updates itself in
 #                                            place, so its name carries no version
-#   featherplay-x86_64.tar.gz                the same program as a plain archive
-#   featherplay-aarch64.AppImage             Linux, aarch64 (experimental, tested automatically
-#   featherplay-aarch64.tar.gz               only: CI's ARM64 runner, never by hand)
-#   featherplay_<version>_amd64.deb          the same program as a Debian/Ubuntu package, x86_64;
-#   featherplay_<version>_arm64.deb          and aarch64 (packaging/linux/build-packages.sh).
-#   featherplay-<version>.x86_64.rpm         Fedora, x86_64
-#   featherplay-<version>.aarch64.rpm        Fedora, aarch64
-#   featherplay-<version>.x86_64.pisi        Pisi Linux, x86_64 only
-#   <each of the above>.sha256               its `sha256sum` line (Scoop's autoupdate reads featherplay.exe.sha256)
-#   featherplay-<arch>.AppImage.zsync        for AppImageUpdate, which each AppImage's update
+#   featherspot-x86_64.tar.gz                the same program as a plain archive
+#   featherspot-aarch64.AppImage             Linux, aarch64 (experimental, tested automatically
+#   featherspot-aarch64.tar.gz               only: CI's ARM64 runner, never by hand)
+#   featherspot_<version>_amd64.deb          the same program as a Debian/Ubuntu package, x86_64;
+#   featherspot_<version>_arm64.deb          and aarch64 (packaging/linux/build-packages.sh).
+#   featherspot-<version>.x86_64.rpm         Fedora, x86_64
+#   featherspot-<version>.aarch64.rpm        Fedora, aarch64
+#   featherspot-<version>.x86_64.pisi        Pisi Linux, x86_64 only
+#   <each of the above>.sha256               its `sha256sum` line (Scoop's autoupdate reads featherspot.exe.sha256)
+#   featherspot-<arch>.AppImage.zsync        for AppImageUpdate, which each AppImage's update
 #                                            information points to (x86_64 and aarch64)
 #   SHA256SUMS.txt                           all of them, plus THIRD_PARTY.md: `sha256sum -c SHA256SUMS.txt`
 #   THIRD_PARTY.md                           the licence notices, which a portable exe needs beside it
@@ -51,7 +51,7 @@ name: Release
 # PC with a key GitHub never sees (packaging/sign-release.sh, RELEASING.md step 4). The
 # installed app's updater won't download a release without it.
 #
-# Build keys: three repository secrets, the same names as the variables in featherplay.env
+# Build keys: three repository secrets, the same names as the variables in featherspot.env
 # (Settings > Secrets and variables > Actions > New repository secret):
 #   LASTFM_API_KEY, LASTFM_API_SECRET, DISCORD_CLIENT_ID
 # They are compiled in with `option_env!`. Without them (a fork, say) the build still
@@ -73,7 +73,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # Each featherplay.exe must stay at 49 MB or less (raised from 44 MB to 47 on 2026-12-27: the
+  # Each featherspot.exe must stay at 49 MB or less (raised from 44 MB to 47 on 2026-12-27: the
   # player drawn with Rune is 45.6 MB on x64; from 40 MB on 2026-12-17 for
   # Listen together, Play on speakers, playlist tools, the visualizer and karaoke, keyboard
   # menus and accessibility: 0.11.0 is 42.4 MB; from 38 MB on 2026-12-02 for
@@ -141,7 +141,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
           mkdir -p "$FEATHERPLAY_HOME"
           # The probe excludes the native startup and desktop modules. Test both configurations.
           failed=0
@@ -191,7 +191,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
           mkdir -p "$FEATHERPLAY_HOME"
           failed=0
           cargo nextest run -p featherspot --locked --no-fail-fast --profile ci || failed=1
@@ -224,7 +224,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          pkgid=$(cargo pkgid -p featherplay)
+          pkgid=$(cargo pkgid -p featherspot)
           version=${pkgid##*[@#]}
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match the crate version $version"
@@ -261,10 +261,10 @@ jobs:
       - name: Check the exe size
         shell: bash
         run: |
-          size=$(stat -c %s target/release/featherplay.exe)
-          echo "featherplay.exe: $size bytes (limit $MAX_EXE_BYTES)"
+          size=$(stat -c %s target/release/featherspot.exe)
+          echo "featherspot.exe: $size bytes (limit $MAX_EXE_BYTES)"
           if [ "$size" -gt "$MAX_EXE_BYTES" ]; then
-            echo "::error::featherplay.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
+            echo "::error::featherspot.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
             exit 1
           fi
 
@@ -272,12 +272,12 @@ jobs:
       # Cargo build-directory layout, without uploading the rest of target.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: featherplay-x64-exe
+          name: featherspot-x64-exe
           path: |
-            target/release/featherplay.exe
-            target/release/featherplay-cleanup.exe
-            target/release/build/featherplay*/**/out/featherplay.ico
-            target/release/build/featherplay*/**/out/installer-*.png
+            target/release/featherspot.exe
+            target/release/featherspot-cleanup.exe
+            target/release/build/featherspot*/**/out/featherspot.ico
+            target/release/build/featherspot*/**/out/installer-*.png
           if-no-files-found: error
           retention-days: 7
 
@@ -316,19 +316,19 @@ jobs:
       - name: Check the exe size
         shell: bash
         run: |
-          size=$(stat -c %s target/release/featherplay.exe)
-          echo "featherplay.exe (ARM64): $size bytes (limit $MAX_EXE_BYTES)"
+          size=$(stat -c %s target/release/featherspot.exe)
+          echo "featherspot.exe (ARM64): $size bytes (limit $MAX_EXE_BYTES)"
           if [ "$size" -gt "$MAX_EXE_BYTES" ]; then
-            echo "::error::the ARM64 featherplay.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
+            echo "::error::the ARM64 featherspot.exe is $size bytes, over the $MAX_EXE_BYTES byte budget"
             exit 1
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: featherplay-arm64-exe
+          name: featherspot-arm64-exe
           path: |
-            target/release/featherplay.exe
-            target/release/featherplay-cleanup.exe
+            target/release/featherspot.exe
+            target/release/featherspot-cleanup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -390,7 +390,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherplay-home"
+          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
           export FEATHERPLAY_TEST_SHOTS="$RUNNER_TEMP/test-shots"
           mkdir -p "$FEATHERPLAY_HOME" "$FEATHERPLAY_TEST_SHOTS"
           failed=0
@@ -405,7 +405,7 @@ jobs:
   # script downloads appimagetool and the AppImage runtime for the machine's architecture,
   # pinned by version and SHA256, checks the binary's architecture, size (one budget for both)
   # and glibc, and validates the desktop entry and the AppStream metadata. package takes every
-  # `featherplay-linux-*` artifact.
+  # `featherspot-linux-*` artifact.
   build-linux:
     needs: test-linux
     strategy:
@@ -468,13 +468,13 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: featherplay-linux-${{ matrix.arch }}
+          name: featherspot-linux-${{ matrix.arch }}
           path: |
-            target/linux/featherplay-${{ matrix.arch }}.AppImage
-            target/linux/featherplay-${{ matrix.arch }}.AppImage.zsync
-            target/linux/featherplay-${{ matrix.arch }}.tar.gz
-            target/linux/featherplay_*.deb
-            target/linux/featherplay-*.${{ matrix.arch }}.rpm
+            target/linux/featherspot-${{ matrix.arch }}.AppImage
+            target/linux/featherspot-${{ matrix.arch }}.AppImage.zsync
+            target/linux/featherspot-${{ matrix.arch }}.tar.gz
+            target/linux/featherspot_*.deb
+            target/linux/featherspot-*.${{ matrix.arch }}.rpm
           if-no-files-found: error
           retention-days: 7
 
@@ -493,15 +493,15 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: featherplay-linux-x86_64
+          name: featherspot-linux-x86_64
           path: target/linux
 
       - run: packaging/linux/build-pisi.sh target/linux
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: featherplay-linux-pisi
-          path: target/linux/featherplay-*.x86_64.pisi
+          name: featherspot-linux-pisi
+          path: target/linux/featherspot-*.x86_64.pisi
           if-no-files-found: error
           retention-days: 7
 
@@ -558,18 +558,18 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: featherplay-x64-exe
+          name: featherspot-x64-exe
           path: target/release
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: featherplay-arm64-exe
+          name: featherspot-arm64-exe
           path: target/aarch64-pc-windows-msvc/release
 
       # Both architectures from build-linux and the x86_64 package from build-pisi.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: featherplay-linux-*
+          pattern: featherspot-linux-*
           path: target/linux
           merge-multiple: true
 
@@ -582,10 +582,10 @@ jobs:
             pe=$(od -An -tu4 -j60 -N4 "$1" | tr -d ' ')
             od -An -tx2 -j$((pe + 4)) -N2 "$1" | tr -d ' '
           }
-          x64=$(machine target/release/featherplay.exe)
+          x64=$(machine target/release/featherspot.exe)
           arm64=$(machine "$ARM64_EXE")
-          x64_cleanup=$(machine target/release/featherplay-cleanup.exe)
-          arm64_cleanup=$(machine "$(dirname "$ARM64_EXE")/featherplay-cleanup.exe")
+          x64_cleanup=$(machine target/release/featherspot-cleanup.exe)
+          arm64_cleanup=$(machine "$(dirname "$ARM64_EXE")/featherspot-cleanup.exe")
           echo "machine: x64 player $x64, cleanup $x64_cleanup, ARM64 player $arm64, cleanup $arm64_cleanup"
           if [ "$x64_cleanup" != 8664 ] || [ "$arm64_cleanup" != aa64 ]; then
             echo "::error::unexpected cleanup architecture"
@@ -606,15 +606,15 @@ jobs:
       - name: Checksums
         shell: bash
         run: |
-          setup="featherplay-setup-$VERSION.exe"
-          setup_arm64="featherplay-setup-$VERSION-arm64.exe"
+          setup="featherspot-setup-$VERSION.exe"
+          setup_arm64="featherspot-setup-$VERSION-arm64.exe"
           mkdir dist
-          cp target/release/featherplay.exe dist/
-          cp "$ARM64_EXE" dist/featherplay-arm64.exe
+          cp target/release/featherspot.exe dist/
+          cp "$ARM64_EXE" dist/featherspot-arm64.exe
           cp "target/installer/$setup" "target/installer/$setup_arm64" dist/
-          cp target/linux/featherplay-*.AppImage target/linux/featherplay-*.AppImage.zsync \
-            target/linux/featherplay-*.tar.gz target/linux/featherplay_*.deb \
-            target/linux/featherplay-*.rpm "target/linux/featherplay-$VERSION.x86_64.pisi" dist/
+          cp target/linux/featherspot-*.AppImage target/linux/featherspot-*.AppImage.zsync \
+            target/linux/featherspot-*.tar.gz target/linux/featherspot_*.deb \
+            target/linux/featherspot-*.rpm "target/linux/featherspot-$VERSION.x86_64.pisi" dist/
           cp THIRD_PARTY.md dist/
           cd dist
           linux=()
@@ -622,19 +622,19 @@ jobs:
           for arch in x86_64 aarch64; do
             deb_arch=amd64
             [ "$arch" = aarch64 ] && deb_arch=arm64
-            deb="featherplay_${VERSION}_$deb_arch.deb"
-            rpm="featherplay-$VERSION.$arch.rpm"
-            for f in "featherplay-$arch.AppImage" "featherplay-$arch.tar.gz" "featherplay-$arch.AppImage.zsync" "$deb" "$rpm"; do
+            deb="featherspot_${VERSION}_$deb_arch.deb"
+            rpm="featherspot-$VERSION.$arch.rpm"
+            for f in "featherspot-$arch.AppImage" "featherspot-$arch.tar.gz" "featherspot-$arch.AppImage.zsync" "$deb" "$rpm"; do
               if [ ! -f "$f" ]; then
                 echo "::error::build-linux's $f is missing"
                 exit 1
               fi
             done
-            linux+=("featherplay-$arch.AppImage" "featherplay-$arch.tar.gz" "$deb" "$rpm")
-            zsync+=("featherplay-$arch.AppImage.zsync")
+            linux+=("featherspot-$arch.AppImage" "featherspot-$arch.tar.gz" "$deb" "$rpm")
+            zsync+=("featherspot-$arch.AppImage.zsync")
           done
-          linux+=("featherplay-$VERSION.x86_64.pisi")
-          files=(featherplay.exe "$setup" featherplay-arm64.exe "$setup_arm64" "${linux[@]}")
+          linux+=("featherspot-$VERSION.x86_64.pisi")
+          files=(featherspot.exe "$setup" featherspot-arm64.exe "$setup_arm64" "${linux[@]}")
           for f in "${files[@]}"; do
             sha256sum "$f" > "$f.sha256"
           done
@@ -645,23 +645,23 @@ jobs:
       - name: Release notes
         shell: bash
         run: |
-          setup="featherplay-setup-$VERSION.exe"
-          setup_arm64="featherplay-setup-$VERSION-arm64.exe"
+          setup="featherspot-setup-$VERSION.exe"
+          setup_arm64="featherspot-setup-$VERSION-arm64.exe"
           {
-            echo "featherplay $VERSION for Windows 10 and 11, x64 and ARM64."
+            echo "featherspot $VERSION for Windows 10 and 11, x64 and ARM64."
             echo
             echo "- \`$setup\`: the installer for x64 PCs (per user, no admin prompt). It also runs on ARM64 Windows 11, under emulation."
             echo "- \`$setup_arm64\`: the installer for ARM64 PCs, such as Snapdragon laptops."
-            echo "- \`featherplay.exe\` (x64) and \`featherplay-arm64.exe\` (ARM64): the portable exes. Keep \`THIRD_PARTY.md\` with them; it holds the licence notices."
+            echo "- \`featherspot.exe\` (x64) and \`featherspot-arm64.exe\` (ARM64): the portable exes. Keep \`THIRD_PARTY.md\` with them; it holds the licence notices."
             echo
             echo "Linux (experimental), for Ubuntu 22.04, Debian 12, Fedora 36 and openSUSE Leap 16.0 or newer, openSUSE Tumbleweed, and Pisi Linux:"
             echo
-            echo "- \`featherplay-x86_64.AppImage\`: for x86_64 PCs. Make it executable and run it. It updates itself."
-            echo "- \`featherplay_${VERSION}_amd64.deb\` (Ubuntu, Debian) and \`featherplay-$VERSION.x86_64.rpm\` (Fedora, openSUSE): the same program as a package, installed with \`sudo apt install ./featherplay_${VERSION}_amd64.deb\`, \`sudo dnf install ./featherplay-$VERSION.x86_64.rpm\` or \`sudo zypper install ./featherplay-$VERSION.x86_64.rpm\`."
-            echo "- \`featherplay-$VERSION.x86_64.pisi\` (Pisi Linux, x86_64 only). Install it with \`sudo pisi install ./featherplay-$VERSION.x86_64.pisi\`."
+            echo "- \`featherspot-x86_64.AppImage\`: for x86_64 PCs. Make it executable and run it. It updates itself."
+            echo "- \`featherspot_${VERSION}_amd64.deb\` (Ubuntu, Debian) and \`featherspot-$VERSION.x86_64.rpm\` (Fedora, openSUSE): the same program as a package, installed with \`sudo apt install ./featherspot_${VERSION}_amd64.deb\`, \`sudo dnf install ./featherspot-$VERSION.x86_64.rpm\` or \`sudo zypper install ./featherspot-$VERSION.x86_64.rpm\`."
+            echo "- \`featherspot-$VERSION.x86_64.pisi\` (Pisi Linux, x86_64 only). Install it with \`sudo pisi install ./featherspot-$VERSION.x86_64.pisi\`."
             echo "- For all three packages, **Install update** opens the desktop installer or shows the command to copy."
-            echo "- \`featherplay-x86_64.tar.gz\`: the same program as plain files, with a README on installing it. It tells you about updates but doesn't install them."
-            echo "- \`featherplay-aarch64.AppImage\`, \`featherplay_${VERSION}_arm64.deb\`, \`featherplay-$VERSION.aarch64.rpm\` and \`featherplay-aarch64.tar.gz\`: the same for 64-bit ARM (aarch64). Experimental, tested automatically only."
+            echo "- \`featherspot-x86_64.tar.gz\`: the same program as plain files, with a README on installing it. It tells you about updates but doesn't install them."
+            echo "- \`featherspot-aarch64.AppImage\`, \`featherspot_${VERSION}_arm64.deb\`, \`featherspot-$VERSION.aarch64.rpm\` and \`featherspot-aarch64.tar.gz\`: the same for 64-bit ARM (aarch64). Experimental, tested automatically only."
             echo
             echo "SHA256:"
             echo
@@ -704,24 +704,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          setup="featherplay-setup-$version.exe"
-          setup_arm64="featherplay-setup-$version-arm64.exe"
+          setup="featherspot-setup-$version.exe"
+          setup_arm64="featherspot-setup-$version-arm64.exe"
           linux=()
-          for f in dist/featherplay-*.AppImage dist/featherplay-*.tar.gz dist/featherplay_*.deb \
-            dist/featherplay-*.rpm; do
+          for f in dist/featherspot-*.AppImage dist/featherspot-*.tar.gz dist/featherspot_*.deb \
+            dist/featherspot-*.rpm; do
             linux+=("$f" "$f.sha256")
           done
-          linux+=("dist/featherplay-$version.x86_64.pisi" "dist/featherplay-$version.x86_64.pisi.sha256")
-          linux+=(dist/featherplay-*.AppImage.zsync)
+          linux+=("dist/featherspot-$version.x86_64.pisi" "dist/featherspot-$version.x86_64.pisi.sha256")
+          linux+=(dist/featherspot-*.AppImage.zsync)
           gh release create "$GITHUB_REF_NAME" \
-            "dist/featherplay.exe" "dist/featherplay.exe.sha256" \
+            "dist/featherspot.exe" "dist/featherspot.exe.sha256" \
             "dist/$setup" "dist/$setup.sha256" \
-            "dist/featherplay-arm64.exe" "dist/featherplay-arm64.exe.sha256" \
+            "dist/featherspot-arm64.exe" "dist/featherspot-arm64.exe.sha256" \
             "dist/$setup_arm64" "dist/$setup_arm64.sha256" \
             "${linux[@]}" \
             "dist/SHA256SUMS.txt" "dist/THIRD_PARTY.md" \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --verify-tag \
-            --title "featherplay $GITHUB_REF_NAME" \
+            --title "featherspot $GITHUB_REF_NAME" \
             --notes-file dist/notes.md

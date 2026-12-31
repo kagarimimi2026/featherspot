@@ -15,19 +15,19 @@ def check(condition, message):
 
 work = Path(sys.argv[1])
 version, release = sys.argv[2:]
-source = work / "featherplay"
-binary = "usr/bin/featherplay"
+source = work / "featherspot"
+binary = "usr/bin/featherspot"
 expected = {
-    binary: source / "featherplay",
-    "usr/share/doc/featherplay/LICENSE": source / "LICENSE",
-    "usr/share/doc/featherplay/THIRD_PARTY.md": source / "THIRD_PARTY.md",
-    "usr/share/featherplay/package": None,
+    binary: source / "featherspot",
+    "usr/share/doc/featherspot/LICENSE": source / "LICENSE",
+    "usr/share/doc/featherspot/THIRD_PARTY.md": source / "THIRD_PARTY.md",
+    "usr/share/featherspot/package": None,
 }
 for path in (source / "share").rglob("*"):
     if path.is_file():
         expected["usr/" + path.relative_to(source).as_posix()] = path
 
-app_id = "dev.candygoogy.featherplay"
+app_id = "io.github.kagarimimi2026.featherspot"
 for item in (f"applications/{app_id}.desktop", f"metainfo/{app_id}.metainfo.xml",
              f"icons/hicolor/256x256/apps/{app_id}.png", f"icons/hicolor/scalable/apps/{app_id}.svg"):
     check("usr/share/" + item in expected, f"missing from release archive: {item}")
@@ -36,7 +36,7 @@ with zipfile.ZipFile(work / "package.pisi") as package:
     check(sorted(package.namelist()) == ["files.xml", "install.tar.xz", "metadata.xml"],
           "unexpected package contents")
     meta = ET.fromstring(package.read("metadata.xml")).find("Package")
-    check(meta.findtext("Name") == "featherplay" and meta.findtext("Architecture") == "x86_64"
+    check(meta.findtext("Name") == "featherspot" and meta.findtext("Architecture") == "x86_64"
           and meta.findtext("Distribution") == "PisiLinux"
           and meta.findtext("PackageFormat") == "1.2"
           and meta.findtext("History/Update/Version") == version

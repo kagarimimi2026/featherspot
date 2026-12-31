@@ -5,13 +5,13 @@
 # before it gets a release filename; the Pisi Linux test rig installs, runs and removes
 # the resulting package in a real Pisi container.
 #
-# Usage: packaging/linux/build-pisi.sh <directory containing featherplay-x86_64.tar.gz>
+# Usage: packaging/linux/build-pisi.sh <directory containing featherspot-x86_64.tar.gz>
 # Needs Python 3 and the usual Linux archive tools (tar, sha1sum, sed).
 set -euo pipefail
 
 recipe=$(cd "$(dirname "$0")/pisi" && pwd)
 out=$(cd "${1:?usage: build-pisi.sh <archive directory>}" && pwd)
-archive=$out/featherplay-x86_64.tar.gz
+archive=$out/featherspot-x86_64.tar.gz
 [ -f "$archive" ] || { echo "build-pisi: no $archive" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 # Use the version and date stamped into the archive. PiSi treats matching release
 # numbers as a reinstall, even if the version changed. Reserve three digits per part.
 tar -xzf "$archive" -C "$work"
-meta=$work/featherplay/share/metainfo/dev.candygoogy.featherplay.metainfo.xml
+meta=$work/featherspot/share/metainfo/io.github.kagarimimi2026.featherspot.metainfo.xml
 version=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$meta")
 date=$(sed -n 's/.*<release .*date="\([^"]*\)".*/\1/p' "$meta")
 [[ $version =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ && $date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
@@ -34,6 +34,6 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/n
 python3 "$recipe/pack.py" "$work"
 python3 "$recipe/check.py" "$work" "$version" "$release"
 
-package=$out/featherplay-$version.x86_64.pisi
+package=$out/featherspot-$version.x86_64.pisi
 mv "$work/package.pisi" "$package"
 ls -l "$package"
