@@ -773,22 +773,48 @@ pub async fn search(
     })
 }
 
+async fn fetch_editorial_playlists(session: &Session, ids: &[&str]) -> Vec<HomeItem> {
+    let mut out = vec![None; ids.len()];
+    let mut set = JoinSet::new();
+    for (idx, &id) in ids.iter().enumerate() {
+        let Ok(sid) = SpotifyId::from_base62(id) else {
+            continue;
+        };
+        let sess = session.clone();
+        set.spawn(async move { (idx, playlist_summary_from_id(&sess, sid, "").await) });
+    }
+    while let Some(res) = set.join_next().await {
+        if let Ok((idx, Some(summary))) = res {
+            out[idx] = Some(HomeItem::Playlist(summary));
+        }
+    }
+    out.into_iter().flatten().collect()
+}
+
 pub async fn new_releases(session: &Session) -> Result<Vec<featherplay_ytm::HomeShelf>, ApiError> {
-    let res = search(session, "new releases", SearchFilter::Albums).await?;
-    let items: Vec<HomeItem> = res.albums.into_iter().map(HomeItem::Album).collect();
+    const NEW_RELEASE_PLAYLISTS: &[&str] = &[
+        "37i9dQZF1DX4JAvHpjipBk", // New Music Friday
+        "37i9dQZF1DXcBWIGoYBM5M", // Today's Top Hits
+        "37i9dQZF1DWUa8ZRTfalHk", // Pop Rising
+        "37i9dQZF1DXdbXrPNafg9d", // All New Indie
+        "37i9dQZF1DX0XUsuxWHRQd", // RapCaviar
+        "37i9dQZF1DXa41CMuUARjl", // New Music Friday Dance
+    ];
+    let items = fetch_editorial_playlists(session, NEW_RELEASE_PLAYLISTS).await;
     Ok(shelf("New releases", items).into_iter().collect())
 }
 
 pub async fn charts(session: &Session) -> Result<featherplay_ytm::Charts, ApiError> {
+    const CHART_PLAYLISTS: &[&str] = &[
+        "37i9dQZEVXbMDoHDwVN2tF", // Top 50 - Global
+        "37i9dQZEVXbLiRSasKsNU9", // Viral 50 - Global
+        "37i9dQZF1DXcBWIGoYBM5M", // Today's Top Hits
+        "37i9dQZF1DX4JAvHpjipBk", // New Music Friday
+    ];
     let mut shelves = Vec::new();
-    if let Ok(res) = search(session, "Top 50 Global", SearchFilter::Playlists).await {
-        let items: Vec<HomeItem> = res.playlists.into_iter().map(HomeItem::Playlist).collect();
-        if let Some(s) = shelf("Top charts", items) {
-            shelves.push(s);
-        }
-    }
-    if let Ok(mut nr) = new_releases(session).await {
-        shelves.append(&mut nr);
+    let items = fetch_editorial_playlists(session, CHART_PLAYLISTS).await;
+    if let Some(s) = shelf("Global charts", items) {
+        shelves.push(s);
     }
     Ok(featherplay_ytm::Charts {
         country: Some("ZZ".into()),
@@ -799,12 +825,12 @@ pub async fn charts(session: &Session) -> Result<featherplay_ytm::Charts, ApiErr
 }
 
 pub fn moods() -> Vec<featherplay_ytm::MoodSection> {
-    let make = |items: &[&str]| {
+    let make = |items: &[(&str, &str)]| {
         items
             .iter()
-            .map(|&name| featherplay_ytm::Mood {
+            .map(|&(name, ids)| featherplay_ytm::Mood {
                 title: name.into(),
-                params: name.into(),
+                params: format!("{name}|{ids}"),
             })
             .collect()
     };
@@ -812,27 +838,41 @@ pub fn moods() -> Vec<featherplay_ytm::MoodSection> {
         featherplay_ytm::MoodSection {
             title: "Moods & moments".into(),
             moods: make(&[
-                "Chill", "Focus", "Workout", "Party", "Sleep", "Commute", "Feel Good", "Gaming",
+                ("Chill", "37i9dQZF1DX4WYpdgoIcn6,37i9dQZF1DX889U0CL85jj"),
+                ("Focus", "37i9dQZF1DWZeKCadgRdKQ,37i9dQZF1DX4sWSpwq3LiO"),
+                ("Workout", "37i9dQZF1DX76Wlfdnj7AP,37i9dQZF1DX70RN3TfWWJh"),
+                ("Sleep", "37i9dQZF1DWZd79rJ6a7lp,37i9dQZF1DX4sWSpwq3LiO"),
+                ("Party", "37i9dQZF1DXa2PvUpywmrr,37i9dQZF1DXcBWIGoYBM5M"),
+                ("Lo-Fi", "37i9dQZF1DWWQRwui0ExPn,37i9dQZF1DX8Uebhn9wzrS"),
             ]),
         },
         featherplay_ytm::MoodSection {
             title: "Genres".into(),
             moods: make(&[
-                "Pop",
-                "Hip-Hop",
-                "Rock",
-                "Indie",
-                "Electronic",
-                "Lo-Fi",
-                "R&B",
-                "Jazz",
-                "Classical",
-                "Metal",
-                "K-Pop",
-                "Anime",
+                ("Pop", "37i9dQZF1DXcBWIGoYBM5M,37i9dQZF1DWUa8ZRTfalHk"),
+                ("Hip-Hop", "37i9dQZF1DX0XUsuxWHRQd,37i9dQZF1DX2RxBh64BHjQ"),
+                ("Rock", "37i9dQZF1DWXRqgorJj26U,37i9dQZF1DXcF6B6QPhFDv"),
+                ("Indie", "37i9dQZF1DX2Nc3B70tvx0,37i9dQZF1DXdbXrPNafg9d"),
+                ("Electronic", "37i9dQZF1DX4dyzvuaRJ0n,37i9dQZF1DXa41CMuUARjl"),
+                ("Jazz", "37i9dQZF1DXbITWG1ZJKYt,37i9dQZF1DX0SM0LYsmbMT"),
+                ("Classical", "37i9dQZF1DWWEJlAGA9gs0,37i9dQZF1DX4sWSpwq3LiO"),
+                ("Metal", "37i9dQZF1DWTcqUzwhNmKv,37i9dQZF1DX9qNs32fujYe"),
             ]),
         },
     ]
+}
+
+pub async fn mood_playlists(
+    session: &Session,
+    params: &str,
+) -> Result<featherplay_ytm::MoodPage, ApiError> {
+    let (title, ids_str) = params.split_once('|').unwrap_or((params, ""));
+    let ids: Vec<&str> = ids_str.split(',').filter(|s| !s.is_empty()).collect();
+    let items = fetch_editorial_playlists(session, &ids).await;
+    Ok(featherplay_ytm::MoodPage {
+        title: title.to_owned(),
+        shelves: shelf(title, items).into_iter().collect(),
+    })
 }
 
 #[derive(Debug, Deserialize)]

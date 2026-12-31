@@ -309,20 +309,7 @@ impl SpotifyClient {
     }
 
     pub async fn new_releases(&self) -> Result<Vec<HomeShelf>, ApiError> {
-        if let Ok(shelves) = crate::spclient::new_releases(&self.session).await
-            && !shelves.is_empty()
-        {
-            return Ok(shelves);
-        }
-        let resp: NewReleasesResp = self.get_json("/browse/new-releases?limit=20").await?;
-        let items: Vec<HomeItem> = resp
-            .albums
-            .items
-            .into_iter()
-            .flatten()
-            .map(|a| HomeItem::Album(a.into_summary()))
-            .collect();
-        Ok(shelf("New releases", items).into_iter().collect())
+        crate::spclient::new_releases(&self.session).await
     }
 
     pub async fn charts(&self, _country: Option<&str>) -> Result<Charts, ApiError> {
@@ -333,13 +320,8 @@ impl SpotifyClient {
         Ok(crate::spclient::moods())
     }
 
-    pub async fn mood_playlists(&self, category_id: &str) -> Result<MoodPage, ApiError> {
-        let resp: SearchResults = self.search(category_id, SearchFilter::Playlists).await?;
-        let items: Vec<HomeItem> = resp.playlists.into_iter().map(HomeItem::Playlist).collect();
-        Ok(MoodPage {
-            title: category_id.to_owned(),
-            shelves: shelf("Playlists", items).into_iter().collect(),
-        })
+    pub async fn mood_playlists(&self, params: &str) -> Result<MoodPage, ApiError> {
+        crate::spclient::mood_playlists(&self.session, params).await
     }
 
     pub async fn history(&self) -> Result<Vec<HistoryDay>, ApiError> {
