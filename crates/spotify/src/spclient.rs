@@ -1052,9 +1052,27 @@ fn decode_page_response(bytes: &[u8]) -> Result<(Vec<String>, Option<String>), A
     Ok((uris, next_token))
 }
 
-async fn spclient_proto_post(
+#[derive(Debug, Deserialize)]
+struct CollectionJsonItem {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    is_removed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct CollectionJsonPage {
+    #[serde(default)]
+    items: Vec<CollectionJsonItem>,
+    #[serde(default)]
+    next_page_token: Option<String>,
+}
+
+async fn spclient_post_raw(
     session: &Session,
     endpoint: &str,
+    content_type: &str,
+    accept: &str,
     body: Vec<u8>,
 ) -> Result<Vec<u8>, ApiError> {
     let base = session
@@ -1074,8 +1092,8 @@ async fn spclient_proto_post(
             reqwest::header::AUTHORIZATION,
             format!("{} {}", token.token_type, token.access_token),
         )
-        .header(reqwest::header::CONTENT_TYPE, "application/x-protobuf")
-        .header(reqwest::header::ACCEPT, "application/x-protobuf")
+        .header(reqwest::header::CONTENT_TYPE, content_type)
+        .header(reqwest::header::ACCEPT, accept)
         .body(body);
     if let Ok(ct) = session.spclient().client_token().await {
         req = req.header("client-token", ct);
@@ -1092,7 +1110,7 @@ async fn spclient_proto_post(
     if !status.is_success() {
         let snippet = String::from_utf8_lossy(&bytes);
         let snippet: String = snippet.chars().take(240).collect();
-        log::warn!("spclient POST {endpoint} -> {status}: {snippet}");
+        log::warn!("spclient POST {endpoint} ({content_type}) -> {status}: {snippet}");
         return Err(ApiError::Network(format!(
             "spclient POST {endpoint}: HTTP {status}"
         )));
@@ -1113,9 +1131,53 @@ async fn collection_uris(
     let mut all = Vec::new();
     let mut token: Option<String> = None;
     for _ in 0..max_pages {
-        let body = encode_page_request(&username, set, token.as_deref(), page_size);
-        let bytes = spclient_proto_post(session, "/collection/v2/paging", body).await?;
-        let (page, next) = decode_page_response(&bytes)?;
+        // Try JSON first (Spotify's spclient collection/v2/paging accepts JSON bodies).
+        let mut payload = serde_json::json!({
+            "username": username,
+            "set": set,
+            "limit": page_size,
+        });
+        if let Some(tok) = token.as_deref()
+            && !tok.is_empty()
+        {
+            payload["pagination_token"] = serde_json::Value::String(tok.to_owned());
+        }
+        let json_body = serde_json::to_vec(&payload)
+            .map_err(|e| ApiError::Parse(format!("collection json encode: {e}")))?;
+        let (page, next) = match spclient_post_raw(
+            session,
+            "/collection/v2/paging",
+            "application/json",
+            "application/json",
+            json_body,
+        )
+        .await
+        {
+            Ok(bytes) => {
+                let parsed: CollectionJsonPage = serde_json::from_slice(&bytes)
+                    .map_err(|e| ApiError::Parse(format!("collection json decode: {e}")))?;
+                let uris = parsed
+                    .items
+                    .into_iter()
+                    .filter(|i| !i.is_removed && !i.uri.is_empty())
+                    .map(|i| i.uri)
+                    .collect();
+                (uris, parsed.next_page_token.filter(|t| !t.is_empty()))
+            }
+            Err(_) => {
+                let proto_body =
+                    encode_page_request(&username, set, token.as_deref(), page_size);
+                let bytes = spclient_post_raw(
+                    session,
+                    "/collection/v2/paging",
+                    "application/protobuf",
+                    "application/protobuf",
+                    proto_body,
+                )
+                .await?;
+                decode_page_response(&bytes)?
+            }
+        };
         all.extend(page);
         match next {
             Some(tok) if !tok.is_empty() => token = Some(tok),
@@ -1139,23 +1201,72 @@ pub async fn collection_write(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i32)
         .unwrap_or(0);
+    let json_body = serde_json::to_vec(&serde_json::json!({
+        "username": username,
+        "set": set,
+        "items": [{
+            "uri": uri,
+            "added_at": now,
+            "is_removed": remove,
+        }],
+    }))
+    .map_err(|e| ApiError::Parse(format!("collection write json: {e}")))?;
+    if spclient_post_raw(
+        session,
+        "/collection/v2/write",
+        "application/json",
+        "application/json",
+        json_body,
+    )
+    .await
+    .is_ok()
+    {
+        return Ok(());
+    }
     let body = encode_write_request(&username, set, uri, now, remove);
-    let _ = spclient_proto_post(session, "/collection/v2/write", body).await?;
+    let _ = spclient_post_raw(
+        session,
+        "/collection/v2/write",
+        "application/protobuf",
+        "application/protobuf",
+        body,
+    )
+    .await?;
     Ok(())
 }
 
 pub async fn liked_songs(session: &Session) -> Result<LibraryRead<Vec<Track>>, ApiError> {
-    let uris: Vec<SpotifyUri> = collection_uris(session, "collection", 200, 3)
-        .await?
-        .into_iter()
-        .filter(|u| u.starts_with("spotify:track:"))
-        .take(100)
-        .filter_map(|u| {
-            let id = spotify_uri_to_id(&u)?;
-            let sid = SpotifyId::from_base62(&id).ok()?;
-            Some(SpotifyUri::Track { id: sid })
-        })
-        .collect();
+    let uris: Vec<SpotifyUri> = match collection_uris(session, "collection", 200, 3).await {
+        Ok(list) => list
+            .into_iter()
+            .filter(|u| u.starts_with("spotify:track:"))
+            .take(100)
+            .filter_map(|u| {
+                let id = spotify_uri_to_id(&u)?;
+                let sid = SpotifyId::from_base62(&id).ok()?;
+                Some(SpotifyUri::Track { id: sid })
+            })
+            .collect(),
+        Err(_) => {
+            // Fallback: librespot's built-in context-resolve for the user's liked songs.
+            let ctx_uri = format!("spotify:user:{}:collection", session.username());
+            let ctx = session
+                .spclient()
+                .get_context(&ctx_uri)
+                .await
+                .map_err(|e| ApiError::Network(format!("spclient liked context: {e}")))?;
+            ctx.pages
+                .into_iter()
+                .flat_map(|p| p.tracks)
+                .filter_map(|t| {
+                    let id = spotify_uri_to_id(t.uri())?;
+                    let sid = SpotifyId::from_base62(&id).ok()?;
+                    Some(SpotifyUri::Track { id: sid })
+                })
+                .take(100)
+                .collect()
+        }
+    };
     let mut tracks = fetch_tracks_concurrent(session, uris).await;
     for t in &mut tracks {
         t.like = LikeStatus::Like;
