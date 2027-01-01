@@ -500,10 +500,10 @@ fn the_test_keys_sign_nothing_for_the_release_keys() {
     );
 }
 
-const SETUP_X64: &str = "featherplay-setup-0.2.0.exe";
-const SETUP_ARM64: &str = "featherplay-setup-0.2.0-arm64.exe";
-const IMAGE_X64: &str = "featherplay-x86_64.AppImage";
-const IMAGE_ARM64: &str = "featherplay-aarch64.AppImage";
+const SETUP_X64: &str = "featherspot-setup-0.2.0.exe";
+const SETUP_ARM64: &str = "featherspot-setup-0.2.0-arm64.exe";
+const IMAGE_X64: &str = "featherspot-x86_64.AppImage";
+const IMAGE_ARM64: &str = "featherspot-aarch64.AppImage";
 
 #[test]
 fn the_update_file_is_picked_by_os_and_architecture() {
@@ -526,11 +526,11 @@ fn the_update_file_is_picked_by_os_and_architecture() {
     }
 }
 
-const DEB_X64: &str = "featherplay_0.11.0_amd64.deb";
-const DEB_ARM64: &str = "featherplay_0.11.0_arm64.deb";
-const RPM_X64: &str = "featherplay-0.11.0.x86_64.rpm";
-const RPM_ARM64: &str = "featherplay-0.11.0.aarch64.rpm";
-const PISI_X64: &str = "featherplay-0.11.0.x86_64.pisi";
+const DEB_X64: &str = "featherspot_0.11.0_amd64.deb";
+const DEB_ARM64: &str = "featherspot_0.11.0_arm64.deb";
+const RPM_X64: &str = "featherspot-0.11.0.x86_64.rpm";
+const RPM_ARM64: &str = "featherspot-0.11.0.aarch64.rpm";
+const PISI_X64: &str = "featherspot-0.11.0.x86_64.pisi";
 
 /// Only Debian uses its own architecture names. Pisi Linux has no ARM build.
 #[test]
@@ -599,8 +599,8 @@ fn the_plan_takes_this_machines_setup_its_checksums_and_their_signature() {
     let signature = "SHA256SUMS.txt.minisig";
     let x64_only: &[&str] = &[SETUP_X64, sums];
     let both_setups: &[&str] = &[SETUP_X64, SETUP_ARM64, sums];
-    let x86_64_image: &[&str] = &[SETUP_X64, IMAGE_X64, "featherplay-x86_64.tar.gz", sums];
-    let both_images: &[&str] = &[IMAGE_X64, IMAGE_ARM64, "featherplay-aarch64.tar.gz", sums];
+    let x86_64_image: &[&str] = &[SETUP_X64, IMAGE_X64, "featherspot-x86_64.tar.gz", sums];
+    let both_images: &[&str] = &[IMAGE_X64, IMAGE_ARM64, "featherspot-aarch64.tar.gz", sums];
     let signed: &[&str] = &[SETUP_X64, sums, signature];
     for (assets, os, arch, want) in [
         (x64_only, "windows", "x86_64", Some((SETUP_X64, None))),
@@ -636,11 +636,11 @@ fn the_plan_takes_this_machines_setup_its_checksums_and_their_signature() {
     ignore = "Windows only: install folders compare without case"
 )]
 fn the_exe_in_the_install_folder_is_the_installed_copy() {
-    let location = Path::new(r"C:\Users\Ann\AppData\Local\Programs\featherplay\");
-    let exe = Path::new(r"C:\Users\Ann\AppData\Local\Programs\featherplay\featherplay.exe");
+    let location = Path::new(r"C:\Users\Ann\AppData\Local\Programs\featherspot\");
+    let exe = Path::new(r"C:\Users\Ann\AppData\Local\Programs\featherspot\featherspot.exe");
     assert!(is_installed(exe, location));
     // Windows paths compare without case, with either slash.
-    let shouty = Path::new("c:/users/ann/appdata/local/programs/FEATHERPLAY/FeatherPlay.exe");
+    let shouty = Path::new("c:/users/ann/appdata/local/programs/FEATHERSPOT/FeatherSpot.exe");
     assert!(is_installed(shouty, location));
 }
 

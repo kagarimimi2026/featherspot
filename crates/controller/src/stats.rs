@@ -888,6 +888,9 @@ pub fn demo(tracks: &[Track], now: Now) -> Vec<PlayRecord> {
         let weekend = (day + 3).rem_euclid(7) >= 5;
         let plays = 4 + next(if weekend { 22 } else { 14 }) + 4 * u64::from(day > today - 60);
         let mut at = day * DAY + 3600 * (7 + next(4) as i64 + if next(3) == 0 { 0 } else { 10 });
+        if day == today && at >= now.0 {
+            at = day * DAY;
+        }
         for _ in 0..plays {
             // Earlier songs in the list come up more.
             let i = next(tracks.len() as u64).min(next(tracks.len() as u64)) as usize;
