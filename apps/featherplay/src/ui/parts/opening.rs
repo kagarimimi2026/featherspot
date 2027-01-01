@@ -264,8 +264,7 @@ where
         });
         let mut inside = inside.absolute(rest[0], rest[1]).live_offset(&ride);
         if soft != [0.; 2] {
-            inside = all(el())
-                .clip_fade(0., soft[0], 0., soft[1])
+            inside = crate::ui::clip_fade(all(el()), 0., soft[0], 0., soft[1])
                 .live_rect(&within)
                 .child(inside);
         }

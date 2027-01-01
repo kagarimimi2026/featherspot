@@ -78,16 +78,18 @@ pub(crate) fn scrolling(mut panel: El) -> El {
     let key = format!("{}-rows", panel.key_ref().unwrap());
     // The title bar takes presses above the page, including over a drawer.
     let panel = panel.anchored_in("page-body");
-    let list = col()
-        .key(&key)
-        .children(rows)
-        .w_full()
-        .shrink()
-        .min_h(0.)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(rune::ScrollFade::strength(18.).linear().full_at(1.));
+    let list = crate::ui::scroll_fade(
+        col()
+            .key(&key)
+            .children(rows)
+            .w_full()
+            .shrink()
+            .min_h(0.)
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            }),
+        rune::ScrollFade::strength(18.).linear().full_at(1.),
+    );
     panel.child(guarded(list).on_layout_tx(move |_: &mut State, _, tx| reveal(&key, tx)))
 }
 

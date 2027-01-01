@@ -686,8 +686,10 @@ pub(crate) fn view(s: &State, window: (f32, f32), bar_top: f32) -> Option<El> {
     let asks = asks.into_iter().flatten();
     let asks: Vec<_> = if scrolls {
         let inside = el().size(w, long - footer).shrink_by(0.).children(asks);
-        let list = crate::ui::scroll("playlist-questions");
-        let list = list.scroll_fade(rune::ScrollFade::strength(24.));
+        let list = crate::ui::scroll_fade(
+            crate::ui::scroll("playlist-questions"),
+            rune::ScrollFade::strength(24.),
+        );
         let list = list
             .absolute(0., 0.)
             .size(w, h - footer - 12.)

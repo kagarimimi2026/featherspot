@@ -1156,7 +1156,14 @@ impl Arrival {
     }
 
     pub fn inks(&self, el: El) -> El {
-        el.live_opacity(&self.ink)
+        #[cfg(target_os = "android")]
+        {
+            el
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            el.live_opacity(&self.ink)
+        }
     }
 
     pub fn on(&self, el: El) -> El {

@@ -188,17 +188,19 @@ pub(crate) fn held(s: &State, page: &str) -> f32 {
 
 /// What holds the rows. It scrolls where there are more than fit.
 pub(crate) fn rows(key: &str) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .gap(3.)
-        .min_h(0.)
-        .shrink()
-        .max_h(menu::LIST - 2. * INSET)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(10.))
+    crate::ui::scroll_fade(
+        col()
+            .key(key)
+            .w_full()
+            .gap(3.)
+            .min_h(0.)
+            .shrink()
+            .max_h(menu::LIST - 2. * INSET)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            }),
+        ScrollFade::strength(10.),
+    )
 }
 
 /// A row on the surface, whatever it is for.
@@ -500,6 +502,12 @@ fn cover(
         .a11y_hidden()
 }
 
+/// On Android, skip the offscreen `DestinationIn` bloom mask so dropdowns open and
+/// close cleanly without background compositing glitches.
+fn reduced_motion(s: &State) -> bool {
+    s.wheel.reduced.get() || cfg!(target_os = "android")
+}
+
 /// What the button grows into.
 pub(crate) struct Sheet<'a> {
     pub key: &'a str,
@@ -523,7 +531,7 @@ impl Sheet<'_> {
         let Some(f) = active.as_mut() else {
             return el();
         };
-        let (look, key, reduced) = (&s.look, self.key, s.wheel.reduced.get());
+        let (look, key, reduced) = (&s.look, self.key, reduced_motion(s));
         let [_, _, width, height] =
             rune::memo::window_layout(&f.key).unwrap_or([0., 0., 0., HEIGHT]);
         let same = f.page == self.page;
@@ -648,7 +656,7 @@ impl Sheet<'_> {
             .drawn_rect_into(&f.panel)
             .on_drawn_layout_tx(|s: &mut State, _, tx| {
                 if let Some(f) = s.front.dropdown.borrow().as_ref() {
-                    f.paint(&s.look, s.wheel.reduced.get());
+                    f.paint(&s.look, reduced_motion(s));
                 }
                 tx.live_only();
             })
@@ -870,7 +878,7 @@ impl Flight {
         } else {
             self.since = None;
         }
-        let reduced = s.wheel.reduced.get();
+        let reduced = reduced_motion(s);
         let travel = !reduced && !s.art.unseen;
         let change = !self.present && self.picked.is_some() && self.picked != self.lines.chosen;
         if change
@@ -1261,7 +1269,7 @@ pub(crate) fn keep(s: &State, mut root: El) -> El {
     if !f.present {
         f.leave();
     }
-    f.paint(&s.look, s.wheel.reduced.get());
+    f.paint(&s.look, reduced_motion(s));
     if !f.present
         && let Some(leaving) = f.picture()
     {

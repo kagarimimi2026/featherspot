@@ -129,17 +129,17 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
             tabs::filter(&look, button, &c.label, selected, still)
         });
     let group = slots.row(filters, "tune", None, None, still, chips);
-    let strip = row()
-        .key(STRIP)
-        .size(span, TAB)
-        .scroll_x()
-        .scroll_margin(FADE)
-        .clip_fade(
-            if left { FADE } else { 0. },
-            0.,
-            if right { FADE } else { 0. },
-            0.,
-        )
+    let strip = crate::ui::clip_fade(
+        row()
+            .key(STRIP)
+            .size(span, TAB)
+            .scroll_x()
+            .scroll_margin(FADE),
+        if left { FADE } else { 0. },
+        0.,
+        if right { FADE } else { 0. },
+        0.,
+    )
         .on_mount(move |_: &mut State, tx| {
             if at > 0. {
                 tx.scroll_to_instant(STRIP, at, 0.);

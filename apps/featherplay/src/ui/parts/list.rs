@@ -34,7 +34,7 @@ impl ShelfEdges {
             None => el,
         };
         let fade = |room: f32| (room - reach - 4.).max(0.);
-        el.clip_fade(fade(self.left), 0., fade(self.right), 0.)
+        crate::ui::clip_fade(el, fade(self.left), 0., fade(self.right), 0.)
     }
 }
 

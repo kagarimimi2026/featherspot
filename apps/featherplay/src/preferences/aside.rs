@@ -306,12 +306,15 @@ fn song_page(f: &Form<'_>, (wide, tall): (f32, f32)) -> El {
         );
     let page = ground(f, (wide, tall)).child(head);
     let lines = lines(f, 0, LINES.len()).absolute(24., 0.).w(wide - 48.);
-    page.child(
-        el().absolute(0., 92.)
-            .size(wide, tall - 92.)
-            .mask_fade_y(0., 0.22)
-            .child(lines),
-    )
+    #[cfg(not(target_os = "android"))]
+    let box_el = el()
+        .absolute(0., 92.)
+        .size(wide, tall - 92.)
+        .mask_fade_y(0., 0.22)
+        .child(lines);
+    #[cfg(target_os = "android")]
+    let box_el = el().absolute(0., 92.).size(wide, tall - 92.).child(lines);
+    page.child(box_el)
 }
 
 /// Three of the lines, among the rows of a narrow page.

@@ -952,15 +952,7 @@ fn library(
         } else {
             (0., FADE)
         };
-        #[cfg(target_os = "android")]
-        {
-            let _ = fade;
-            page = page.h(tall - less).clip_fade(0., 0., 0., 0.);
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            page = page.h(tall - less).clip_fade(0., 0., 0., fade);
-        }
+        page = ui::clip_fade(page.h(tall - less), 0., 0., 0., fade);
         if !short {
             // The sidebar has the left end, where there is one.
             // The sheet keeps its edge.

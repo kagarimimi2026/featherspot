@@ -103,7 +103,8 @@ impl Soft {
         }
         let new = self.open && self.there.value() == 0.;
         let opening = self.open && !self.there.open();
-        let seen = seen && !(opening && by_keys && self.glides == Glides::Opens);
+        let seen =
+            seen && !cfg!(target_os = "android") && !(opening && by_keys && self.glides == Glides::Opens);
         let end = usize::from(!self.open);
         let [there, way] = if self.from.is_some() {
             [OPENS[end]; 2]
@@ -292,6 +293,10 @@ fn surface(holder: &El) -> Option<usize> {
 /// Take note of what this view opened, draw each as far as it is there, and
 /// put back a picture of what it closed.
 pub(super) fn keep(all: &mut Vec<Soft>, root: &mut El) {
+    if cfg!(target_os = "android") {
+        all.clear();
+        return;
+    }
     let tops: Vec<_> = root
         .children
         .iter()

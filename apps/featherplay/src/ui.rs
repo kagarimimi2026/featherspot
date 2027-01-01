@@ -299,18 +299,39 @@ pub(crate) fn past_bar(
     children.any(|child| past_bar(s, child, list, more, lead))
 }
 
-/// Where a column of the page begins, and how what it scrolls away goes: out below
-/// the page's upper edge, or below what stays there.
-pub(crate) fn from_edge(column: El, lead: f32) -> El {
+/// Applies `scroll_fade` on desktop; skipped on Android where Rune's soft-clip
+/// fade mask causes flashing and frame drops on mobile GPUs.
+pub(crate) fn scroll_fade(el: El, fade: rune::ScrollFade) -> El {
     #[cfg(target_os = "android")]
     {
-        column.pt(lead)
+        let _ = fade;
+        el
     }
     #[cfg(not(target_os = "android"))]
     {
-        let fade = rune::ScrollFade::strength(24.).below_sticky();
-        column.pt(lead).scroll_fade(fade)
+        el.scroll_fade(fade)
     }
+}
+
+/// Applies `clip_fade` on desktop; falls back to a hard clip (`0.` fade) on Android
+/// to avoid soft-clip mask flashing and lag.
+pub(crate) fn clip_fade(el: El, left: f32, top: f32, right: f32, bottom: f32) -> El {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (left, top, right, bottom);
+        el.clip_fade(0., 0., 0., 0.)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        el.clip_fade(left, top, right, bottom)
+    }
+}
+
+/// Where a column of the page begins, and how what it scrolls away goes: out below
+/// the page's upper edge, or below what stays there.
+pub(crate) fn from_edge(column: El, lead: f32) -> El {
+    let fade = rune::ScrollFade::strength(24.).below_sticky();
+    scroll_fade(column.pt(lead), fade)
 }
 
 pub fn plain_scroll(id: &str) -> El {

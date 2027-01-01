@@ -103,18 +103,20 @@ impl Info {
             self.text.clone()
         };
         let has_action = self.action.is_some();
-        let body = col()
-            .key("info-text")
-            .w_full()
-            .min_h(0.)
-            .shrink()
-            // Leave room inside the scroll clip for an action's focus ring.
-            .padding(5.)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .scroll_fade(rune::ScrollFade::strength(12.))
-            .role("group")
+        let body = crate::ui::scroll_fade(
+            col()
+                .key("info-text")
+                .w_full()
+                .min_h(0.)
+                .shrink()
+                // Leave room inside the scroll clip for an action's focus ring.
+                .padding(5.)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                }),
+            rune::ScrollFade::strength(12.),
+        )
+        .role("group")
             .label(spoken)
             .focusable(true)
             .autofocus()

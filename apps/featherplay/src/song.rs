@@ -1219,9 +1219,7 @@ pub(crate) fn view(
         } else if compact && !s.wheel.reduced.get() {
             // On a turn the destination is already the cover alone. Keep
             // the same mask on the lines that are still fading beneath it.
-            layer()
-                .inert()
-                .clip_fade(0., 32., 0., 0.)
+            crate::ui::clip_fade(layer().inert(), 0., 32., 0., 0.)
                 .live_offset(&f.follow(move |at| [0., foot(at)]))
                 .child(words.live_offset(&f.follow(move |at| [0., -foot(at)])))
         } else {

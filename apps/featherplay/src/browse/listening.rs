@@ -291,10 +291,14 @@ pub(crate) fn view(s: &State, panel: bool, ink: Color, bottom: f32) -> El {
             },
         ));
     }
-    let list = crate::ui::scroll(&format!("playing-notes-{}", read.id.0))
-        .w_full()
-        .clip_fade(0., 8., 0., 8.)
-        .pt(TOP)
+    let list = crate::ui::clip_fade(
+        crate::ui::scroll(&format!("playing-notes-{}", read.id.0)).w_full(),
+        0.,
+        8.,
+        0.,
+        8.,
+    )
+    .pt(TOP)
         .pb(bottom + 16.);
     // Equal flexible ends center a short description and yield completely
     // when the list is taller than the viewport.

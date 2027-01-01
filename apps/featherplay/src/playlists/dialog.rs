@@ -246,9 +246,11 @@ fn destinations(s: &State, (width, height): (f32, f32), d: &Dialog) -> El {
         let line = muted(&s.theme, &s.tr(line));
         row().h(ROW).px(12.).center_y().child(line)
     };
-    let mut list = crate::ui::low_scroll("playlist-destinations")
-        .scroll_fade(rune::ScrollFade::strength(24.))
-        .scroll_margin(20.)
+    let mut list = crate::ui::scroll_fade(
+        crate::ui::low_scroll("playlist-destinations"),
+        rune::ScrollFade::strength(24.),
+    )
+    .scroll_margin(20.)
         .h(d.opening_height)
         .pb(LAST)
         .child(

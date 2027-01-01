@@ -526,11 +526,13 @@ impl Face<'_> {
                 } else {
                     "notice-details"
                 };
-                let detail = crate::ui::plain_scroll(key)
-                    .absolute(left, top)
-                    .size(width, height)
-                    .scroll_fade(rune::ScrollFade::strength((height / 6.).min(12.)))
-                    .child(
+                let detail = crate::ui::scroll_fade(
+                    crate::ui::plain_scroll(key)
+                        .absolute(left, top)
+                        .size(width, height),
+                    rune::ScrollFade::strength((height / 6.).min(12.)),
+                )
+                .child(
                         text(event)
                             .font(style)
                             .color(look.ink2)

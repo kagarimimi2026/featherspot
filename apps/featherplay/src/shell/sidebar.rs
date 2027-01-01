@@ -1056,15 +1056,14 @@ fn navigation(
         .children(title_end.map(|end| heading(s, end)));
     let mut top = if tight {
         // Its end can fall between two links, where nothing would show that it goes on.
-        home::scrolls_pages(s, s.home.hold_folder(ui::scroll("sidebar-pages")))
-            .w_full()
-            .scroll_fade(
-                rune::ScrollFade::strength(if short { 6. } else { 24. })
-                    .linear()
-                    .full_at(1.)
-                    .below_sticky(),
-            )
-            .scroll_margin(24.)
+        ui::scroll_fade(
+            home::scrolls_pages(s, s.home.hold_folder(ui::scroll("sidebar-pages"))).w_full(),
+            rune::ScrollFade::strength(if short { 6. } else { 24. })
+                .linear()
+                .full_at(1.)
+                .below_sticky(),
+        )
+        .scroll_margin(24.)
     } else {
         col()
     };
