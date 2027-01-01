@@ -15,7 +15,9 @@ use crate::ui::parts::menu::{self, Row};
 use crate::ui::parts::pop::{self, Entry as _};
 use crate::ui::parts::{Can, Glyph, Say};
 use crate::ui::size::Class;
-use crate::{Page, State, mini, rooms};
+#[cfg(not(target_os = "android"))]
+use crate::mini;
+use crate::{Page, State, rooms};
 
 /// How a mark on the song shows, in the bar and here.
 pub(super) struct Mark {

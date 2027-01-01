@@ -188,3 +188,39 @@ pub fn available() -> bool {
 pub async fn wait_for_service() -> std::result::Result<(), crate::Unsupported> {
     Err(crate::Unsupported(crate::Feature::SecretStorage))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_replaces_unsafe_path_characters() {
+        assert_eq!(sanitize("io.github.featherspot"), "io.github.featherspot");
+        assert_eq!(sanitize("../user/name:1"), ".._user_name_1");
+    }
+
+    #[test]
+    fn file_store_roundtrips_and_deletes_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "featherspot-android-cred-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let store = AndroidFileStore {
+            dir: dir.clone(),
+            lock: Arc::new(Mutex::new(())),
+        };
+        let entry = store.build("featherspot", "spotify", None).unwrap();
+        assert!(matches!(entry.get_secret(), Err(Error::NoEntry)));
+
+        entry.set_secret(b"token-v1").unwrap();
+        assert_eq!(entry.get_secret().unwrap(), b"token-v1");
+
+        entry.set_secret(b"token-v2").unwrap();
+        assert_eq!(entry.get_secret().unwrap(), b"token-v2");
+
+        entry.delete_credential().unwrap();
+        assert!(matches!(entry.get_secret(), Err(Error::NoEntry)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

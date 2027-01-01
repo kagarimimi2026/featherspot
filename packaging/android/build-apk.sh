@@ -55,9 +55,10 @@ if [ ! -f "$SO_PATH" ]; then
 fi
 
 # Locate Rune's Android Kotlin host sources from Cargo's git checkout.
-RUNE_DIR="$(ls -1d "$HOME"/.cargo/git/checkouts/rune-*/cf16c6a 2>/dev/null | head -n 1)"
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUNE_DIR="$(ls -1d "$CARGO_HOME_DIR"/git/checkouts/rune-*/cf16c6a 2>/dev/null | head -n 1)"
 if [ -z "$RUNE_DIR" ] || [ ! -d "$RUNE_DIR/crates/rune/android/src/main/java/dev/rune" ]; then
-  echo "could not locate Rune Android Kotlin sources under ~/.cargo/git/checkouts" >&2
+  echo "could not locate Rune Android Kotlin sources under $CARGO_HOME_DIR/git/checkouts" >&2
   exit 1
 fi
 

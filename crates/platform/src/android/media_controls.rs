@@ -84,3 +84,28 @@ impl Drop for MediaControls {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn dispatch_event_forwards_to_attached_listener() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        let controls = MediaControls::attach(Handle::dummy(), move |ev| {
+            if matches!(ev, MediaEvent::PlayPause) {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+
+        dispatch_event(MediaEvent::PlayPause);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+
+        drop(controls);
+        dispatch_event(MediaEvent::PlayPause);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+}

@@ -16,6 +16,7 @@ pub const REDIRECT_URI: &str = "http://127.0.0.1:8898/login";
 /// Spotify Keymaster (desktop) OAuth client ID, which accepts the loopback `REDIRECT_URI`.
 /// Used only for OAuth PKCE authorize/token/refresh; `SessionConfig::default()` keeps the
 /// platform's own client ID so `librespot`'s `client_token` and `login5` client IDs match.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const KEYMASTER_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
 
 fn session_config() -> SessionConfig {
@@ -494,5 +495,30 @@ mod tests {
         let dbg = format!("{creds:?}");
         assert!(!dbg.contains("secret-token-value"));
         assert!(!dbg.contains("secret-refresh"));
+    }
+
+    #[test]
+    fn oauth_callback_and_android_constants_are_valid() {
+        assert!(REDIRECT_URI.starts_with("http://127.0.0.1:"));
+        assert_eq!(KEYMASTER_CLIENT_ID.len(), 32);
+        assert!(
+            KEYMASTER_CLIENT_ID
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
+        assert!(CALLBACK_HTML.contains("featherspot://oauth-done"));
+        assert!(CALLBACK_HTML.contains("window.location.href='featherspot://oauth-done'"));
+    }
+
+    #[cfg(target_os = "android")]
+    #[test]
+    fn android_percent_encode_and_decode_roundtrip() {
+        let encoded = percent_encode("http://127.0.0.1:8898/login?a=b c");
+        assert_eq!(encoded, "http%3A%2F%2F127.0.0.1%3A8898%2Flogin%3Fa%3Db%20c");
+        assert_eq!(
+            percent_decode(&encoded),
+            "http://127.0.0.1:8898/login?a=b c"
+        );
+        assert_eq!(percent_decode("hello%20world+ok%2F1"), "hello world ok/1");
     }
 }
