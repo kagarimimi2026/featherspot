@@ -14,18 +14,25 @@ use featherplay_core::model::Track as ModelTrack;
 use futures_core::Stream;
 use librespot_core::dealer::Subscription;
 use librespot_core::dealer::manager::Reply;
-use librespot_core::dealer::protocol::{Command, Message, TransferOptions};
-use librespot_core::spclient::TransferRequest;
+use librespot_core::dealer::protocol::{Command, Message};
 use librespot_core::{Session, SpotifyId, SpotifyUri};
 use librespot_metadata::{Metadata, Track as LsTrack};
 use librespot_protocol::connect::{
     Capabilities, Cluster, ClusterUpdate, Device, DeviceInfo, MemberType, PrivateDeviceInfo,
     PutStateReason, PutStateRequest, SetVolumeCommand,
 };
+use librespot_protocol::context::Context as TransferContext;
+use librespot_protocol::context_page::ContextPage as TransferContextPage;
+use librespot_protocol::context_player_options::ContextPlayerOptions as TransferOptionsProto;
+use librespot_protocol::context_track::ContextTrack;
 use librespot_protocol::devices::DeviceType;
+use librespot_protocol::play_origin::PlayOrigin as TransferPlayOrigin;
+use librespot_protocol::playback::Playback;
 use librespot_protocol::player::{
     ContextIndex, ContextPlayerOptions, PlayOrigin, PlayerState, ProvidedTrack,
 };
+use librespot_protocol::session::Session as TransferSession;
+use librespot_protocol::transfer_state::TransferState;
 use protobuf::{EnumOrUnknown, Message as _, MessageField};
 use tokio::sync::mpsc;
 
@@ -358,6 +365,7 @@ fn build_put_state(
                 0.0
             },
             position_as_of_timestamp: snap.position_ms as i64,
+            position: snap.position_ms as i64,
             duration: snap.duration_ms as i64,
             is_playing: true,
             is_paused: !snap.playing,
@@ -378,6 +386,66 @@ fn build_put_state(
         }
     };
 
+    let transfer_data = if let Some(snap) = snapshot.filter(|s| !s.track_id.is_empty() && is_active)
+    {
+        let uri = track_uri(&snap.track_id, snap.is_episode);
+        let gid = SpotifyId::from_base62(&snap.track_id)
+            .ok()
+            .map(|id| id.to_raw().to_vec());
+        let ctx_track = ContextTrack {
+            uri: Some(uri.clone()),
+            uid: Some("0".into()),
+            gid,
+            ..Default::default()
+        };
+        let session_id = hex_id(session.device_id(), started_playing_at);
+        let ts_proto = TransferState {
+            options: MessageField::some(TransferOptionsProto {
+                shuffling_context: Some(snap.shuffle),
+                repeating_context: Some(snap.repeat_context),
+                repeating_track: Some(snap.repeat_track),
+                ..Default::default()
+            }),
+            playback: MessageField::some(Playback {
+                timestamp: Some(ts as i64),
+                position_as_of_timestamp: Some(snap.position_ms.min(i32::MAX as u64) as i32),
+                playback_speed: Some(if snap.playing {
+                    f64::from(snap.speed)
+                } else {
+                    0.0
+                }),
+                is_paused: Some(!snap.playing),
+                current_track: MessageField::some(ctx_track.clone()),
+                ..Default::default()
+            }),
+            current_session: MessageField::some(TransferSession {
+                play_origin: MessageField::some(TransferPlayOrigin {
+                    feature_identifier: Some("featherspot".into()),
+                    feature_version: Some(env!("CARGO_PKG_VERSION").into()),
+                    view_uri: Some(uri.clone()),
+                    device_identifier: Some(session.device_id().to_owned()),
+                    ..Default::default()
+                }),
+                context: MessageField::some(TransferContext {
+                    uri: Some(uri.clone()),
+                    url: Some(format!("context://{uri}")),
+                    pages: vec![TransferContextPage {
+                        tracks: vec![ctx_track],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                current_uid: Some("0".into()),
+                original_session_id: Some(session_id),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        ts_proto.write_to_bytes().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
     let mut req = PutStateRequest {
         device: MessageField::some(Device {
             device_info: MessageField::some(device_info),
@@ -386,6 +454,7 @@ fn build_put_state(
                 platform: platform_name().to_owned(),
                 ..Default::default()
             }),
+            transfer_data,
             ..Default::default()
         }),
         member_type: EnumOrUnknown::new(MemberType::CONNECT_STATE),
@@ -958,15 +1027,7 @@ async fn run_connect(
                             } else {
                                 target_id.as_str()
                             };
-                            let tr = TransferRequest {
-                                transfer_options: TransferOptions {
-                                    restore_paused: Some("resume".into()),
-                                    restore_position: None,
-                                    restore_track: None,
-                                    retain_session: None,
-                                },
-                            };
-                            if let Err(e) = session.spclient().transfer(from, &target_id, Some(&tr)).await {
+                            if let Err(e) = session.spclient().transfer(from, &target_id, None).await {
                                 log::warn!("Spotify Connect: transfer to {target_id} failed: {e}");
                             } else {
                                 if target_id != session.device_id() {
