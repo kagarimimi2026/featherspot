@@ -312,9 +312,22 @@ impl Controller {
         );
         let mut streams = super::streams::Streams::default();
         let resolver = super::resolver::Resolver::live(resolver, paths.cache.join("tmp"));
-        if let Some(sp) = spotify_client {
+        let spotify_connect = if let Some(sp) = spotify_client {
+            let (connect, mut cmd_rx) =
+                featherspot_spotify::SpotifyConnect::start(sp.session().clone(), "featherspot");
+            let connect_tx = tx.clone();
+            crate::task::spawn_detached(async move {
+                while let Some(cmd) = cmd_rx.recv().await {
+                    if connect_tx.send(Msg::SpotifyConnect(cmd)).is_err() {
+                        break;
+                    }
+                }
+            });
             resolver.set_spotify(Some(sp));
-        }
+            Some(connect)
+        } else {
+            None
+        };
         let health = resolver.clone();
         streams.set_usable(move |url| health.usable(url));
 
@@ -347,6 +360,7 @@ impl Controller {
             together: Default::default(),
             room_songs: Default::default(),
             speakers: super::speakers::Speakers::default(),
+            spotify_connect,
             paths,
             volume: opts.volume,
             volume_asked: 0,
@@ -470,6 +484,7 @@ impl Controller {
             together: Default::default(),
             room_songs: Default::default(),
             speakers: super::speakers::Speakers::default(),
+            spotify_connect: None,
             paths,
             volume: Some(0.0),
             volume_asked: 0,

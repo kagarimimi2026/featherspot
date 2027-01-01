@@ -422,6 +422,7 @@ impl Controller {
                     self.unreachable = None;
                     self.resumed = false;
                     self.resolver.set_spotify(Some(client.clone()));
+                    self.start_spotify_connect(&client);
                     self.ui.catalog.restore_library(kept.then_some(cache));
                     self.ui.catalog.set(Source::Spotify(client));
                     self.clear_ratings();
@@ -1218,16 +1219,13 @@ fn listenbrainz_error(e: &ListenBrainzError) -> String {
     }
 }
 
-/// A Discord worker for `settings`, reporting its connection to the controller; `None`
-/// when Discord is off or this build has no client ID.
+/// Local Discord RPC is disabled in featherspot; Discord's native "Listening to Spotify"
+/// presence is driven automatically via Spotify Connect.
 pub(super) fn start_presence(
-    settings: &Settings,
-    tx: &tokio::sync::mpsc::UnboundedSender<Msg>,
+    _settings: &Settings,
+    _tx: &tokio::sync::mpsc::UnboundedSender<Msg>,
 ) -> Option<Presence> {
-    let tx = tx.clone();
-    Presence::new(settings, move |status| {
-        let _ = tx.send(Msg::Discord(status));
-    })
+    None
 }
 
 fn lastfm_error(e: &LastFmError) -> String {

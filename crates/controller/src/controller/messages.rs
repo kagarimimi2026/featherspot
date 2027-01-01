@@ -72,7 +72,10 @@ pub(super) enum Msg {
     /// Sign-in, sign-out and Last.fm results.
     Account(account::AccountMsg),
     /// The Discord worker's connection changed.
+    #[allow(dead_code)]
     Discord(crate::presence::Status),
+    /// Remote playback command received via Spotify Connect.
+    SpotifyConnect(featherspot_spotify::ConnectCommand),
     /// A reconnect with the stored session; `None`: there's no stored session any more.
     Reconnected(super::reconnect::Reply),
     /// The sign-in behind a resumed start (`YtMusic::refresh`): the fresh client version.
@@ -414,6 +417,44 @@ impl Controller {
                 // A late word from a worker that was just stopped doesn't count.
                 if self.presence.is_some() {
                     (self.ui.events)(UiEvent::Discord(status));
+                }
+                return;
+            }
+            Msg::SpotifyConnect(cmd) => {
+                use super::Action;
+                use featherspot_spotify::ConnectCommand;
+                match cmd {
+                    ConnectCommand::Play => {
+                        if !self.player.wants_play() {
+                            self.action(Action::Toggle);
+                        }
+                    }
+                    ConnectCommand::Pause => {
+                        if self.player.wants_play() {
+                            self.action(Action::Toggle);
+                        }
+                    }
+                    ConnectCommand::Next => self.action(Action::Next),
+                    ConnectCommand::Previous => self.action(Action::Previous),
+                    ConnectCommand::SeekTo(pos) => self.action(Action::SeekTo(pos)),
+                    ConnectCommand::SetShuffle(v) => self.action(Action::SetShuffle(v)),
+                    ConnectCommand::SetRepeat { context, track } => {
+                        let mode = if track {
+                            featherplay_core::model::RepeatMode::One
+                        } else if context {
+                            featherplay_core::model::RepeatMode::All
+                        } else {
+                            featherplay_core::model::RepeatMode::Off
+                        };
+                        self.action(Action::SetRepeat(mode));
+                    }
+                    ConnectCommand::SetVolume(value) => {
+                        self.action(Action::SetVolume {
+                            value: value.clamp(0.0, 1.0),
+                            save: true,
+                            asked: 0,
+                        });
+                    }
                 }
                 return;
             }

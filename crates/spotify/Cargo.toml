@@ -12,6 +12,7 @@ publish = false
 featherplay-core = { path = "../core" }
 featherplay-proxy = { path = "../proxy" }
 featherplay-ytm = { path = "../ytm" }
+futures-core = "0.3"
 librespot-audio = { workspace = true }
 librespot-core = { workspace = true }
 librespot-metadata = { workspace = true }

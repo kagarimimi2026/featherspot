@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Discord presence for the controller. The IPC is blocking pipe I/O, so it runs on a
 //! thread of its own; the controller hands it the latest `NowPlaying`, the options and
 //! the user's requests, and hears back the connection [`Status`].

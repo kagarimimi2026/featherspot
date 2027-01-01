@@ -242,6 +242,8 @@ pub struct Controller {
     together: together::Together,
     /// Play on speakers (`speakers.rs`).
     speakers: speakers::Speakers,
+    /// Spotify Connect device registration and remote playback state sync.
+    spotify_connect: Option<featherspot_spotify::SpotifyConnect>,
 }
 
 /// A future boxed in this crate.
@@ -361,9 +363,7 @@ impl Controller {
         self.refresh_session();
         crate::presence::note_options(&self.settings.discord_options);
         if self.presence.is_none() {
-            (self.ui.events)(UiEvent::Discord(crate::presence::off_status_for(
-                &self.settings.discord_options,
-            )));
+            (self.ui.events)(UiEvent::Discord(crate::presence::Status::Unavailable));
         }
         for input in std::mem::take(&mut self.initial) {
             self.input(input);
@@ -572,6 +572,9 @@ impl Controller {
         // After the saves: a dead network holds this up to its cap, and a system shutdown
         // may not wait that long.
         self.flush_playlist_removal_now().await;
+        if let Some(connect) = self.spotify_connect.take() {
+            connect.shutdown();
+        }
         if let Some(presence) = self.presence.take() {
             presence.quit();
         }
@@ -1339,10 +1342,85 @@ impl Controller {
         }
     }
 
-    /// Sends the current track and state to the UI, and to Discord, when they changed.
-    /// Discord never gets a room host's words: it waits for the catalogue's.
+    pub(super) fn start_spotify_connect(&mut self, client: &featherspot_spotify::SpotifyClient) {
+        if let Some(old) = self.spotify_connect.take() {
+            old.shutdown();
+        }
+        let (connect, mut cmd_rx) =
+            featherspot_spotify::SpotifyConnect::start(client.session().clone(), "featherspot");
+        let tx = self.tx.clone();
+        crate::task::spawn_detached(async move {
+            while let Some(cmd) = cmd_rx.recv().await {
+                if tx.send(Msg::SpotifyConnect(cmd)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.spotify_connect = Some(connect);
+        self.sync_spotify_connect();
+    }
+
+    fn sync_spotify_connect(&self) {
+        let Some(connect) = &self.spotify_connect else {
+            return;
+        };
+        let queue = self.player.queue();
+        let repeat = self.player.repeat();
+        let volume = self.volume.unwrap_or(1.0);
+        let snapshot = if let Some(track) = queue.current()
+            && featherspot_spotify::is_spotify_id(&track.id.0)
+        {
+            let named = self.room_songs.named(track);
+            featherspot_spotify::ConnectSnapshot {
+                track_id: named.id.0.clone(),
+                is_episode: named.episode.is_some(),
+                title: named.title.clone(),
+                artist: named
+                    .artists
+                    .iter()
+                    .map(|a| a.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                album: named
+                    .album
+                    .as_ref()
+                    .map_or_else(String::new, |a| a.title.clone()),
+                duration_ms: named
+                    .duration
+                    .map(|d| d.as_millis().min(u64::MAX as u128) as u64)
+                    .unwrap_or(0),
+                position_ms: self.player.position().as_millis().min(u64::MAX as u128) as u64,
+                playing: self.player.wants_play(),
+                speed: self.effective_speed(),
+                volume,
+                shuffle: queue.is_shuffled(),
+                repeat_context: repeat == featherplay_core::model::RepeatMode::All,
+                repeat_track: repeat == featherplay_core::model::RepeatMode::One,
+            }
+        } else {
+            featherspot_spotify::ConnectSnapshot {
+                track_id: String::new(),
+                is_episode: false,
+                title: String::new(),
+                artist: String::new(),
+                album: String::new(),
+                duration_ms: 0,
+                position_ms: 0,
+                playing: false,
+                speed: 1.0,
+                volume,
+                shuffle: queue.is_shuffled(),
+                repeat_context: repeat == featherplay_core::model::RepeatMode::All,
+                repeat_track: repeat == featherplay_core::model::RepeatMode::One,
+            }
+        };
+        connect.update(snapshot);
+    }
+
+    /// Sends the current track and state to the UI, and to Spotify Connect, when they changed.
     fn push_now_playing(&mut self) {
         self.push_state();
+        self.sync_spotify_connect();
         let Some(track) = self.player.queue().current() else {
             if self.settings.discord_options.live_lyrics
                 && self.shown.take().is_some()
