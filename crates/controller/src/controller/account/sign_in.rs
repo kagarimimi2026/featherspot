@@ -301,6 +301,9 @@ impl Controller {
         self.account.late_login = false;
         self.account.late_login_after_proxy = false;
         self.account.signing_in = None;
+        if let Some(connect) = self.spotify_connect.take() {
+            connect.shutdown();
+        }
         self.resolver.set_spotify(None);
         self.delete_login(None);
         self.ui

@@ -4,12 +4,14 @@
 
 pub mod api;
 pub mod auth;
+pub mod connect;
 pub mod convert;
 pub mod spclient;
 pub mod stream;
 
 pub use api::SpotifyClient;
 pub use auth::{OAuthResult, StoredCredentials, oauth_login, parse_stored_credentials};
+pub use connect::{ConnectCommand, ConnectSnapshot, SpotifyConnect};
 pub use stream::{SpotifyStream, resolve_audio};
 
 /// Returns true if `id` is a 22-character Spotify base62 ID.
