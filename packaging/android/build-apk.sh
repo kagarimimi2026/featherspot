@@ -110,15 +110,46 @@ PY
 
 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unaligned.apk" "$OUT/aligned.apk"
 
-KEYSTORE="$ROOT/target/android/debug.keystore"
-if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storepass android -keypass android \
-    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=featherspot Debug,O=featherspot,C=US" >/dev/null 2>&1
+TMP_KEYSTORE=""
+cleanup_keystore() {
+  if [ -n "$TMP_KEYSTORE" ] && [ -f "$TMP_KEYSTORE" ]; then
+    rm -f "$TMP_KEYSTORE"
+  fi
+}
+trap cleanup_keystore EXIT
+
+if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+  KEYSTORE="$ANDROID_KEYSTORE_PATH"
+  KS_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+  KEY_ALIAS="${ANDROID_KEY_ALIAS:-featherspot}"
+  KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+elif [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+  TMP_KEYSTORE="$(mktemp "$OUT/signing-XXXXXX.jks")"
+  chmod 600 "$TMP_KEYSTORE"
+  printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$TMP_KEYSTORE"
+  KEYSTORE="$TMP_KEYSTORE"
+  KS_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS must be set when using ANDROID_KEYSTORE_BASE64}"
+  KEY_ALIAS="${ANDROID_KEY_ALIAS:-featherspot}"
+  KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+else
+  KEYSTORE="$ROOT/target/android/debug.keystore"
+  KS_PASS="android"
+  KEY_ALIAS="androiddebugkey"
+  KEY_PASS="android"
+  if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+      -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=featherspot Debug,O=featherspot,C=US" >/dev/null 2>&1
+  fi
 fi
 
 APK="$OUT/featherspot-${ABI}.apk"
-"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --out "$APK" "$OUT/aligned.apk"
+"$BUILD_TOOLS/apksigner" sign \
+  --ks "$KEYSTORE" \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "pass:$KS_PASS" \
+  --key-pass "pass:$KEY_PASS" \
+  --out "$APK" "$OUT/aligned.apk"
 "$BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
 
 echo "Built APK: $APK"
