@@ -92,18 +92,18 @@ mod tests {
 
     #[test]
     fn tray_icon_is_the_colour_tri_vane_for_each_taskbar() {
-        let red = |p: &[u8]| p[3] == 255 && p[0] > 180 && p[1] < 110 && p[2] < 150;
+        let green = |p: &[u8]| p[3] == 255 && p[1] > 120 && p[1] > p[0] && p[1] > p[2];
         let white = |p: &[u8]| p[3] == 255 && p[..3] == [0xFF, 0xFF, 0xFF];
         for light in [false, true] {
             let (rgba, _) = tray_icon(16, light);
-            let reds = rgba.chunks(4).filter(|p| red(p)).count();
+            let greens = rgba.chunks(4).filter(|p| green(p)).count();
             let whites = rgba.chunks(4).filter(|p| white(p)).count();
-            assert!(reds > 30, "the red vanes (light: {light}): {reds}");
+            assert!(greens > 30, "the green vanes (light: {light}): {greens}");
             assert!(whites > 4, "the white play (light: {light}): {whites}");
             // Transparent corners: no square plate behind the mark.
             assert_eq!(rgba[3], 0);
         }
-        // The light taskbar's drawing is its own (the play on a crimson ring).
+        // The light taskbar's drawing is its own (the play on a green ring).
         assert_ne!(tray_icon(32, false).0, tray_icon(32, true).0);
     }
 }

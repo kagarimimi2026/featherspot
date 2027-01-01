@@ -418,16 +418,16 @@ mod tests {
     fn registry_key_and_values() {
         assert_eq!(
             registry_key(),
-            r"Software\Classes\AppUserModelId\featherplay.featherplay"
+            r"Software\Classes\AppUserModelId\featherspot.featherspot"
         );
-        let icon = Path::new(r"C:\Users\u\AppData\Local\featherplay\featherplay.ico");
+        let icon = Path::new(r"C:\Users\u\AppData\Local\featherspot\featherspot.ico");
         assert_eq!(
             registry_values(icon),
             [
-                ("DisplayName", "featherplay".to_string()),
+                ("DisplayName", "featherspot".to_string()),
                 (
                     "IconUri",
-                    r"C:\Users\u\AppData\Local\featherplay\featherplay.ico".to_string()
+                    r"C:\Users\u\AppData\Local\featherspot\featherspot.ico".to_string()
                 ),
             ]
         );
@@ -436,19 +436,19 @@ mod tests {
     #[test]
     fn registration_layout() {
         let reg = Registration::new(
-            PathBuf::from(r"E:\Apps\featherplay\featherplay.exe"),
+            PathBuf::from(r"E:\Apps\featherspot\featherspot.exe"),
             Path::new(r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs"),
-            Path::new(r"C:\Users\u\AppData\Local\featherplay"),
+            Path::new(r"C:\Users\u\AppData\Local\featherspot"),
         );
         assert_eq!(
             reg.shortcut,
             PathBuf::from(
-                r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\featherplay.lnk"
+                r"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\featherspot.lnk"
             )
         );
         assert_eq!(
             reg.icon_file,
-            PathBuf::from(r"C:\Users\u\AppData\Local\featherplay\featherplay.ico")
+            PathBuf::from(r"C:\Users\u\AppData\Local\featherspot\featherspot.ico")
         );
     }
 

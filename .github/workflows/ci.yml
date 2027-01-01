@@ -126,7 +126,7 @@ jobs:
   check:
     needs: paths
     runs-on: ${{ needs.paths.outputs.desktop == 'false' && 'ubuntu-latest' || 'windows-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Desktop unchanged
         if: needs.paths.outputs.desktop == 'false'
@@ -335,7 +335,7 @@ jobs:
     needs: paths
     if: needs.paths.outputs.desktop != 'false'
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

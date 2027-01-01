@@ -225,7 +225,7 @@ mod tests {
     fn an_installed_run_uses_the_fixed_name() {
         assert_eq!(
             mutex_name(&key(None)),
-            r"Local\featherplay-featherplay.featherplay"
+            r"Local\featherspot-featherspot.featherspot"
         );
     }
 
