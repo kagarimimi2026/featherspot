@@ -405,7 +405,9 @@ impl Controller {
                 ));
             }
             // Paused, idle or stopped, nothing wakes this loop but its inputs.
-            let wanted = self.player.needs_ticks();
+            let remote_playing = !self.player.wants_play()
+                && self.remote_connect.as_ref().is_some_and(|r| r.playing);
+            let wanted = self.player.needs_ticks() || remote_playing;
             if wanted && !ticking {
                 self.last_tick = Instant::now();
             }
@@ -601,12 +603,16 @@ impl Controller {
         if action.selects_playback() {
             self.remote_connect = None;
         } else if !self.player.wants_play()
-            && let (Some(connect), Some(remote)) = (&self.spotify_connect, &self.remote_connect)
+            && self.spotify_connect.is_some()
+            && self.remote_connect.is_some()
         {
-            let target = remote.device_id.clone();
+            let (target, playing) = {
+                let remote = self.remote_connect.as_ref().unwrap();
+                (remote.device_id.clone(), remote.playing)
+            };
             let remote_cmd = match &action {
                 Action::Toggle => Some(serde_json::json!({
-                    "endpoint": if remote.playing { "pause" } else { "resume" }
+                    "endpoint": if playing { "pause" } else { "resume" }
                 })),
                 Action::Next => Some(serde_json::json!({ "endpoint": "skip_next" })),
                 Action::Previous => Some(serde_json::json!({ "endpoint": "skip_prev" })),
@@ -626,7 +632,30 @@ impl Controller {
                 _ => None,
             };
             if let Some(cmd) = remote_cmd {
-                connect.remote_command(target, cmd);
+                if let Some(connect) = &self.spotify_connect {
+                    connect.remote_command(target, cmd);
+                }
+                if let Some(remote) = self.remote_connect.as_mut() {
+                    match &action {
+                        Action::Toggle => {
+                            remote.position_ms = remote.current_position().as_millis() as u64;
+                            remote.playing = !remote.playing;
+                            remote.updated_at = Instant::now();
+                        }
+                        Action::SeekTo(pos) => {
+                            remote.position_ms = pos.as_millis() as u64;
+                            remote.updated_at = Instant::now();
+                        }
+                        Action::SetShuffle(v) => remote.shuffle = *v,
+                        Action::SetRepeat(mode) => {
+                            remote.repeat_context =
+                                *mode == featherplay_core::model::RepeatMode::All;
+                            remote.repeat_track = *mode == featherplay_core::model::RepeatMode::One;
+                        }
+                        _ => {}
+                    }
+                }
+                self.push_state();
                 return;
             }
         }
@@ -990,8 +1019,10 @@ impl Controller {
         if matches!(cmd, UiCommand::Pause) {
             self.recovery = None;
         }
-        if (matches!(cmd, UiCommand::Next) && !self.player.can_next())
-            || (matches!(cmd, UiCommand::Previous) && !self.player.can_previous())
+        let remote_active = !self.player.wants_play() && self.remote_connect.is_some();
+        if !remote_active
+            && ((matches!(cmd, UiCommand::Next) && !self.player.can_next())
+                || (matches!(cmd, UiCommand::Previous) && !self.player.can_previous()))
         {
             return;
         }
@@ -1009,14 +1040,29 @@ impl Controller {
                 _ => {}
             }
         }
-        let position = self.player.position();
-        let length = self.player.queue().current().and_then(|t| t.duration);
+        let is_playing =
+            self.player.wants_play() || self.remote_connect.as_ref().is_some_and(|r| r.playing);
+        let position = if remote_active {
+            self.remote_connect
+                .as_ref()
+                .map_or(Duration::ZERO, |r| r.current_position())
+        } else {
+            self.player.position()
+        };
+        let length = if remote_active {
+            self.remote_connect
+                .as_ref()
+                .filter(|r| r.duration_ms > 0)
+                .map(|r| Duration::from_millis(r.duration_ms))
+        } else {
+            self.player.queue().current().and_then(|t| t.duration)
+        };
         match cmd {
             UiCommand::PlayPause => self.action(Action::Toggle),
             UiCommand::Next => self.action(Action::Next),
             UiCommand::Previous => self.action(Action::Previous),
-            UiCommand::Play if !self.player.wants_play() => self.action(Action::Toggle),
-            UiCommand::Pause if self.player.wants_play() => self.action(Action::Toggle),
+            UiCommand::Play if !is_playing => self.action(Action::Toggle),
+            UiCommand::Pause if is_playing => self.action(Action::Toggle),
             UiCommand::SeekTo(to) => {
                 self.action(Action::SeekTo(length.map_or(to, |end| to.min(end))))
             }
@@ -1120,6 +1166,10 @@ impl Controller {
             || self.sleep_follows_closely()
         {
             TICK
+        } else if !self.player.needs_ticks()
+            && self.remote_connect.as_ref().is_some_and(|r| r.playing)
+        {
+            Duration::from_millis(500)
         } else {
             self.player.next_tick()
         }
@@ -1143,6 +1193,9 @@ impl Controller {
             self.skip_segment(position);
         }
         self.together_tick();
+        if !self.player.wants_play() && self.remote_connect.is_some() {
+            self.push_state();
+        }
     }
 
     /// One `Tick` with the engine's position; returns that position.
@@ -1606,31 +1659,68 @@ impl Controller {
             };
             self.shown_upcoming_key = Some(upcoming_key);
         }
-        let state = PlayerState {
-            current: queue.current().map(|t| liked(t, &self.likes)),
-            upcoming: self.shown_upcoming.clone(),
-            playing: self.player.wants_play(),
-            audible: matches!(self.player.status(), Status::Playing) && !self.buffering,
-            loading: matches!(self.player.status(), Status::Loading) && self.player.wants_play(),
-            position: self.player.position(),
-            shuffle: self.player.shuffle(),
-            repeat: self
-                .player
-                .repeat()
-                .for_playback(self.player.live().is_some()),
-            radio: queue.is_radio(),
-            volume: self
-                .speakers
-                .slider()
-                .unwrap_or_else(|| self.slider_volume()),
-            volume_asked: self.volume_asked,
-            queue: self.queue_info(),
-            speed: self.effective_speed(),
-            crossfade: self
-                .crossfade
-                .as_ref()
-                .filter(|(id, _)| queue.current().is_some_and(|t| plays_as(t, id)))
-                .map(|&(_, fade)| fade),
+        let remote = (!self.player.wants_play())
+            .then_some(self.remote_connect.as_ref())
+            .flatten();
+        let state = if let Some(remote) = remote {
+            let repeat = if remote.repeat_track {
+                featherplay_core::model::RepeatMode::One
+            } else if remote.repeat_context {
+                featherplay_core::model::RepeatMode::All
+            } else {
+                featherplay_core::model::RepeatMode::Off
+            };
+            PlayerState {
+                current: remote
+                    .track
+                    .as_ref()
+                    .map(|t| liked(t, &self.likes))
+                    .or_else(|| queue.current().map(|t| liked(t, &self.likes))),
+                upcoming: self.shown_upcoming.clone(),
+                playing: remote.playing,
+                audible: remote.playing,
+                loading: false,
+                position: remote.current_position(),
+                shuffle: remote.shuffle,
+                repeat,
+                radio: false,
+                volume: self
+                    .speakers
+                    .slider()
+                    .unwrap_or_else(|| self.slider_volume()),
+                volume_asked: self.volume_asked,
+                queue: self.queue_info(),
+                speed: 1.0,
+                crossfade: None,
+            }
+        } else {
+            PlayerState {
+                current: queue.current().map(|t| liked(t, &self.likes)),
+                upcoming: self.shown_upcoming.clone(),
+                playing: self.player.wants_play(),
+                audible: matches!(self.player.status(), Status::Playing) && !self.buffering,
+                loading: matches!(self.player.status(), Status::Loading)
+                    && self.player.wants_play(),
+                position: self.player.position(),
+                shuffle: self.player.shuffle(),
+                repeat: self
+                    .player
+                    .repeat()
+                    .for_playback(self.player.live().is_some()),
+                radio: queue.is_radio(),
+                volume: self
+                    .speakers
+                    .slider()
+                    .unwrap_or_else(|| self.slider_volume()),
+                volume_asked: self.volume_asked,
+                queue: self.queue_info(),
+                speed: self.effective_speed(),
+                crossfade: self
+                    .crossfade
+                    .as_ref()
+                    .filter(|(id, _)| queue.current().is_some_and(|t| plays_as(t, id)))
+                    .map(|&(_, fade)| fade),
+            }
         };
         // Every time, not only on a change: the API takes the position's progress too.
         self.publish_api(&state);

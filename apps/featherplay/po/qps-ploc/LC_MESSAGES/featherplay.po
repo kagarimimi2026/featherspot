@@ -8,91 +8,91 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Language-Name: Test language [qps-ploc]\n"
 
-#: ../../crates/controller/src/controller.rs:1505
+#: ../../crates/controller/src/controller.rs:1596
 msgid "Sound output changed. Check volume, then press Play."
 msgstr "[Sound output changed. Check volume, then press Play.]"
 
-#: ../../crates/controller/src/controller.rs:1510
+#: ../../crates/controller/src/controller.rs:1601
 msgid "No sound output found. Connect speakers or headphones."
 msgstr "[No sound output found. Connect speakers or headphones.]"
 
-#: ../../crates/controller/src/controller.rs:1515
+#: ../../crates/controller/src/controller.rs:1606
 msgid "The sound output didn't open. Press play to try again, or pick another output device in Settings."
 msgstr "[The sound output didn't open. Press play to try again, or pick another output device in Settings.]"
 
-#: ../../crates/controller/src/controller/account.rs:562
+#: ../../crates/controller/src/controller/account.rs:563
 msgid "Your API key is saved. Connect to sign in to Last.fm with it."
 msgstr "[Your API key is saved. Connect to sign in to Last.fm with it.]"
 
-#: ../../crates/controller/src/controller/account.rs:564
+#: ../../crates/controller/src/controller/account.rs:565
 msgid "Using featherplay's API key again. Connect to sign in."
 msgstr "[Using featherplay's API key again. Connect to sign in.]"
 
-#: ../../crates/controller/src/controller/account.rs:565
+#: ../../crates/controller/src/controller/account.rs:566
 msgid "Your API key is removed. Last.fm needs one to connect."
 msgstr "[Your API key is removed. Last.fm needs one to connect.]"
 
-#: ../../crates/controller/src/controller/account.rs:574
+#: ../../crates/controller/src/controller/account.rs:575
 msgid "Saving the API key failed: {}"
 msgstr "[Saving the API key failed: {}]"
 
-#: ../../crates/controller/src/controller/account.rs:599
+#: ../../crates/controller/src/controller/account.rs:600
 msgid "Connected as {}. Listens go to your ListenBrainz profile."
 msgstr "[Connected as {}. Listens go to your ListenBrainz profile.]"
 
-#: ../../crates/controller/src/controller/account.rs:604
+#: ../../crates/controller/src/controller/account.rs:605
 msgid "Connected as {}."
 msgstr "[Connected as {}.]"
 
-#: ../../crates/controller/src/controller/account.rs:625
+#: ../../crates/controller/src/controller/account.rs:626
 msgid "Couldn't disconnect {}. Try again."
 msgstr "[Couldn't disconnect {}. Try again.]"
 
-#: ../../crates/controller/src/controller/account.rs:791
+#: ../../crates/controller/src/controller/account.rs:792
 msgid "Last.fm ended featherplay's session, so your scrobbles are kept here for now. Connect again to send them."
 msgstr "[Last.fm ended featherplay's session, so your scrobbles are kept here for now. Connect again to send them.]"
 
-#: ../../crates/controller/src/controller/account.rs:795
+#: ../../crates/controller/src/controller/account.rs:796
 msgid "ListenBrainz refused your token, so your listens are kept here for now. Add a new token to send them."
 msgstr "[ListenBrainz refused your token, so your listens are kept here for now. Add a new token to send them.]"
 
-#: ../../crates/controller/src/controller/account.rs:851
+#: ../../crates/controller/src/controller/account.rs:852
 msgid "Last.fm needs an API key, and this build has none. Create one at last.fm/api/account/create, then enter it in Last.fm API settings."
 msgstr "[Last.fm needs an API key, and this build has none. Create one at last.fm/api/account/create, then enter it in Last.fm API settings.]"
 
-#: ../../crates/controller/src/controller/account.rs:882
+#: ../../crates/controller/src/controller/account.rs:883
 msgid "The browser didn't open: {}"
 msgstr "[The browser didn't open: {}]"
 
-#: ../../crates/controller/src/controller/account.rs:923
+#: ../../crates/controller/src/controller/account.rs:924
 msgid "Saving the session failed: {}"
 msgstr "[Saving the session failed: {}]"
 
-#: ../../crates/controller/src/controller/account.rs:930
+#: ../../crates/controller/src/controller/account.rs:931
 msgid "Last.fm hasn't been approved yet. Approve featherplay in the browser, then try again."
 msgstr "[Last.fm hasn't been approved yet. Approve featherplay in the browser, then try again.]"
 
-#: ../../crates/controller/src/controller/account.rs:935
+#: ../../crates/controller/src/controller/account.rs:936
 msgid "That approval expired. Connect again."
 msgstr "[That approval expired. Connect again.]"
 
-#: ../../crates/controller/src/controller/account.rs:1038
+#: ../../crates/controller/src/controller/account.rs:1039
 msgid "Saving the token failed: {}"
 msgstr "[Saving the token failed: {}]"
 
-#: ../../crates/controller/src/controller/account.rs:1207
+#: ../../crates/controller/src/controller/account.rs:1208
 msgid "ListenBrainz didn't accept that token. Copy it again from listenbrainz.org/settings."
 msgstr "[ListenBrainz didn't accept that token. Copy it again from listenbrainz.org/settings.]"
 
-#: ../../crates/controller/src/controller/account.rs:1212
+#: ../../crates/controller/src/controller/account.rs:1213
 msgid "Couldn't reach ListenBrainz. Check the connection and try again."
 msgstr "[Couldn't reach ListenBrainz. Check the connection and try again.]"
 
-#: ../../crates/controller/src/controller/account.rs:1233
+#: ../../crates/controller/src/controller/account.rs:1231
 msgid "Couldn't reach Last.fm. Check the connection and try again."
 msgstr "[Couldn't reach Last.fm. Check the connection and try again.]"
 
-#: ../../crates/controller/src/controller/account.rs:1235
+#: ../../crates/controller/src/controller/account.rs:1233
 msgid "Last.fm said: {0} ({1})"
 msgstr "[Last.fm said: {0} ({1})]"
 
@@ -104,23 +104,23 @@ msgstr "[featherplay can't read its settings, so your proxy credentials aren't s
 msgid "Couldn't save your proxy credentials. They last until featherplay closes."
 msgstr "[Couldn't save your proxy credentials. They last until featherplay closes.]"
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:609
+#: ../../crates/controller/src/controller/account/sign_in.rs:613
 msgid "That session isn't signed in. Sign in again."
 msgstr "[That session isn't signed in. Sign in again.]"
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:611 src/home/quiet.rs:42
+#: ../../crates/controller/src/controller/account/sign_in.rs:615 src/home/quiet.rs:42
 msgid "Review Google's consent options in your browser."
 msgstr "[Review Google's consent options in your browser.]"
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:613 src/home/quiet.rs:43
+#: ../../crates/controller/src/controller/account/sign_in.rs:617 src/home/quiet.rs:43
 msgid "The music service refused this request."
 msgstr "[The music service refused this request.]"
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:616
+#: ../../crates/controller/src/controller/account/sign_in.rs:620
 msgid "Couldn't reach YouTube Music. Check the connection, then try again."
 msgstr "[Couldn't reach YouTube Music. Check the connection, then try again.]"
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:619
+#: ../../crates/controller/src/controller/account/sign_in.rs:623
 msgid "YouTube Music answered in a way featherplay doesn't understand. Try again later."
 msgstr "[YouTube Music answered in a way featherplay doesn't understand. Try again later.]"
 
@@ -172,11 +172,11 @@ msgstr "[The system won't let featherplay use port {}. Pick another port.]"
 msgid "The local API couldn't listen on port {}. Pick another port."
 msgstr "[The local API couldn't listen on port {}. Pick another port.]"
 
-#: ../../crates/controller/src/controller/messages.rs:444
+#: ../../crates/controller/src/controller/messages.rs:488
 msgid "Couldn't save your settings or queue. Recent changes may be lost when you close featherplay."
 msgstr "[Couldn't save your settings or queue. Recent changes may be lost when you close featherplay.]"
 
-#: ../../crates/controller/src/controller/messages.rs:484 ../../crates/controller/src/controller/messages.rs:492 src/home/shortcuts/menu.rs:662
+#: ../../crates/controller/src/controller/messages.rs:528 ../../crates/controller/src/controller/messages.rs:536 src/home/shortcuts/menu.rs:662
 msgid "Couldn't start the radio."
 msgstr "[Couldn't start the radio.]"
 
@@ -285,12 +285,12 @@ msgid "Check your proxy login in Settings, then press Play."
 msgstr "[Check your proxy login in Settings, then press Play.]"
 
 #: ../../crates/core/src/failure.rs:259
-msgid "YouTube is limiting requests. Wait, then press Play."
-msgstr "[YouTube is limiting requests. Wait, then press Play.]"
+msgid "Spotify is limiting requests. Wait, then press Play."
+msgstr "[Spotify is limiting requests. Wait, then press Play.]"
 
 #: ../../crates/core/src/failure.rs:262
-msgid "YouTube couldn't send this song. Press Play to retry."
-msgstr "[YouTube couldn't send this song. Press Play to retry.]"
+msgid "Spotify couldn't send this song. Press Play to retry."
+msgstr "[Spotify couldn't send this song. Press Play to retry.]"
 
 #: ../../crates/core/src/failure.rs:265
 msgid "Free up some disk space, then press Play."
@@ -380,7 +380,7 @@ msgstr "[The list]"
 msgid "This song"
 msgstr "[This song]"
 
-#: ../../crates/platform/src/common/tray.rs:274 src/controls/more.rs:217 src/controls/more.rs:258 src/home/shortcuts.rs:3223 src/preferences/equalizer.rs:101 src/preferences/headphones/path.rs:243 src/preferences/headphones/path.rs:249 src/preferences/headphones/path.rs:273 src/preferences/headphones/path.rs:276 src/preferences/rows.rs:97 src/preferences/rows.rs:108 src/preferences/rows.rs:166 src/preferences/rows.rs:276 src/preferences/rows.rs:297 src/probe/gallery/moves.rs:127 src/probe/gallery/parts.rs:222 src/probe/gallery/parts.rs:684 src/ui/parts/choice.rs:630
+#: ../../crates/platform/src/common/tray.rs:274 src/controls/more.rs:217 src/controls/more.rs:263 src/home/shortcuts.rs:3223 src/preferences/equalizer.rs:101 src/preferences/headphones/path.rs:243 src/preferences/headphones/path.rs:249 src/preferences/headphones/path.rs:273 src/preferences/headphones/path.rs:276 src/preferences/rows.rs:97 src/preferences/rows.rs:108 src/preferences/rows.rs:166 src/preferences/rows.rs:276 src/preferences/rows.rs:297 src/probe/gallery/moves.rs:127 src/probe/gallery/parts.rs:222 src/probe/gallery/parts.rs:684 src/ui/parts/choice.rs:630
 msgid "Off"
 msgstr "[Off]"
 
@@ -408,7 +408,7 @@ msgstr "[No longer live]"
 msgid "Try again"
 msgstr "[Try again]"
 
-#: ../../crates/platform/src/common/tray.rs:317 ../../crates/platform/src/windows/taskbar.rs:191 src/browse.rs:782 src/browse/tests.rs:3860 src/browse/tests.rs:3866 src/browse/tests.rs:3875 src/browse/view/collection.rs:292 src/browse/view/episode.rs:54 src/controls/bar.rs:507 src/controls/panels/speakers.rs:117 src/controls/panels/speakers.rs:346 src/home/band.rs:956 src/i18n/labels.rs:81 src/imports/row.rs:743 src/imports/row.rs:777 src/mini/view.rs:475 src/playing.rs:412 src/probe/gallery/moves.rs:99 src/probe/gallery/parts.rs:390 src/probe/interactions.rs:171 src/radio.rs:49 src/radio/tests.rs:33 src/radio/tests.rs:34 src/radio/tests.rs:35 src/radio/tests.rs:36
+#: ../../crates/platform/src/common/tray.rs:317 ../../crates/platform/src/windows/taskbar.rs:191 src/browse.rs:782 src/browse/tests.rs:3860 src/browse/tests.rs:3866 src/browse/tests.rs:3875 src/browse/view/collection.rs:292 src/browse/view/episode.rs:54 src/controls/bar.rs:507 src/controls/panels/speakers.rs:117 src/controls/panels/speakers.rs:377 src/home/band.rs:956 src/i18n/labels.rs:81 src/imports/row.rs:743 src/imports/row.rs:777 src/mini/view.rs:475 src/playing.rs:412 src/probe/gallery/moves.rs:99 src/probe/gallery/parts.rs:390 src/probe/interactions.rs:171 src/radio.rs:49 src/radio/tests.rs:33 src/radio/tests.rs:34 src/radio/tests.rs:35 src/radio/tests.rs:36
 msgid "Pause"
 msgstr "[Pause]"
 
@@ -460,7 +460,7 @@ msgstr "[Pause at the end of this list]"
 msgid "Sleep timer · {}"
 msgstr "[Sleep timer · {}]"
 
-#: ../../crates/platform/src/common/tray.rs:365 ../../crates/platform/src/tray_menu.rs:77 src/controls/more.rs:271 src/controls/panels.rs:408 src/controls/parity.rs:617 src/controls/parity.rs:624 src/preferences/rows.rs:129 src/preferences/table.rs:183 src/preferences/table.rs:189 src/preferences/table.rs:819 src/preferences/tests/each.rs:33 src/probe/gallery/parts.rs:222
+#: ../../crates/platform/src/common/tray.rs:365 ../../crates/platform/src/tray_menu.rs:77 src/controls/more.rs:276 src/controls/panels.rs:408 src/controls/parity.rs:617 src/controls/parity.rs:624 src/preferences/rows.rs:129 src/preferences/table.rs:183 src/preferences/table.rs:189 src/preferences/table.rs:819 src/preferences/tests/each.rs:33 src/probe/gallery/parts.rs:222
 msgid "Sleep timer"
 msgstr "[Sleep timer]"
 
@@ -2176,55 +2176,55 @@ msgstr "[Listening to {}]"
 msgid "Go to show"
 msgstr "[Go to show]"
 
-#: src/controls/more.rs:232 src/controls/panels/speakers.rs:176 src/preferences/playback.rs:52 src/probe/gallery/parts.rs:251
+#: src/controls/more.rs:237 src/controls/panels/speakers.rs:176 src/preferences/playback.rs:52 src/probe/gallery/parts.rs:251
 msgid "This PC"
 msgstr "[This PC]"
 
-#: src/controls/more.rs:234 src/controls/panels.rs:409 src/probe/gallery/parts.rs:249 src/probe/gallery/parts.rs:250 src/probe/input_regressions.rs:298
+#: src/controls/more.rs:239 src/controls/panels.rs:409 src/probe/gallery/parts.rs:249 src/probe/gallery/parts.rs:250 src/probe/input_regressions.rs:298
 msgid "Play on"
 msgstr "[Play on]"
 
-#: src/controls/more.rs:241 src/controls/panels.rs:407 src/preferences/rows.rs:112 src/preferences/table.rs:174 src/preferences/table.rs:790 src/preferences/tests/each.rs:111 src/preferences/tests/safety.rs:546
+#: src/controls/more.rs:246 src/controls/panels.rs:407 src/preferences/rows.rs:112 src/preferences/table.rs:174 src/preferences/table.rs:790 src/preferences/tests/each.rs:111 src/preferences/tests/safety.rs:546
 msgid "Playback speed"
 msgstr "[Playback speed]"
 
-#: src/controls/more.rs:246 src/probe/gallery/parts.rs:221
+#: src/controls/more.rs:251 src/probe/gallery/parts.rs:221
 msgid "Speed"
 msgstr "[Speed]"
 
-#: src/controls/more.rs:259 src/controls/panels.rs:262 src/controls/parity.rs:688 src/controls/words.rs:221 src/desktop/live.rs:398
+#: src/controls/more.rs:264 src/controls/panels.rs:262 src/controls/parity.rs:688 src/controls/words.rs:221 src/desktop/live.rs:398
 msgid "Fading out"
 msgstr "[Fading out]"
 
-#: src/controls/more.rs:261 src/stats/format.rs:46 src/ui/times.rs:41 src/ui/times.rs:49
+#: src/controls/more.rs:266 src/stats/format.rs:46 src/ui/times.rs:41 src/ui/times.rs:49
 msgid "{} min"
 msgstr "[{} min]"
 
-#: src/controls/more.rs:262 src/controls/panels.rs:714
+#: src/controls/more.rs:267 src/controls/panels.rs:714
 msgid "End of chapter"
 msgstr "[End of chapter]"
 
-#: src/controls/more.rs:264 src/controls/panels.rs:726
+#: src/controls/more.rs:269 src/controls/panels.rs:726
 msgid "End of episode"
 msgstr "[End of episode]"
 
-#: src/controls/more.rs:266 src/controls/panels.rs:728
+#: src/controls/more.rs:271 src/controls/panels.rs:728
 msgid "End of song"
 msgstr "[End of song]"
 
-#: src/controls/more.rs:267 src/controls/panels.rs:733 src/controls/parity.rs:648 src/controls/parity.rs:706
+#: src/controls/more.rs:272 src/controls/panels.rs:733 src/controls/parity.rs:648 src/controls/parity.rs:706
 msgid "End of album"
 msgstr "[End of album]"
 
-#: src/controls/more.rs:268 src/controls/panels.rs:736
+#: src/controls/more.rs:273 src/controls/panels.rs:736
 msgid "End of list"
 msgstr "[End of list]"
 
-#: src/controls/more.rs:279 src/controls/panels/speakers.rs:296 src/lyrics/menu.rs:582 src/preferences/rows.rs:138 src/preferences/table.rs:192 src/preferences/tests/each.rs:165 src/probe/gallery/parts.rs:223 src/probe/interactions.rs:410 src/rooms/page.rs:48 src/rooms/page.rs:82 src/shell/sheet.rs:67
+#: src/controls/more.rs:284 src/controls/panels/speakers.rs:327 src/lyrics/menu.rs:582 src/preferences/rows.rs:138 src/preferences/table.rs:192 src/preferences/tests/each.rs:165 src/probe/gallery/parts.rs:223 src/probe/interactions.rs:410 src/rooms/page.rs:48 src/rooms/page.rs:82 src/shell/sheet.rs:67
 msgid "Listen together"
 msgstr "[Listen together]"
 
-#: src/controls/more.rs:286 src/menus.rs:862 src/mini/view.rs:96 src/probe/gallery/parts.rs:224
+#: src/controls/more.rs:291 src/menus.rs:862 src/mini/view.rs:96 src/probe/gallery/parts.rs:224
 msgid "Mini player"
 msgstr "[Mini player]"
 
@@ -2320,7 +2320,7 @@ msgstr "[+15 min]"
 msgid "Playing on {}. It's a few seconds behind."
 msgstr "[Playing on {}. It's a few seconds behind.]"
 
-#: src/controls/panels/speakers.rs:93 src/controls/panels/speakers.rs:457
+#: src/controls/panels/speakers.rs:93 src/controls/panels/speakers.rs:488
 msgid "Playing on this PC"
 msgstr "[Playing on this PC]"
 
@@ -2336,11 +2336,11 @@ msgstr "[{} stopped answering. Playing on this PC.]"
 msgid "{} stopped answering. Paused on this PC."
 msgstr "[{} stopped answering. Paused on this PC.]"
 
-#: src/controls/panels/speakers.rs:116 src/controls/panels/speakers.rs:346 src/home/band.rs:954
+#: src/controls/panels/speakers.rs:116 src/controls/panels/speakers.rs:377 src/home/band.rs:954
 msgid "Resume"
 msgstr "[Resume]"
 
-#: src/controls/panels/speakers.rs:118 src/controls/panels/speakers.rs:366
+#: src/controls/panels/speakers.rs:118 src/controls/panels/speakers.rs:397
 msgid "Why?"
 msgstr "[Why?]"
 
@@ -2384,7 +2384,11 @@ msgstr "[They need to be on the same network as this PC.]"
 msgid "Open firewall settings"
 msgstr "[Open firewall settings]"
 
-#: src/controls/panels/speakers.rs:293 src/i18n.rs:180 src/i18n.rs:194 src/i18n.rs:200 src/i18n.rs:200 src/preferences/frame.rs:188 src/preferences/frame.rs:501 src/preferences/frame.rs:563 src/shell/sidebar.rs:887 src/shell/sidebar.rs:1227 src/shell/sidebar.rs:1229 src/stats/page.rs:35
+#: src/controls/panels/speakers.rs:284
+msgid "This device"
+msgstr "[This device]"
+
+#: src/controls/panels/speakers.rs:324 src/i18n.rs:180 src/i18n.rs:194 src/i18n.rs:200 src/i18n.rs:200 src/preferences/frame.rs:188 src/preferences/frame.rs:501 src/preferences/frame.rs:563 src/shell/sidebar.rs:887 src/shell/sidebar.rs:1227 src/shell/sidebar.rs:1229 src/stats/page.rs:35
 msgid "Settings"
 msgstr "[Settings]"
 
