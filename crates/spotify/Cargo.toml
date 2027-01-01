@@ -36,5 +36,12 @@ librespot-core = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 librespot-metadata = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 librespot-oauth = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+base64 = { workspace = true, features = ["std"] }
+featherplay-platform = { path = "../platform" }
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["net", "io-util"] }
+
 [lints]
 workspace = true

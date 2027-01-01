@@ -144,7 +144,23 @@ const PINS: Pins = LINUX_X64;
 const PINS: Pins = MACOS_ARM64;
 #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
 const PINS: Pins = MACOS_X64;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "android")]
+const PINS: Pins = Pins {
+    ytdlp_url: "",
+    ytdlp_sha256: "",
+    ytdlp_mirror: None,
+    deno_zip: "",
+    deno_url: "",
+    deno_sha256: "",
+    deno_cdn_url: "",
+    deno_cdn_sha256: "",
+};
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+)))]
 compile_error!("no yt-dlp and Deno builds are pinned for this system");
 const DENO_ZIP: &str = PINS.deno_zip;
 

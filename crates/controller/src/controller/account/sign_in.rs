@@ -2,7 +2,12 @@
 //! identities a session acts as (see `account.rs`).
 
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+
+fn spotify_login_slot() -> &'static Mutex<Option<tokio::task::AbortHandle>> {
+    static SLOT: OnceLock<Mutex<Option<tokio::task::AbortHandle>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
 
 use featherplay_core::player::Input;
 use featherplay_core::sync::LockExt;
@@ -243,12 +248,24 @@ impl Controller {
         });
     }
 
+    pub(super) fn cancel_spotify_sign_in(&mut self) {
+        if let Some(handle) = spotify_login_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            log!("cancelling Spotify OAuth PKCE sign-in");
+            handle.abort();
+        }
+    }
+
     pub(super) fn sign_in_spotify(&mut self) {
+        self.cancel_spotify_sign_in();
         log!("starting Spotify OAuth PKCE sign-in");
         let tx = self.tx.clone();
         let paths = self.paths.clone();
         let outside = self.account.outside;
-        crate::task::spawn_detached(async move {
+        let handle = tokio::spawn(async move {
             let outcome = match featherspot_spotify::oauth_login().await {
                 Ok(res) => {
                     let (client, stored) = featherspot_spotify::SpotifyClient::from_oauth(res);
@@ -274,6 +291,9 @@ impl Controller {
             };
             let _ = tx.send(Msg::Account(AccountMsg::SpotifySignedIn(outcome)));
         });
+        *spotify_login_slot()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(handle.abort_handle());
     }
 
     pub(super) fn sign_out(&mut self) {

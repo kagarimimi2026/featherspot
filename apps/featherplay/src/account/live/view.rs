@@ -26,7 +26,8 @@ pub(in crate::account) fn page(s: &State, width: f32, gutter: f32) -> Option<El>
         #[cfg(windows)]
         Now::Window => Step::Window,
         Now::Paste => Step::Wait("Checking…", true),
-        Now::Checking | Now::Accepted => Step::Wait(page::CHECKING, false),
+        Now::Checking => Step::Wait(page::CHECKING, true),
+        Now::Accepted => Step::Wait(page::CHECKING, false),
         Now::Switching(_) => Step::Wait(super::SWITCHING, false),
         Now::Reconnecting => Step::Wait("Reconnecting…", false),
         Now::SigningOut => Step::Wait(super::SIGNING_OUT, false),
@@ -144,6 +145,9 @@ pub(in crate::account) fn act(s: &mut State, tx: &mut Tx, revision: u64, act: Ac
         }
         Act::PasteNow => paste_session(s, tx),
         Act::Ways => {
+            if s.account.step == Now::Checking {
+                s.send(Action::Account(AccountAction::CancelSpotifySignIn));
+            }
             s.account.show_paste &= s.account.step == Now::Paste;
             s.account.cancel();
             methods(s);

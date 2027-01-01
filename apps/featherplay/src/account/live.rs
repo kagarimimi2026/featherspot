@@ -673,7 +673,6 @@ fn methods(s: &mut State) {
         let storage = supports(Feature::SecretStorage);
         post.send(move |s: &mut State| {
             if current(s, revision) {
-                s.account.show_paste |= !cfg!(windows) && found.iter().all(|o| o.blocked.is_some());
                 s.account.offers = Some(Offers {
                     found,
                     preferred,

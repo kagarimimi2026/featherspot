@@ -163,6 +163,9 @@ symphonia-core = { path = "vendor/symphonia-core" }
 # cpal's ALSA host opening a PCM it doesn't list (`pulse:DEVICE=<sink>`), so Linux plays on
 # a chosen sound-server output through ALSA as on the default. See vendor/cpal/VENDORED.md.
 cpal = { path = "vendor/cpal" }
+# librespot-core using desktop_linux/Keymaster identity on Android so client_token and login5 match.
+# See vendor/librespot-core/VENDORED.md.
+librespot-core = { path = "vendor/librespot-core" }
 
 [patch."https://github.com/anomalyco/rune"]
 # Rune's Direct3D 12 backend, showing its pictures through a Direct3D 11 device on AMD cards,

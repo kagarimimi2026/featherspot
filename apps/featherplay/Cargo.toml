@@ -8,6 +8,15 @@ homepage.workspace = true
 description = "A native Spotify music player for Windows and Linux"
 publish = false
 
+[lib]
+name = "featherspot"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "featherspot"
+path = "src/main.rs"
+
 [features]
 # Isolated controller, null audio, no account, no native window.
 probe = ["rune/tooling", "rune/png", "featherplay-controller/test-support", "featherplay-platform/perf", "dep:tempfile"]
@@ -59,6 +68,9 @@ rune-window = { git = "https://github.com/anomalyco/rune", rev = "cf16c6a1109477
 # also decodes the embedded app icon for `rune::set_app_icon` (`xdg-toplevel-icon-v1` / `_NET_WM_ICON`).
 [target.'cfg(not(windows))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "cf16c6a1109477a8efe848cc8884134ba3d01334", default-features = false, features = ["wgsl-compiler", "png"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "cf16c6a1109477a8efe848cc8884134ba3d01334", default-features = false, features = ["embedded-fonts"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

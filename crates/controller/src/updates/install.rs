@@ -200,7 +200,7 @@ pub fn installed() -> bool {
 
 /// Whether this process updates in place: never on macOS yet, so a newer release is shown
 /// with its page, as for a portable copy.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 pub fn installed() -> bool {
     false
 }
@@ -1031,7 +1031,7 @@ pub fn launch(cache: &Path, ready: &Ready) -> Result<(), String> {
 }
 
 /// Never reached on macOS, which doesn't update in place (`installed` is false).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 pub fn launch(_cache: &Path, _ready: &Ready) -> Result<(), String> {
     Err("featherplay doesn't update itself on macOS yet".into())
 }

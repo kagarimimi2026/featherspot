@@ -25,6 +25,10 @@ use featherplay_platform::media_controls::{MediaEvent, MediaState};
 use featherplay_platform::taskbar::ThumbButton;
 
 pub mod discord;
+#[cfg(not(target_os = "android"))]
+mod hotkeys;
+#[cfg(target_os = "android")]
+#[path = "hotkeys_android.rs"]
 mod hotkeys;
 pub mod local_api;
 mod notify;
@@ -34,7 +38,10 @@ mod tooltip;
 mod websocket;
 
 pub use discord::Discord;
+#[cfg(not(target_os = "android"))]
 pub use global_hotkey::hotkey::Modifiers as HotkeyModifiers;
+#[cfg(target_os = "android")]
+pub use hotkeys::HotkeyModifiers;
 pub use hotkeys::{Hotkeys, KeyError, QuickKey, parse_hotkey, same_hotkey};
 pub use notify::notify_track;
 pub use tooltip::{tooltip_text, tray_tooltip};

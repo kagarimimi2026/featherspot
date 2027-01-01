@@ -1302,12 +1302,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "featherspot-android"
+version = "0.1.0"
+dependencies = [
+ "featherplay-platform",
+ "featherspot",
+ "jni-sys 0.4.1",
+ "ndk-context",
+ "rune",
+]
+
+[[package]]
 name = "featherspot-spotify"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "featherplay-core",
+ "featherplay-platform",
  "featherplay-proxy",
  "featherplay-ytm",
+ "getrandom 0.4.3",
  "librespot-audio",
  "librespot-core",
  "librespot-metadata",
@@ -1318,6 +1332,7 @@ dependencies = [
  "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tokio",
 ]
 
@@ -2613,8 +2628,6 @@ dependencies = [
 [[package]]
 name = "librespot-core"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "168bbe1c416980ddd9a969ebd6b50fb6c924eb1a3ded194285fa8ec0e2b1c68b"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -4752,6 +4765,7 @@ dependencies = [
  "libc",
  "procwatch",
  "rune-core",
+ "rune-deflate",
  "rune-font",
  "rune-objc",
  "rune-text-types",

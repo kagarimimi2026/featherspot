@@ -101,6 +101,8 @@ pub enum AccountAction {
     SignIn(Cookies),
     /// Sign in to Spotify via OAuth PKCE in the system browser (`librespot-oauth`).
     SignInSpotify,
+    /// Cancels an in-progress Spotify OAuth PKCE browser sign-in.
+    CancelSpotifySignIn,
     /// `clear`: the queue, the pins, the listening stats and the logs of earlier runs go
     /// too, for whoever signs in next. The window clears the unfinished imports itself.
     SignOut {
@@ -320,6 +322,7 @@ impl Controller {
         match action {
             AccountAction::SignIn(cookies) => self.sign_in(cookies),
             AccountAction::SignInSpotify => self.sign_in_spotify(),
+            AccountAction::CancelSpotifySignIn => self.cancel_spotify_sign_in(),
             AccountAction::SignOut { clear } => {
                 self.flush_playlist_removal(None);
                 self.sign_out();
