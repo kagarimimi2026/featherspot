@@ -792,7 +792,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = crate::scene::keep(s, window);
     #[cfg(all(target_os = "linux", not(feature = "probe")))]
     let page = crate::renderer::keep_frame(page, cx);
-    let page = ui::motion::still(page);
     #[cfg(target_os = "android")]
     let page = {
         let [top, right, bottom, left] = cx.safe_area();
@@ -806,7 +805,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .fill(s.look.ground)
             .child(page)
     };
-    page
+    ui::motion::still(page)
 }
 
 /// From the upper edge of the page to the first thing on it, for every page.
