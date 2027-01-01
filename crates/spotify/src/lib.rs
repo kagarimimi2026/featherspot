@@ -12,7 +12,8 @@ pub mod stream;
 pub use api::SpotifyClient;
 pub use auth::{OAuthResult, StoredCredentials, oauth_login, parse_stored_credentials};
 pub use connect::{
-    ConnectCommand, ConnectDevice, ConnectSnapshot, ConnectTransfer, SpotifyConnect,
+    ConnectCommand, ConnectDevice, ConnectSnapshot, ConnectTransfer, RemoteConnectState,
+    SpotifyConnect,
 };
 pub use stream::{SpotifyStream, resolve_audio};
 

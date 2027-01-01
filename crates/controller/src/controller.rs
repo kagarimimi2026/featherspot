@@ -245,6 +245,8 @@ pub struct Controller {
     speakers: speakers::Speakers,
     /// Spotify Connect device registration and remote playback state sync.
     spotify_connect: Option<featherspot_spotify::SpotifyConnect>,
+    /// Active remote Spotify Connect device state when another device is playing.
+    remote_connect: Option<featherspot_spotify::RemoteConnectState>,
 }
 
 /// A future boxed in this crate.
@@ -596,6 +598,38 @@ impl Controller {
 
     fn action(&mut self, action: Action) {
         self.catch_up();
+        if action.selects_playback() {
+            self.remote_connect = None;
+        } else if !self.player.wants_play()
+            && let (Some(connect), Some(remote)) = (&self.spotify_connect, &self.remote_connect)
+        {
+            let target = remote.device_id.clone();
+            let remote_cmd = match &action {
+                Action::Toggle => Some(serde_json::json!({
+                    "endpoint": if remote.playing { "pause" } else { "resume" }
+                })),
+                Action::Next => Some(serde_json::json!({ "endpoint": "skip_next" })),
+                Action::Previous => Some(serde_json::json!({ "endpoint": "skip_prev" })),
+                Action::SeekTo(pos) => Some(serde_json::json!({
+                    "endpoint": "seek_to",
+                    "value": pos.as_millis().min(u64::MAX as u128) as u64
+                })),
+                Action::SetShuffle(v) => Some(serde_json::json!({
+                    "endpoint": "set_shuffling_context",
+                    "value": *v
+                })),
+                Action::SetRepeat(mode) => Some(serde_json::json!({
+                    "endpoint": "set_options",
+                    "repeating_context": *mode == featherplay_core::model::RepeatMode::All,
+                    "repeating_track": *mode == featherplay_core::model::RepeatMode::One,
+                })),
+                _ => None,
+            };
+            if let Some(cmd) = remote_cmd {
+                connect.remote_command(target, cmd);
+                return;
+            }
+        }
         if (matches!(action, Action::Next) && !self.player.can_next())
             || (matches!(action, Action::Previous) && !self.player.can_previous())
         {
@@ -891,6 +925,9 @@ impl Controller {
             }
             Action::Speakers(a) => self.speaker_action(a),
             Action::ConnectTransfer { device_id, is_self } => {
+                if is_self {
+                    self.remote_connect = None;
+                }
                 if let Some(connect) = &self.spotify_connect {
                     let pos_ms = self.player.position().as_millis().min(u64::MAX as u128) as u64;
                     connect.transfer(device_id, Some(pos_ms));
@@ -1386,6 +1423,35 @@ impl Controller {
             && featherspot_spotify::is_spotify_id(&track.id.0)
         {
             let named = self.room_songs.named(track);
+            let context_uri = match &self.playing_from.page {
+                Some(crate::place::Place::Playlist(id))
+                    if featherspot_spotify::is_spotify_id(&id.0) =>
+                {
+                    Some(format!("spotify:playlist:{}", id.0))
+                }
+                Some(crate::place::Place::Album(id))
+                    if featherspot_spotify::is_spotify_id(&id.0) =>
+                {
+                    Some(format!("spotify:album:{}", id.0))
+                }
+                Some(crate::place::Place::Artist(id))
+                    if featherspot_spotify::is_spotify_id(&id.0) =>
+                {
+                    Some(format!("spotify:artist:{}", id.0))
+                }
+                _ => named
+                    .album
+                    .as_ref()
+                    .filter(|a| featherspot_spotify::is_spotify_id(&a.id.0))
+                    .map(|a| format!("spotify:album:{}", a.id.0)),
+            };
+            let next_tracks: Vec<String> = queue
+                .upcoming()
+                .iter()
+                .filter(|t| featherspot_spotify::is_spotify_id(&t.id.0))
+                .take(20)
+                .map(|t| t.id.0.clone())
+                .collect();
             featherspot_spotify::ConnectSnapshot {
                 track_id: named.id.0.clone(),
                 is_episode: named.episode.is_some(),
@@ -1411,6 +1477,8 @@ impl Controller {
                 shuffle: queue.is_shuffled(),
                 repeat_context: repeat == featherplay_core::model::RepeatMode::All,
                 repeat_track: repeat == featherplay_core::model::RepeatMode::One,
+                context_uri,
+                next_tracks,
             }
         } else {
             featherspot_spotify::ConnectSnapshot {
@@ -1427,6 +1495,8 @@ impl Controller {
                 shuffle: queue.is_shuffled(),
                 repeat_context: repeat == featherplay_core::model::RepeatMode::All,
                 repeat_track: repeat == featherplay_core::model::RepeatMode::One,
+                context_uri: None,
+                next_tracks: Vec::new(),
             }
         };
         connect.update(snapshot);

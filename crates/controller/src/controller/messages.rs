@@ -493,6 +493,9 @@ impl Controller {
                             self.action(Action::Toggle);
                         }
                     }
+                    ConnectCommand::RemoteState(state) => {
+                        self.remote_connect = state;
+                    }
                 }
                 return;
             }

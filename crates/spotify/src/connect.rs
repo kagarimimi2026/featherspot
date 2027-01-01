@@ -31,6 +31,7 @@ use librespot_protocol::playback::Playback;
 use librespot_protocol::player::{
     ContextIndex, ContextPlayerOptions, PlayOrigin, PlayerState, ProvidedTrack,
 };
+use librespot_protocol::queue::Queue as TransferQueue;
 use librespot_protocol::session::Session as TransferSession;
 use librespot_protocol::transfer_state::TransferState;
 use protobuf::{EnumOrUnknown, Message as _, MessageField};
@@ -58,6 +59,21 @@ pub struct ConnectSnapshot {
     pub shuffle: bool,
     pub repeat_context: bool,
     pub repeat_track: bool,
+    /// Optional Spotify context URI (`spotify:playlist:...`, `spotify:album:...`, etc.).
+    pub context_uri: Option<String>,
+    /// Upcoming 22-character Spotify track IDs in the queue.
+    pub next_tracks: Vec<String>,
+}
+
+/// Live playback state reported by another active Spotify Connect device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteConnectState {
+    pub device_id: String,
+    pub device_name: String,
+    pub track_id: String,
+    pub playing: bool,
+    pub position_ms: u64,
+    pub duration_ms: u64,
 }
 
 /// A Spotify Connect device visible in the user's Connect cluster.
@@ -102,6 +118,8 @@ pub enum ConnectCommand {
     Transfer(ConnectTransfer),
     /// Another Spotify Connect device took over active playback.
     Yielded,
+    /// Playback state of another active Spotify Connect device (`None` when local/idle).
+    RemoteState(Option<RemoteConnectState>),
 }
 
 enum Control {
@@ -109,6 +127,10 @@ enum Control {
     Transfer {
         target_id: String,
         position_ms: Option<u64>,
+    },
+    RemoteCommand {
+        target_id: String,
+        command: serde_json::Value,
     },
     Shutdown,
 }
@@ -142,6 +164,15 @@ impl SpotifyConnect {
         let _ = self.tx.send(Control::Transfer {
             target_id: target_device_id,
             position_ms,
+        });
+    }
+
+    /// Sends a Spotify Connect remote player command (e.g. `pause`, `resume`, `skip_next`)
+    /// to another active Connect device.
+    pub fn remote_command(&self, target_device_id: String, command: serde_json::Value) {
+        let _ = self.tx.send(Control::RemoteCommand {
+            target_id: target_device_id,
+            command,
         });
     }
 
@@ -339,16 +370,33 @@ fn build_put_state(
             provider: "context".into(),
             ..Default::default()
         };
+        let next_tracks: Vec<ProvidedTrack> = snap
+            .next_tracks
+            .iter()
+            .enumerate()
+            .take(20)
+            .map(|(i, id)| ProvidedTrack {
+                uri: track_uri(id, false),
+                uid: (i + 1).to_string(),
+                provider: "context".into(),
+                ..Default::default()
+            })
+            .collect();
+        let ctx_uri = snap
+            .context_uri
+            .clone()
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| uri.clone());
         let playback_id = hex_id(&snap.track_id, started_playing_at);
         let session_id = hex_id(session.device_id(), started_playing_at);
         PlayerState {
             timestamp: ts as i64,
-            context_uri: uri.clone(),
-            context_url: format!("context://{uri}"),
+            context_uri: ctx_uri.clone(),
+            context_url: format!("context://{ctx_uri}"),
             play_origin: MessageField::some(PlayOrigin {
                 feature_identifier: "featherspot".into(),
                 feature_version: env!("CARGO_PKG_VERSION").into(),
-                view_uri: uri,
+                view_uri: ctx_uri,
                 device_identifier: session.device_id().to_owned(),
                 ..Default::default()
             }),
@@ -358,6 +406,7 @@ fn build_put_state(
                 ..Default::default()
             }),
             track: MessageField::some(provided),
+            next_tracks,
             playback_id,
             playback_speed: if snap.playing {
                 f64::from(snap.speed)
@@ -398,6 +447,26 @@ fn build_put_state(
             gid,
             ..Default::default()
         };
+        let queued_tracks: Vec<ContextTrack> = snap
+            .next_tracks
+            .iter()
+            .enumerate()
+            .take(20)
+            .map(|(i, id)| ContextTrack {
+                uri: Some(track_uri(id, false)),
+                uid: Some((i + 1).to_string()),
+                gid: SpotifyId::from_base62(id).ok().map(|s| s.to_raw().to_vec()),
+                ..Default::default()
+            })
+            .collect();
+        let mut page_tracks = Vec::with_capacity(1 + queued_tracks.len());
+        page_tracks.push(ctx_track.clone());
+        page_tracks.extend(queued_tracks.iter().cloned());
+        let ctx_uri = snap
+            .context_uri
+            .clone()
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| uri.clone());
         let session_id = hex_id(session.device_id(), started_playing_at);
         let ts_proto = TransferState {
             options: MessageField::some(TransferOptionsProto {
@@ -415,28 +484,32 @@ fn build_put_state(
                     0.0
                 }),
                 is_paused: Some(!snap.playing),
-                current_track: MessageField::some(ctx_track.clone()),
+                current_track: MessageField::some(ctx_track),
                 ..Default::default()
             }),
             current_session: MessageField::some(TransferSession {
                 play_origin: MessageField::some(TransferPlayOrigin {
                     feature_identifier: Some("featherspot".into()),
                     feature_version: Some(env!("CARGO_PKG_VERSION").into()),
-                    view_uri: Some(uri.clone()),
+                    view_uri: Some(ctx_uri.clone()),
                     device_identifier: Some(session.device_id().to_owned()),
                     ..Default::default()
                 }),
                 context: MessageField::some(TransferContext {
-                    uri: Some(uri.clone()),
-                    url: Some(format!("context://{uri}")),
+                    uri: Some(ctx_uri.clone()),
+                    url: Some(format!("context://{ctx_uri}")),
                     pages: vec![TransferContextPage {
-                        tracks: vec![ctx_track],
+                        tracks: page_tracks,
                         ..Default::default()
                     }],
                     ..Default::default()
                 }),
                 current_uid: Some("0".into()),
                 original_session_id: Some(session_id),
+                ..Default::default()
+            }),
+            queue: MessageField::some(TransferQueue {
+                tracks: queued_tracks,
                 ..Default::default()
             }),
             ..Default::default()
@@ -763,8 +836,33 @@ async fn run_connect(
                         } else {
                             0
                         };
-                        last_cluster_playback =
-                            Some((id, base_pos.saturating_add(elapsed), ps.is_playing && !ps.is_paused));
+                        let pos = base_pos.saturating_add(elapsed);
+                        let is_playing = ps.is_playing && !ps.is_paused;
+                        last_cluster_playback = Some((id.clone(), pos, is_playing));
+                        if !cluster.active_device_id.is_empty()
+                            && cluster.active_device_id != session.device_id()
+                        {
+                            let device_name = cluster
+                                .device
+                                .get(&cluster.active_device_id)
+                                .map_or_else(String::new, |d| d.name.clone());
+                            let _ = cmd_tx.send(ConnectCommand::RemoteState(Some(
+                                RemoteConnectState {
+                                    device_id: cluster.active_device_id.clone(),
+                                    device_name,
+                                    track_id: id,
+                                    playing: is_playing,
+                                    position_ms: pos,
+                                    duration_ms: ps.duration.max(0) as u64,
+                                },
+                            )));
+                        } else {
+                            let _ = cmd_tx.send(ConnectCommand::RemoteState(None));
+                        }
+                    } else if cluster.active_device_id.is_empty()
+                        || cluster.active_device_id == session.device_id()
+                    {
+                        let _ = cmd_tx.send(ConnectCommand::RemoteState(None));
                     }
                     if active
                         && !cluster.active_device_id.is_empty()
@@ -1032,8 +1130,56 @@ async fn run_connect(
                             } else {
                                 if target_id != session.device_id() {
                                     active = false;
+                                    if let Some(pos) = position_ms.filter(|&p| p > 2000) {
+                                        let sess = session.clone();
+                                        let target = target_id.clone();
+                                        tokio::spawn(async move {
+                                            tokio::time::sleep(Duration::from_millis(600)).await;
+                                            let endpoint = format!(
+                                                "/connect-state/v1/player/command/from/{}/to/{target}",
+                                                sess.device_id()
+                                            );
+                                            let body = serde_json::json!({
+                                                "command": {
+                                                    "endpoint": "seek_to",
+                                                    "value": pos + 600,
+                                                }
+                                            })
+                                            .to_string();
+                                            let _ = sess
+                                                .spclient()
+                                                .request(
+                                                    &reqwest::Method::POST,
+                                                    &endpoint,
+                                                    None,
+                                                    Some(body.as_bytes()),
+                                                )
+                                                .await;
+                                        });
+                                    }
                                 }
                                 log::info!("Spotify Connect: transferred playback to {target_id}");
+                            }
+                        }
+                    }
+                    Some(Control::RemoteCommand { target_id, command }) => {
+                        if ready && !target_id.is_empty() {
+                            let endpoint = format!(
+                                "/connect-state/v1/player/command/from/{}/to/{target_id}",
+                                session.device_id()
+                            );
+                            let body = serde_json::json!({ "command": command }).to_string();
+                            if let Err(e) = session
+                                .spclient()
+                                .request(
+                                    &reqwest::Method::POST,
+                                    &endpoint,
+                                    None,
+                                    Some(body.as_bytes()),
+                                )
+                                .await
+                            {
+                                log::warn!("Spotify Connect: remote command to {target_id} failed: {e}");
                             }
                         }
                     }
@@ -1069,6 +1215,8 @@ mod tests {
             shuffle: false,
             repeat_context: false,
             repeat_track: false,
+            context_uri: None,
+            next_tracks: Vec::new(),
         }
     }
 
