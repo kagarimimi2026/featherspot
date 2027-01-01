@@ -143,7 +143,7 @@ pub enum ConnectCommand {
     /// Another Spotify Connect device took over active playback.
     Yielded,
     /// Playback state of another active Spotify Connect device (`None` when local/idle).
-    RemoteState(Option<RemoteConnectState>),
+    RemoteState(Option<Box<RemoteConnectState>>),
 }
 
 enum Control {
@@ -899,7 +899,7 @@ async fn run_connect(
                                 } else {
                                     active_remote_id = None;
                                 }
-                                let _ = cmd_tx.send(ConnectCommand::RemoteState(remote));
+                                let _ = cmd_tx.send(ConnectCommand::RemoteState(remote.map(Box::new)));
                             }
                             pending_reason = None;
                             if let Some(snap) = latest.clone() {
@@ -932,7 +932,7 @@ async fn run_connect(
                     {
                         active_remote_id = None;
                     }
-                    let _ = cmd_tx.send(ConnectCommand::RemoteState(remote));
+                    let _ = cmd_tx.send(ConnectCommand::RemoteState(remote.map(Box::new)));
                     if active
                         && !cluster.active_device_id.is_empty()
                         && cluster.active_device_id != session.device_id()
@@ -1056,7 +1056,7 @@ async fn run_connect(
                             started_playing_at = now_ms();
                             let _ = reply_tx.send(Reply::Success);
                             let tracks = resolve_transfer_tracks(&session, &track_ids).await;
-                            let pos_ms = pcmd.options.seek_to.unwrap_or(0).max(0) as u64;
+                            let pos_ms = u64::from(pcmd.options.seek_to.unwrap_or(0));
                             let _ = cmd_tx.send(ConnectCommand::Transfer(ConnectTransfer {
                                 tracks,
                                 position: Duration::from_millis(pos_ms),

@@ -960,11 +960,10 @@ impl Controller {
                 if let Some(connect) = &self.spotify_connect {
                     let pos_ms = self.player.position().as_millis().min(u64::MAX as u128) as u64;
                     connect.transfer(device_id, Some(pos_ms));
-                    if !is_self && self.player.wants_play() {
-                        self.action(Action::Toggle);
-                    } else if is_self
-                        && !self.player.wants_play()
-                        && self.player.queue().current().is_some()
+                    if (!is_self && self.player.wants_play())
+                        || (is_self
+                            && !self.player.wants_play()
+                            && self.player.queue().current().is_some())
                     {
                         self.action(Action::Toggle);
                     }
