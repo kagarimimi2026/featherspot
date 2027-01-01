@@ -283,12 +283,15 @@ pub(super) fn view(s: &State, p: &Places) -> Vec<El> {
             s.navigate(Page::Room);
         });
     }
-    let name = s.tr("Mini player");
-    let say = Say::new("bar-mini", &name).hint("Ctrl M");
-    rows.add(say, Glyph::Mini, "", |s| {
-        close(s);
-        mini::toggle(s);
-    });
+    #[cfg(not(target_os = "android"))]
+    {
+        let name = s.tr("Mini player");
+        let say = Say::new("bar-mini", &name).hint("Ctrl M");
+        rows.add(say, Glyph::Mini, "", |s| {
+            close(s);
+            mini::toggle(s);
+        });
+    }
     if narrow {
         rows.items.push(menu::line(&s.look));
         rows.items.push(volume::in_more(s, menu::WIDTH - 16.));

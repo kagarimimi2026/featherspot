@@ -751,11 +751,17 @@ pub(crate) fn ground_turns(s: &State) -> bool {
     s.sidebar.bare.get() != crate::appearance::bare(s)
 }
 
+#[cfg(target_os = "android")]
+thread_local! {
+    static SAFE_ORIGIN: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0., 0.)) };
+}
+
 /// Usable viewport size inside Android safe-area and soft-keyboard insets.
 #[cfg(target_os = "android")]
 pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
     let (w, h) = cx.window_size();
     let [top, right, bottom, left] = cx.safe_area();
+    SAFE_ORIGIN.set((left, top));
     let bottom = bottom.max(cx.keyboard_inset());
     ((w - left - right).max(1.), (h - top - bottom).max(1.))
 }
@@ -763,6 +769,20 @@ pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
 #[cfg(not(target_os = "android"))]
 pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
     cx.window_size()
+}
+
+/// Translates a window-space layout rect (`[x, y, w, h]`) into safe-area viewport coordinates.
+#[cfg(target_os = "android")]
+pub(crate) fn to_viewport_rect(mut rect: [f32; 4]) -> [f32; 4] {
+    let (ox, oy) = SAFE_ORIGIN.get();
+    rect[0] -= ox;
+    rect[1] -= oy;
+    rect
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn to_viewport_rect(rect: [f32; 4]) -> [f32; 4] {
+    rect
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
