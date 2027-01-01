@@ -16,6 +16,7 @@ struct Bridge {
 
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 static SINK: Mutex<Option<EventSink>> = Mutex::new(None);
+static LAST_SHOWN: Mutex<Option<MediaState>> = Mutex::new(None);
 
 /// Registers the Android JNI MediaSession callbacks (called once by `featherspot-android`).
 pub fn set_bridge(
@@ -28,6 +29,21 @@ pub fn set_bridge(
     });
 }
 
+/// Publishes a `MediaState` directly to Android's `MediaSession` from any thread
+/// (including the background controller thread while the Activity/UI loop is paused).
+pub fn publish_direct(np: &MediaState) {
+    {
+        let mut last = LAST_SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(np) {
+            return;
+        }
+        *last = Some(np.clone());
+    }
+    if let Some(bridge) = BRIDGE.get() {
+        (bridge.update)(np);
+    }
+}
+
 /// Dispatches a MediaSession callback event from Android JNI into the active listener.
 pub fn dispatch_event(event: MediaEvent) {
     let sink = SINK.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -37,7 +53,7 @@ pub fn dispatch_event(event: MediaEvent) {
 }
 
 pub struct MediaControls {
-    shown: Option<MediaState>,
+    _private: (),
 }
 
 impl MediaControls {
@@ -51,23 +67,18 @@ impl MediaControls {
             guard(ev);
         });
         *SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
-        Ok(MediaControls { shown: None })
+        Ok(MediaControls { _private: () })
     }
 
     pub fn update(&mut self, np: MediaState) {
-        if self.shown.as_ref() == Some(&np) {
-            return;
-        }
-        if let Some(bridge) = BRIDGE.get() {
-            (bridge.update)(&np);
-        }
-        self.shown = Some(np);
+        publish_direct(&np);
     }
 }
 
 impl Drop for MediaControls {
     fn drop(&mut self) {
         *SINK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *LAST_SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Some(bridge) = BRIDGE.get() {
             (bridge.release)();
         }

@@ -14,6 +14,8 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -23,8 +25,8 @@ import java.util.concurrent.Executors
  * including asynchronous album-art loading for the lock screen and Quick Settings media card.
  */
 object FeatherspotMedia {
-    private const val CHANNEL_ID = "featherspot_playback"
-    private const val NOTIFICATION_ID = 1001
+    internal const val CHANNEL_ID = "featherspot_playback"
+    internal const val NOTIFICATION_ID = 1001
     private const val ACTION_PREV = "io.github.kagarimimi2026.featherspot.MEDIA_PREV"
     private const val ACTION_PLAY_PAUSE = "io.github.kagarimimi2026.featherspot.MEDIA_PLAY_PAUSE"
     private const val ACTION_NEXT = "io.github.kagarimimi2026.featherspot.MEDIA_NEXT"
@@ -49,11 +51,26 @@ object FeatherspotMedia {
     private var appContext: Context? = null
     private var session: MediaSession? = null
     private var receiverRegistered = false
+    @Volatile
     private var lastPlaying = false
     private var lastSnapshot: Snapshot? = null
+    private var lastNotification: Notification? = null
     private var cachedArtUrl: String = ""
     private var cachedArt: Bitmap? = null
     private val artExecutor = Executors.newSingleThreadExecutor()
+
+    internal fun isPlaying(): Boolean = lastPlaying
+
+    @Synchronized
+    internal fun currentNotification(ctx: Context): Notification {
+        lastNotification?.let { return it }
+        appContext = ctx.applicationContext
+        val ms = ensureSession()
+        val snap = lastSnapshot ?: Snapshot("featherspot", "Playing", "", "", 0L, 0L, true, 1f)
+        return buildNotification(ctx, snap, cachedArt, ms?.sessionToken).also {
+            lastNotification = it
+        }
+    }
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -128,7 +145,7 @@ object FeatherspotMedia {
             override fun onSeekTo(pos: Long) {
                 nativeOnMediaEvent(EV_SEEK_TO, pos.coerceAtLeast(0L))
             }
-        })
+        }, Handler(Looper.getMainLooper()))
         ms.isActive = true
         session = ms
         return ms
@@ -221,7 +238,40 @@ object FeatherspotMedia {
             .build()
         ms.setPlaybackState(pbState)
 
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val notification = buildNotification(ctx, snap, art, ms.sessionToken)
+        lastNotification = notification
+
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (snap.playing) {
+            if (!FeatherspotPlaybackService.isRunning) {
+                val started = FeatherspotPlaybackService.start(ctx)
+                if (!started) {
+                    notifySafe(nm, notification)
+                }
+            } else {
+                notifySafe(nm, notification)
+            }
+        } else {
+            notifySafe(nm, notification)
+            FeatherspotPlaybackService.detach(ctx)
+        }
+    }
+
+    private fun notifySafe(nm: NotificationManager?, notification: Notification) {
+        if (nm == null) return
+        try {
+            nm.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS not granted yet; MediaSession still stays active.
+        }
+    }
+
+    private fun buildNotification(
+        ctx: Context,
+        snap: Snapshot,
+        art: Bitmap?,
+        token: MediaSession.Token?
+    ): Notification {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val launchIntent = Intent(ctx, FeatherspotActivity::class.java).apply {
             this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -246,26 +296,26 @@ object FeatherspotMedia {
             .addAction(android.R.drawable.ic_media_previous, "Previous", prevPi)
             .addAction(toggleIcon, toggleLabel, togglePi)
             .addAction(android.R.drawable.ic_media_next, "Next", nextPi)
-            .setStyle(
+        if (token != null) {
+            builder.setStyle(
                 Notification.MediaStyle()
-                    .setMediaSession(ms.sessionToken)
+                    .setMediaSession(token)
                     .setShowActionsInCompactView(0, 1, 2)
             )
+        }
         if (art != null) {
             builder.setLargeIcon(art)
         }
-        try {
-            nm.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS not granted yet; MediaSession still stays active.
-        }
+        return builder.build()
     }
 
     @JvmStatic
     @Synchronized
     fun release() {
         val ctx = appContext
+        lastPlaying = false
         lastSnapshot = null
+        lastNotification = null
         cachedArtUrl = ""
         cachedArt = null
         session?.let {
@@ -274,6 +324,7 @@ object FeatherspotMedia {
         }
         session = null
         if (ctx != null) {
+            FeatherspotPlaybackService.stop(ctx)
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIFICATION_ID)
             if (receiverRegistered) {

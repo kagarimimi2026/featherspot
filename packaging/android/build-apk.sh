@@ -75,11 +75,12 @@ echo "Compiling resources and linking manifest..."
   "$OUT/compiled-res/res.zip" \
   -o "$OUT/unaligned.apk"
 
-echo "Compiling Kotlin host (dev.rune + FeatherspotActivity + FeatherspotMedia)..."
+echo "Compiling Kotlin host (dev.rune + FeatherspotActivity + FeatherspotMedia + FeatherspotPlaybackService)..."
 kotlinc -cp "$ANDROID_JAR" -jvm-target 11 -d "$OUT/classes.jar" \
   "$RUNE_DIR"/crates/rune/android/src/main/java/dev/rune/*.kt \
   "$ROOT/packaging/android/FeatherspotActivity.kt" \
-  "$ROOT/packaging/android/FeatherspotMedia.kt"
+  "$ROOT/packaging/android/FeatherspotMedia.kt" \
+  "$ROOT/packaging/android/FeatherspotPlaybackService.kt"
 
 KOTLINC_BIN="$(command -v kotlinc)"
 KOTLIN_HOME="$(cd "$(dirname "$KOTLINC_BIN")/.." && pwd)"
