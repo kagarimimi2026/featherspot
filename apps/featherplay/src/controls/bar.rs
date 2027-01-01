@@ -1105,7 +1105,7 @@ fn times(
 
 /// The sound stays on the page while the controls are away.
 pub(crate) fn foot(s: &State, cx: &Cx<State>) -> Option<El> {
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [x, y, ..] = outer(window);
     let p = Places::new(window.0).timed(&sliders::end(s));
     let place = el().absolute(x, y).size(p.width, p.class.bar()).inert();
@@ -1114,7 +1114,7 @@ pub(crate) fn foot(s: &State, cx: &Cx<State>) -> Option<El> {
 
 pub(crate) fn bar(s: &State, cx: &mut Cx<State>, lit: Option<Lit>) -> El {
     let look = &s.look;
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [x, y, ..] = outer(window);
     let heard = crate::imports::bar(s);
     let end = heard.as_ref().map_or_else(|| sliders::end(s), aside::end);

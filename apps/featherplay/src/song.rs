@@ -1313,7 +1313,7 @@ pub(crate) fn view(
 /// The poll runs before the view learns the new size. Measure the words and
 /// paint the light again on mount, before this frame leaves the window.
 pub(crate) fn sees(s: &State, cx: &mut Cx<State>) -> Option<El> {
-    let (w, h) = cx.window_size();
+    let (w, h) = crate::shell::viewport(cx);
     let card = cfg!(feature = "probe") || cx.render_tier() == Some(RenderTier::HardwareGpu);
     let known = s.song.graphics.replace(card) == card;
     let resized = s.song.window.replace([w, h]) != [w, h];

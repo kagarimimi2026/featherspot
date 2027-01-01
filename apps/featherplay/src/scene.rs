@@ -1032,7 +1032,7 @@ impl Frame {
         if s.scene.leaving.is_some() || s.scene.entering.is_some() || s.scene.returns() {
             cx.no_focus_rescue();
         }
-        let size = cx.window_size();
+        let size = crate::shell::viewport(cx);
         let layout = Layout {
             class,
             compact: class <= Class::Medium,

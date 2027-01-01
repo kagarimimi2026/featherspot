@@ -59,6 +59,8 @@ mod android_ctx {
         let artist = CString::new(state.artist.replace('\0', "")).unwrap_or_default();
         let album = CString::new(state.album.as_deref().unwrap_or("").replace('\0', ""))
             .unwrap_or_default();
+        let art_url = CString::new(state.art_url.as_deref().unwrap_or("").replace('\0', ""))
+            .unwrap_or_default();
         let duration_ms = state
             .duration
             .map(|d| d.as_millis().min(i64::MAX as u128) as i64)
@@ -77,10 +79,12 @@ mod android_ctx {
                 let jtitle = ((**env).v1_1.NewStringUTF)(env, title.as_ptr());
                 let jartist = ((**env).v1_1.NewStringUTF)(env, artist.as_ptr());
                 let jalbum = ((**env).v1_1.NewStringUTF)(env, album.as_ptr());
+                let jart = ((**env).v1_1.NewStringUTF)(env, art_url.as_ptr());
                 let args = [
                     jni_sys::jvalue { l: jtitle },
                     jni_sys::jvalue { l: jartist },
                     jni_sys::jvalue { l: jalbum },
+                    jni_sys::jvalue { l: jart },
                     jni_sys::jvalue { j: duration_ms },
                     jni_sys::jvalue { j: position_ms },
                     jni_sys::jvalue { z: playing },
@@ -98,6 +102,9 @@ mod android_ctx {
                 }
                 if !jalbum.is_null() {
                     ((**env).v1_1.DeleteLocalRef)(env, jalbum);
+                }
+                if !jart.is_null() {
+                    ((**env).v1_1.DeleteLocalRef)(env, jart);
                 }
             });
         }
@@ -169,7 +176,8 @@ mod android_ctx {
                     env,
                     global_cls,
                     c"update".as_ptr(),
-                    c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZF)V".as_ptr(),
+                    c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZF)V"
+                        .as_ptr(),
                 );
                 let release_mid = ((**env).v1_1.GetStaticMethodID)(
                     env,

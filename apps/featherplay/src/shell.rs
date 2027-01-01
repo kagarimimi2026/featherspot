@@ -751,6 +751,20 @@ pub(crate) fn ground_turns(s: &State) -> bool {
     s.sidebar.bare.get() != crate::appearance::bare(s)
 }
 
+/// Usable viewport size inside Android safe-area and soft-keyboard insets.
+#[cfg(target_os = "android")]
+pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
+    let (w, h) = cx.window_size();
+    let [top, right, bottom, left] = cx.safe_area();
+    let bottom = bottom.max(cx.keyboard_inset());
+    ((w - left - right).max(1.), (h - top - bottom).max(1.))
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
+    cx.window_size()
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.focus_ring(2., 2., s.look.ink);
     s.art.begin_view();
@@ -952,7 +966,7 @@ fn window(s: &State, cx: &mut Cx<State>) -> El {
     s.sidebar.bare.set(background.a == 0.);
     crate::frosted::begin(s, cx);
     s.wheel.reduced.set(cx.is_reduced_motion());
-    let (width, height) = cx.window_size();
+    let (width, height) = viewport(cx);
     let dark = cx.system_dark();
     let contrast = cx.system_contrast();
     if s.system_dark != dark || s.system_contrast != contrast {

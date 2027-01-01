@@ -315,7 +315,7 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>) -> Option<El> {
             .map(|p| p.open)
     })?;
     let look = &s.look;
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [bar_x, bar_y, bar_w, _] = super::outer(window);
     let room = bar_y - CLEAR - chrome::BELOW;
     let p = &Places::new(window.0);
@@ -395,7 +395,7 @@ pub(crate) fn popup(s: &State, cx: &Cx<State>) -> Option<El> {
 
 fn contents(s: &State, cx: &Cx<State>, open: Open, live: bool) -> (El, f32) {
     let look = &s.look;
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [_, bar_y, bar_w, _] = super::outer(window);
     let room = bar_y - CLEAR - chrome::BELOW;
     // At full zoom the shortest window leaves 254 points. Keep both timer

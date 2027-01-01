@@ -8,13 +8,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
- * Native Android [MediaSession] and [Notification.MediaStyle] bridge for featherspot.
+ * Native Android [MediaSession] and [Notification.MediaStyle] bridge for featherspot,
+ * including asynchronous album-art loading for the lock screen and Quick Settings media card.
  */
 object FeatherspotMedia {
     private const val CHANNEL_ID = "featherspot_playback"
@@ -28,11 +34,26 @@ object FeatherspotMedia {
     private const val EV_PREV = 2
     private const val EV_SEEK_TO = 3
 
+    private data class Snapshot(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val artUrl: String,
+        val durationMs: Long,
+        val positionMs: Long,
+        val playing: Boolean,
+        val speed: Float,
+    )
+
     @Volatile
     private var appContext: Context? = null
     private var session: MediaSession? = null
     private var receiverRegistered = false
     private var lastPlaying = false
+    private var lastSnapshot: Snapshot? = null
+    private var cachedArtUrl: String = ""
+    private var cachedArt: Bitmap? = null
+    private val artExecutor = Executors.newSingleThreadExecutor()
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -119,23 +140,71 @@ object FeatherspotMedia {
         title: String,
         artist: String,
         album: String,
+        artUrl: String,
         durationMs: Long,
         positionMs: Long,
         playing: Boolean,
         speed: Float
     ) {
-        val ctx = appContext ?: return
-        val ms = ensureSession() ?: return
+        val snap = Snapshot(title, artist, album, artUrl, durationMs, positionMs, playing, speed)
+        lastSnapshot = snap
         lastPlaying = playing
 
-        val metaBuilder = MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-        if (album.isNotEmpty()) {
-            metaBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+        if (artUrl != cachedArtUrl) {
+            cachedArtUrl = artUrl
+            cachedArt = null
+            if (artUrl.isNotEmpty()) {
+                fetchArtworkAsync(artUrl)
+            }
         }
-        if (durationMs > 0L) {
-            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+
+        publish(snap, cachedArt)
+    }
+
+    private fun fetchArtworkAsync(url: String) {
+        artExecutor.execute {
+            val bmp = try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    conn.inputStream.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
+                null
+            } ?: return@execute
+
+            synchronized(this) {
+                if (cachedArtUrl != url) return@synchronized
+                cachedArt = bmp
+                lastSnapshot?.let { publish(it, bmp) }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun publish(snap: Snapshot, art: Bitmap?) {
+        val ctx = appContext ?: return
+        val ms = ensureSession() ?: return
+
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, snap.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, snap.artist)
+        if (snap.album.isNotEmpty()) {
+            metaBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM, snap.album)
+        }
+        if (snap.durationMs > 0L) {
+            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, snap.durationMs)
+        }
+        if (art != null) {
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, art)
         }
         ms.setMetadata(metaBuilder.build())
 
@@ -145,10 +214,10 @@ object FeatherspotMedia {
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SEEK_TO
-        val stateCode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val stateCode = if (snap.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         val pbState = PlaybackState.Builder()
             .setActions(actions)
-            .setState(stateCode, positionMs.coerceAtLeast(0L), if (playing) speed else 0f)
+            .setState(stateCode, snap.positionMs.coerceAtLeast(0L), if (snap.playing) snap.speed else 0f)
             .build()
         ms.setPlaybackState(pbState)
 
@@ -162,17 +231,17 @@ object FeatherspotMedia {
         val togglePi = PendingIntent.getBroadcast(ctx, 2, Intent(ACTION_PLAY_PAUSE).setPackage(ctx.packageName), flags)
         val nextPi = PendingIntent.getBroadcast(ctx, 3, Intent(ACTION_NEXT).setPackage(ctx.packageName), flags)
 
-        val toggleIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val toggleLabel = if (playing) "Pause" else "Play"
+        val toggleIcon = if (snap.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleLabel = if (snap.playing) "Pause" else "Play"
 
         @Suppress("DEPRECATION")
-        val notif = Notification.Builder(ctx, CHANNEL_ID)
+        val builder = Notification.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(title)
-            .setContentText(artist)
-            .setSubText(album.ifEmpty { null })
+            .setContentTitle(snap.title)
+            .setContentText(snap.artist)
+            .setSubText(snap.album.ifEmpty { null })
             .setContentIntent(contentPi)
-            .setOngoing(playing)
+            .setOngoing(snap.playing)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous", prevPi)
             .addAction(toggleIcon, toggleLabel, togglePi)
@@ -182,9 +251,11 @@ object FeatherspotMedia {
                     .setMediaSession(ms.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-            .build()
+        if (art != null) {
+            builder.setLargeIcon(art)
+        }
         try {
-            nm.notify(NOTIFICATION_ID, notif)
+            nm.notify(NOTIFICATION_ID, builder.build())
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted yet; MediaSession still stays active.
         }
@@ -194,6 +265,9 @@ object FeatherspotMedia {
     @Synchronized
     fun release() {
         val ctx = appContext
+        lastSnapshot = null
+        cachedArtUrl = ""
+        cachedArt = null
         session?.let {
             it.isActive = false
             it.release()
