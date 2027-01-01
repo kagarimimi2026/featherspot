@@ -1321,6 +1321,7 @@ dependencies = [
  "featherplay-platform",
  "featherplay-proxy",
  "featherplay-ytm",
+ "futures-core",
  "getrandom 0.4.3",
  "librespot-audio",
  "librespot-core",
