@@ -66,14 +66,38 @@ pub struct ConnectSnapshot {
 }
 
 /// Live playback state reported by another active Spotify Connect device.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct RemoteConnectState {
     pub device_id: String,
     pub device_name: String,
     pub track_id: String,
+    pub track: Option<ModelTrack>,
     pub playing: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
+    pub shuffle: bool,
+    pub repeat_context: bool,
+    pub repeat_track: bool,
+    pub updated_at: Instant,
+}
+
+impl RemoteConnectState {
+    /// Returns the estimated playback position at the current instant.
+    pub fn current_position(&self) -> Duration {
+        let base = self.position_ms;
+        let pos = if self.playing {
+            let elapsed = self.updated_at.elapsed().as_millis().min(u64::MAX as u128) as u64;
+            let raw = base.saturating_add(elapsed);
+            if self.duration_ms > 0 {
+                raw.min(self.duration_ms)
+            } else {
+                raw
+            }
+        } else {
+            base
+        };
+        Duration::from_millis(pos)
+    }
 }
 
 /// A Spotify Connect device visible in the user's Connect cluster.
@@ -690,6 +714,64 @@ async fn resolve_transfer_tracks(session: &Session, ids: &[String]) -> Vec<Model
     out
 }
 
+async fn resolve_single_track(
+    session: &Session,
+    id: &str,
+    cache: &mut Option<(String, ModelTrack)>,
+) -> Option<ModelTrack> {
+    if let Some((cached_id, track)) = cache
+        && cached_id == id
+    {
+        return Some(track.clone());
+    }
+    let sp_id = SpotifyId::from_base62(id).ok()?;
+    let uri = SpotifyUri::Track { id: sp_id };
+    let ls = LsTrack::get(session, &uri).await.ok()?;
+    let track = crate::spclient::ls_track_to_model(ls)?;
+    *cache = Some((id.to_owned(), track.clone()));
+    Some(track)
+}
+
+async fn extract_remote_state(
+    session: &Session,
+    cluster: &Cluster,
+    track_cache: &mut Option<(String, ModelTrack)>,
+) -> Option<RemoteConnectState> {
+    if cluster.active_device_id.is_empty() || cluster.active_device_id == session.device_id() {
+        return None;
+    }
+    let ps = cluster.player_state.as_ref()?;
+    let track_pb = ps.track.as_ref()?;
+    let id = parse_spotify_track_uri(&track_pb.uri)?;
+    let base_pos = ps.position_as_of_timestamp.max(0) as u64;
+    let is_playing = ps.is_playing && !ps.is_paused;
+    let elapsed = if is_playing && ps.timestamp > 0 {
+        now_ms().saturating_sub(ps.timestamp as u64)
+    } else {
+        0
+    };
+    let pos = base_pos.saturating_add(elapsed);
+    let device_name = cluster
+        .device
+        .get(&cluster.active_device_id)
+        .map_or_else(String::new, |d| d.name.clone());
+    let track = resolve_single_track(session, &id, track_cache).await;
+    let opts = ps.options.as_ref();
+    Some(RemoteConnectState {
+        device_id: cluster.active_device_id.clone(),
+        device_name,
+        track_id: id,
+        track,
+        playing: is_playing,
+        position_ms: pos,
+        duration_ms: ps.duration.max(0) as u64,
+        shuffle: opts.is_some_and(|o| o.shuffling_context),
+        repeat_context: opts.is_some_and(|o| o.repeating_context),
+        repeat_track: opts.is_some_and(|o| o.repeating_track),
+        updated_at: Instant::now(),
+    })
+}
+
 fn extract_connection_id(msg: &Message) -> Option<String> {
     msg.headers
         .iter()
@@ -760,6 +842,8 @@ async fn run_connect(
     let mut pending_reason: Option<PutStateReason> = None;
     let mut last_devices: Vec<ConnectDevice> = Vec::new();
     let mut last_cluster_playback: Option<(String, u64, bool)> = None;
+    let mut active_remote_id: Option<String> = None;
+    let mut track_cache: Option<(String, ModelTrack)> = None;
     let flush_sleep = tokio::time::sleep(Duration::from_secs(3600));
     tokio::pin!(flush_sleep);
 
@@ -805,6 +889,17 @@ async fn run_connect(
                             log::info!("Spotify Connect: registered as '{device_name}'");
                             if let Ok(cluster) = Cluster::parse_from_bytes(&bytes) {
                                 emit_cluster(&cluster, &mut last_devices, &cmd_tx);
+                                let remote =
+                                    extract_remote_state(&session, &cluster, &mut track_cache)
+                                        .await;
+                                if let Some(ref r) = remote {
+                                    active_remote_id = Some(r.device_id.clone());
+                                    last_cluster_playback =
+                                        Some((r.track_id.clone(), r.position_ms, r.playing));
+                                } else {
+                                    active_remote_id = None;
+                                }
+                                let _ = cmd_tx.send(ConnectCommand::RemoteState(remote));
                             }
                             pending_reason = None;
                             if let Some(snap) = latest.clone() {
@@ -826,44 +921,18 @@ async fn run_connect(
                     && let Some(cluster) = update.cluster.as_ref()
                 {
                     emit_cluster(cluster, &mut last_devices, &cmd_tx);
-                    if let Some(ps) = cluster.player_state.as_ref()
-                        && let Some(track) = ps.track.as_ref()
-                        && let Some(id) = parse_spotify_track_uri(&track.uri)
-                    {
-                        let base_pos = ps.position_as_of_timestamp.max(0) as u64;
-                        let elapsed = if ps.is_playing && !ps.is_paused && ps.timestamp > 0 {
-                            now_ms().saturating_sub(ps.timestamp as u64)
-                        } else {
-                            0
-                        };
-                        let pos = base_pos.saturating_add(elapsed);
-                        let is_playing = ps.is_playing && !ps.is_paused;
-                        last_cluster_playback = Some((id.clone(), pos, is_playing));
-                        if !cluster.active_device_id.is_empty()
-                            && cluster.active_device_id != session.device_id()
-                        {
-                            let device_name = cluster
-                                .device
-                                .get(&cluster.active_device_id)
-                                .map_or_else(String::new, |d| d.name.clone());
-                            let _ = cmd_tx.send(ConnectCommand::RemoteState(Some(
-                                RemoteConnectState {
-                                    device_id: cluster.active_device_id.clone(),
-                                    device_name,
-                                    track_id: id,
-                                    playing: is_playing,
-                                    position_ms: pos,
-                                    duration_ms: ps.duration.max(0) as u64,
-                                },
-                            )));
-                        } else {
-                            let _ = cmd_tx.send(ConnectCommand::RemoteState(None));
-                        }
+                    let remote =
+                        extract_remote_state(&session, cluster, &mut track_cache).await;
+                    if let Some(ref r) = remote {
+                        active_remote_id = Some(r.device_id.clone());
+                        last_cluster_playback =
+                            Some((r.track_id.clone(), r.position_ms, r.playing));
                     } else if cluster.active_device_id.is_empty()
                         || cluster.active_device_id == session.device_id()
                     {
-                        let _ = cmd_tx.send(ConnectCommand::RemoteState(None));
+                        active_remote_id = None;
                     }
+                    let _ = cmd_tx.send(ConnectCommand::RemoteState(remote));
                     if active
                         && !cluster.active_device_id.is_empty()
                         && cluster.active_device_id != session.device_id()
@@ -1123,7 +1192,9 @@ async fn run_connect(
                             let from = if active {
                                 session.device_id()
                             } else {
-                                target_id.as_str()
+                                active_remote_id
+                                    .as_deref()
+                                    .unwrap_or_else(|| session.device_id())
                             };
                             if let Err(e) = session.spclient().transfer(from, &target_id, None).await {
                                 log::warn!("Spotify Connect: transfer to {target_id} failed: {e}");
@@ -1168,8 +1239,12 @@ async fn run_connect(
                                 "/connect-state/v1/player/command/from/{}/to/{target_id}",
                                 session.device_id()
                             );
+                            let name = command
+                                .get("endpoint")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?");
                             let body = serde_json::json!({ "command": command }).to_string();
-                            if let Err(e) = session
+                            match session
                                 .spclient()
                                 .request(
                                     &reqwest::Method::POST,
@@ -1179,7 +1254,12 @@ async fn run_connect(
                                 )
                                 .await
                             {
-                                log::warn!("Spotify Connect: remote command to {target_id} failed: {e}");
+                                Ok(_) => log::info!(
+                                    "Spotify Connect: sent remote command '{name}' to {target_id}"
+                                ),
+                                Err(e) => log::warn!(
+                                    "Spotify Connect: remote command '{name}' to {target_id} failed: {e}"
+                                ),
                             }
                         }
                     }
@@ -1329,5 +1409,130 @@ mod tests {
         assert_eq!(list[1].name, "Galaxy M34");
         assert!(list[1].is_active);
         assert_eq!(list[1].kind, "Smartphone");
+    }
+
+    #[test]
+    fn parse_spotify_track_uri_validates_prefix_and_id() {
+        assert_eq!(
+            parse_spotify_track_uri("spotify:track:4cOdK2wGLETKBW3PvgPWqT").as_deref(),
+            Some("4cOdK2wGLETKBW3PvgPWqT")
+        );
+        assert_eq!(
+            parse_spotify_track_uri("spotify:episode:4cOdK2wGLETKBW3PvgPWqT"),
+            None
+        );
+        assert_eq!(parse_spotify_track_uri("spotify:track:short"), None);
+        assert_eq!(parse_spotify_track_uri(""), None);
+    }
+
+    #[test]
+    fn extract_context_track_id_reads_uri_and_raw_gid_fallback() {
+        let base62 = "4cOdK2wGLETKBW3PvgPWqT";
+        let by_uri = ContextTrack {
+            uri: Some(format!("spotify:track:{base62}")),
+            ..Default::default()
+        };
+        assert_eq!(extract_context_track_id(&by_uri).as_deref(), Some(base62));
+
+        let raw = SpotifyId::from_base62(base62).unwrap().to_raw().to_vec();
+        let by_gid = ContextTrack {
+            gid: Some(raw),
+            ..Default::default()
+        };
+        assert_eq!(extract_context_track_id(&by_gid).as_deref(), Some(base62));
+
+        let empty = ContextTrack::default();
+        assert_eq!(extract_context_track_id(&empty), None);
+    }
+
+    #[test]
+    fn remote_connect_state_current_position_advances_and_clamps() {
+        let now = Instant::now();
+        let playing = RemoteConnectState {
+            device_id: "remote-1".into(),
+            device_name: "Spotify".into(),
+            track_id: "4cOdK2wGLETKBW3PvgPWqT".into(),
+            track: None,
+            playing: true,
+            position_ms: 10_000,
+            duration_ms: 15_000,
+            shuffle: false,
+            repeat_context: false,
+            repeat_track: false,
+            updated_at: now - Duration::from_secs(2),
+        };
+        let pos = playing.current_position();
+        assert!(pos >= Duration::from_secs(12));
+        assert!(pos <= Duration::from_secs(15));
+
+        let clamped = RemoteConnectState {
+            updated_at: now - Duration::from_secs(30),
+            ..playing.clone()
+        };
+        assert_eq!(clamped.current_position(), Duration::from_secs(15));
+
+        let paused = RemoteConnectState {
+            playing: false,
+            updated_at: now - Duration::from_secs(10),
+            ..playing
+        };
+        assert_eq!(paused.current_position(), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn hex_id_produces_32_lowercase_hex_chars() {
+        let id = hex_id("4cOdK2wGLETKBW3PvgPWqT", 1_700_000_000_000);
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert_ne!(id, hex_id("4cOdK2wGLETKBW3PvgPWqT", 1_700_000_000_001));
+    }
+
+    #[test]
+    fn translate_command_maps_playback_and_option_commands() {
+        let parse = |json: &str| serde_json::from_str::<Command>(json).unwrap();
+
+        assert!(matches!(
+            translate_command(&parse(r#"{"endpoint":"pause","logging_params":{}}"#)).as_slice(),
+            [ConnectCommand::Pause]
+        ));
+        assert!(matches!(
+            translate_command(&parse(r#"{"endpoint":"resume","logging_params":{}}"#)).as_slice(),
+            [ConnectCommand::Play]
+        ));
+        assert!(matches!(
+            translate_command(&parse(r#"{"endpoint":"skip_next","logging_params":{}}"#)).as_slice(),
+            [ConnectCommand::Next]
+        ));
+        assert!(matches!(
+            translate_command(&parse(r#"{"endpoint":"skip_prev","logging_params":{}}"#)).as_slice(),
+            [ConnectCommand::Previous]
+        ));
+        assert!(matches!(
+            translate_command(&parse(
+                r#"{"endpoint":"seek_to","value":42000,"position":0,"logging_params":{}}"#
+            ))
+            .as_slice(),
+            [ConnectCommand::SeekTo(d)] if *d == Duration::from_millis(42_000)
+        ));
+        assert!(matches!(
+            translate_command(&parse(
+                r#"{"endpoint":"set_shuffling_context","value":true,"logging_params":{}}"#
+            ))
+            .as_slice(),
+            [ConnectCommand::SetShuffle(true)]
+        ));
+        assert!(matches!(
+            translate_command(&parse(
+                r#"{"endpoint":"set_options","shuffling_context":true,"repeating_context":true,"repeating_track":false,"logging_params":{}}"#
+            ))
+            .as_slice(),
+            [
+                ConnectCommand::SetShuffle(true),
+                ConnectCommand::SetRepeat {
+                    context: true,
+                    track: false
+                }
+            ]
+        ));
     }
 }
