@@ -192,7 +192,7 @@ keep() {
     printf '%s\n' "$logs" | xargs -d '\n' cat >"$out/$1.log" 2>/dev/null
 }
 
-closed='the system asked featherspot to close'
+closed='the system asked featherplay to close'
 
 # ----- start ---------------------------------------------------------------------------
 
@@ -360,7 +360,7 @@ test_update() {
     code=$?
     # The newer version, started from the replaced file by the restart, in a log of its own.
     for _ in $(seq 600); do
-        logs_of "$h" | xargs -r -d '\n' grep -qs "featherspot $new_version on" && break
+        logs_of "$h" | xargs -r -d '\n' grep -qs "featherplay $new_version on" && break
         sleep 0.1
     done
     sleep 2
@@ -384,7 +384,7 @@ test_update() {
     [ "$want" = "$got" ] || why="$why; the file isn't the newer AppImage"
     [ -x "$target" ] || why="$why; the file isn't executable"
     [ "$mode_after" = "$mode_before" ] || why="$why; mode $mode_before became $mode_after"
-    grep -q "featherspot $new_version on" "$out/update.log" ||
+    grep -q "featherplay $new_version on" "$out/update.log" ||
         why="$why; $new_version never started"
     grep -q "\"version\":\"$new_version\"" "$out/update-perf.jsonl" 2>/dev/null ||
         why="$why; the harness never ran in $new_version"

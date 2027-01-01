@@ -92,7 +92,7 @@ async fn an_appimage_is_replaced_by_the_signed_release() {
 
     let cache = crate::test_home("updates-appimage-run");
     let base = github(true);
-    let image = cache.join("Apps").join("featherplay.AppImage");
+    let image = cache.join("Apps").join("featherspot.AppImage");
     std::fs::create_dir_all(image.parent().unwrap()).unwrap();
     std::fs::write(&image, b"the running version").unwrap();
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -111,7 +111,7 @@ async fn an_appimage_is_replaced_by_the_signed_release() {
     let ready = found.ready.expect("the AppImage downloaded and checked");
     assert_eq!(
         ready.file,
-        format!("featherplay-{}.AppImage", std::env::consts::ARCH)
+        format!("featherspot-{}.AppImage", std::env::consts::ARCH)
     );
 
     // Even matching bytes and a signed hash cannot turn a package into an AppImage.
@@ -133,7 +133,7 @@ async fn an_appimage_is_replaced_by_the_signed_release() {
         .flatten()
         .map(|e| e.file_name())
         .collect();
-    assert_eq!(left, ["featherplay.AppImage"], "nothing beside it");
+    assert_eq!(left, ["featherspot.AppImage"], "nothing beside it");
 
     // A download changed since it was checked replaces nothing.
     std::fs::write(ready.path(&cache).unwrap(), b"tampered").unwrap();
@@ -393,7 +393,7 @@ fn the_banner_says_where_the_update_is() {
 }
 
 /// The release files of 9.0.0 with packages: `SHA256SUMS.txt` lists them (`SETUP`'s
-/// sha256), signed for `featherplay v9.0.0` with its own test key
+/// sha256), signed for `featherspot v9.0.0` with its own test key
 /// (`tests/fixtures/signing/packages/`, whose secret key wasn't kept).
 #[cfg(any(windows, target_os = "linux"))]
 mod packages {

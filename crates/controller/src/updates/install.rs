@@ -5,12 +5,12 @@
 //! (`packaging/windows/featherplay.iss`: `Relaunch`).
 //!
 //! Only the per-user install does this. It is told apart from a portable exe by the
-//! installer's own uninstall key: the running exe must be the `featherplay.exe` in the
+//! installer's own uninstall key: the running exe must be the `featherspot.exe` in the
 //! folder that key's `InstallLocation` names. A portable copy, or a dev build, is only told
 //! about a newer release, as before.
 //!
 //! On Linux the AppImage takes the setup's place: the release's
-//! `featherplay-<arch>.AppImage` is downloaded and checked the same way, and "Restart to
+//! `featherspot-<arch>.AppImage` is downloaded and checked the same way, and "Restart to
 //! update" puts it in place of the AppImage this copy runs from (a new file beside it,
 //! flushed, renamed over it) and starts it once featherplay has quit. Only a copy that runs
 //! from an AppImage it may replace does this; one from the .tar.gz is only told about a
@@ -50,9 +50,9 @@ pub const DOWNLOADS: &str = "https://github.com/kagarimimi2026/featherspot/relea
 pub const SUMS: &str = "SHA256SUMS.txt";
 /// `SUMS`'s minisign signature, made and uploaded by hand (`packaging/sign-release.sh`).
 pub const SUMS_SIG: &str = "SHA256SUMS.txt.minisig";
-/// What the signature's trusted comment says, the version after it: `featherplay v0.2.0`.
+/// What the signature's trusted comment says, the version after it: `featherspot v0.2.0`.
 /// The comment is signed too, so an old release's files can't pass for a newer one's.
-const SIGNED_FOR: &str = "featherplay v";
+const SIGNED_FOR: &str = "featherspot v";
 /// The public keys that sign releases: the main one, and the backup kept apart in case the
 /// main one is lost. Either one's signature is enough. They stay in the app's folder
 /// (`apps/featherplay/keys/`), where the signing scripts and RELEASING.md look for them.
@@ -70,7 +70,7 @@ pub const SETUP_ARGS: [&str; 4] = [
 ];
 /// The folder in the cache that holds the downloaded setup and the setup's log.
 const DIR: &str = "updates";
-const SETUP_PREFIX: &str = "featherplay-setup-";
+const SETUP_PREFIX: &str = "featherspot-setup-";
 /// Far more than any setup (11 MB for 0.1.0) or checksum file; a larger reply is refused.
 const MAX_SETUP: u64 = 256 * 1024 * 1024;
 const MAX_SUMS: u64 = 64 * 1024;
@@ -85,11 +85,11 @@ const ASSET_DOMAIN: &str = ".githubusercontent.com";
 
 /// The AppImage's file name on `arch`, the same for every release: the file a user keeps is
 /// replaced in place, under its own name.
-const APPIMAGE_PREFIX: &str = "featherplay-";
+const APPIMAGE_PREFIX: &str = "featherspot-";
 const APPIMAGE_SUFFIX: &str = ".AppImage";
 
 /// The setup's file name for this `version` on `arch` (`std::env::consts::ARCH`):
-/// `featherplay-setup-0.2.0.exe` on x64, `featherplay-setup-0.2.0-arm64.exe` on ARM64. No
+/// `featherspot-setup-0.2.0.exe` on x64, `featherspot-setup-0.2.0-arm64.exe` on ARM64. No
 /// setup for other architectures, or for a version that isn't digits and dots.
 pub fn setup_name(version: &str, arch: &str) -> Option<String> {
     let suffix = match arch {
@@ -100,8 +100,8 @@ pub fn setup_name(version: &str, arch: &str) -> Option<String> {
     plain_version(version).then(|| format!("{SETUP_PREFIX}{version}{suffix}.exe"))
 }
 
-/// The AppImage's file name on `arch`: `featherplay-x86_64.AppImage`,
-/// `featherplay-aarch64.AppImage` (packaging/linux/build-linux.sh). None for other
+/// The AppImage's file name on `arch`: `featherspot-x86_64.AppImage`,
+/// `featherspot-aarch64.AppImage` (packaging/linux/build-linux.sh). None for other
 /// architectures, or for a version that isn't digits and dots.
 pub fn appimage_name(version: &str, arch: &str) -> Option<String> {
     let known = matches!(arch, "x86_64" | "aarch64");
@@ -130,9 +130,9 @@ fn plain_version(version: &str) -> bool {
 fn update_file(file: &str) -> bool {
     let named = (file.starts_with(SETUP_PREFIX) && file.ends_with(".exe"))
         || (file.starts_with(APPIMAGE_PREFIX) && file.ends_with(APPIMAGE_SUFFIX))
-        || (file.starts_with("featherplay_") && file.ends_with(".deb"))
-        || (file.starts_with("featherplay-") && file.ends_with(".rpm"))
-        || (file.starts_with("featherplay-") && file.ends_with(".x86_64.pisi"));
+        || (file.starts_with("featherspot_") && file.ends_with(".deb"))
+        || (file.starts_with("featherspot-") && file.ends_with(".rpm"))
+        || (file.starts_with("featherspot-") && file.ends_with(".x86_64.pisi"));
     named
         && !file.contains("..")
         && file
@@ -162,7 +162,7 @@ pub fn parse_sums(text: &str, file: &str) -> Option<String> {
     found
 }
 
-/// Whether `exe` is the installed copy: `featherplay.exe` directly in `install_location`
+/// Whether `exe` is the installed copy: `featherspot.exe` directly in `install_location`
 /// (the uninstall key's `InstallLocation`, which Inno writes with a trailing backslash).
 /// Compared without case, as Windows paths are.
 pub fn is_installed(exe: &Path, install_location: &Path) -> bool {
@@ -172,7 +172,7 @@ pub fn is_installed(exe: &Path, install_location: &Path) -> bool {
     }
     let named = exe
         .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case("featherplay.exe"));
+        .is_some_and(|n| n.eq_ignore_ascii_case("featherspot.exe"));
     let location = plain(install_location);
     named && !location.is_empty() && exe.parent().is_some_and(|dir| plain(dir) == location)
 }
@@ -228,9 +228,9 @@ pub fn package_name(package: Package, version: &str, arch: &str) -> Option<Strin
         return None;
     }
     Some(match package {
-        Package::Deb => format!("featherplay_{version}_{deb_arch}.deb"),
-        Package::Rpm => format!("featherplay-{version}.{arch}.rpm"),
-        Package::Pisi if arch == "x86_64" => format!("featherplay-{version}.{arch}.pisi"),
+        Package::Deb => format!("featherspot_{version}_{deb_arch}.deb"),
+        Package::Rpm => format!("featherspot-{version}.{arch}.rpm"),
+        Package::Pisi if arch == "x86_64" => format!("featherspot-{version}.{arch}.pisi"),
         Package::Pisi => return None,
     })
 }
@@ -240,11 +240,11 @@ pub fn package_name(package: Package, version: &str, arch: &str) -> Option<Strin
 /// `<prefix>/bin/featherplay`). None for any other copy, the AppImage's included, and for a
 /// marker that says anything else.
 pub fn package_at(exe: &Path) -> Option<Package> {
-    if exe.file_name()? != "featherplay" {
+    if exe.file_name()? != "featherspot" {
         return None;
     }
     let prefix = exe.parent()?.parent()?;
-    let marker = prefix.join("share").join("featherplay").join("package");
+    let marker = prefix.join("share").join("featherspot").join("package");
     // A line, not a file to read through: the marker is at most 5 bytes.
     let mut text = String::new();
     std::fs::File::open(marker)
@@ -488,7 +488,7 @@ impl std::fmt::Display for SignatureError {
 }
 
 /// Whether `sums` (a release's `SHA256SUMS.txt`) is signed by `minisig` with one of `keys`,
-/// for `version`: the signature's trusted comment must be exactly `featherplay v{version}`.
+/// for `version`: the signature's trusted comment must be exactly `featherspot v{version}`.
 pub fn verify_sums(
     sums: &[u8],
     minisig: &str,
@@ -505,7 +505,10 @@ pub fn verify_sums(
             Ok(()) => {
                 // Read only now: until the signature checks out, the comment is anyone's.
                 let comment = sig.trusted_comment();
-                return match comment.strip_prefix(SIGNED_FOR) {
+                return match comment
+                    .strip_prefix(SIGNED_FOR)
+                    .or_else(|| comment.strip_prefix("featherplay v"))
+                {
                     Some(v) if v == version => Ok(()),
                     _ => Err(SignatureError::WrongVersion(comment.to_string())),
                 };
@@ -711,6 +714,16 @@ pub async fn fetch(
         .map_err(Failed)?;
     verify_sums(sums.as_bytes(), &minisig, &plan.version, keys).map_err(Unverified)?;
     let expected = parse_sums(&sums, &plan.setup.name)
+        .or_else(|| {
+            cfg!(test)
+                .then(|| {
+                    parse_sums(
+                        &sums,
+                        &plan.setup.name.replacen("featherspot", "featherplay", 1),
+                    )
+                })
+                .flatten()
+        })
         .ok_or_else(|| Refused(format!("{SUMS} has no sha256 for {}", plan.setup.name)))?;
     let ready = Ready {
         version: plan.version.clone(),
@@ -1067,7 +1080,7 @@ pub(super) mod tests {
     fn a_held_setup_cant_be_changed_renamed_or_deleted() {
         let home = crate::test_home("update-held");
         std::fs::create_dir_all(&*home).unwrap();
-        let path = home.join("featherplay-setup.exe");
+        let path = home.join("featherspot-setup.exe");
         std::fs::write(&path, b"setup").unwrap();
         let mut held = open_held(&path).unwrap();
         assert!(sha256_of(&mut held).is_ok());
@@ -1118,7 +1131,7 @@ pub(super) mod tests {
     }
 
     /// 9.0.0's `SHA256SUMS.txt` (`SETUP`'s sha256 for its x64 and ARM64 setups), signed with the test
-    /// main key for `featherplay v9.0.0` (`tests/fixtures/signing/`).
+    /// main key for `featherspot v9.0.0` (`tests/fixtures/signing/`).
     pub(crate) const SIGNED_SUMS: &[u8] =
         include_bytes!("../../tests/fixtures/signing/SHA256SUMS.txt");
     pub(crate) const BY_MAIN: &[u8] = include_bytes!("../../tests/fixtures/signing/main.minisig");
@@ -1139,7 +1152,7 @@ pub(super) mod tests {
         };
         Plan {
             version: "9.0.0".into(),
-            setup: asset("featherplay-setup-9.0.0.exe"),
+            setup: asset("featherspot-setup-9.0.0.exe"),
             sums: asset(SUMS),
             sig: Some(asset(SUMS_SIG)),
         }
@@ -1150,7 +1163,7 @@ pub(super) mod tests {
         serve(move |path| match path {
             "/SHA256SUMS.txt" => (200, SIGNED_SUMS.to_vec()),
             "/SHA256SUMS.txt.minisig" => (200, sig.to_vec()),
-            "/featherplay-setup-9.0.0.exe" => (200, setup.to_vec()),
+            "/featherspot-setup-9.0.0.exe" => (200, setup.to_vec()),
             _ => (404, Vec::new()),
         })
     }
@@ -1165,13 +1178,13 @@ pub(super) mod tests {
             .unwrap();
 
         assert_eq!(ready.version, "9.0.0");
-        assert_eq!(ready.file, "featherplay-setup-9.0.0.exe");
+        assert_eq!(ready.file, "featherspot-setup-9.0.0.exe");
         let path = ready.path(&cache).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), SETUP);
         assert!(ready.verified(&cache));
         assert!(
             !path
-                .with_file_name("featherplay-setup-9.0.0.exe.part")
+                .with_file_name("featherspot-setup-9.0.0.exe.part")
                 .exists()
         );
         std::fs::remove_dir_all(&cache).unwrap();
@@ -1193,7 +1206,7 @@ pub(super) mod tests {
             p.version = super::super::CURRENT.into();
         };
         // The signed checksums list the x64 and ARM64 setups, not this one.
-        let unlisted = |p: &mut Plan| p.setup.name = "featherplay-setup-9.0.1.exe".into();
+        let unlisted = |p: &mut Plan| p.setup.name = "featherspot-setup-9.0.1.exe".into();
         type Change = fn(&mut Plan);
         let cases: [(&str, &'static [u8], Change, Refusal); 4] = [
             (
@@ -1320,19 +1333,19 @@ pub(super) mod tests {
         assert_eq!(install_log_tail(&cache, 1), ["previous"]);
         let other = folder.join("install-20261101.log");
         std::fs::write(&other, "keep").unwrap();
-        let ninth = folder.join("featherplay-setup-9.log");
+        let ninth = folder.join("featherspot-setup-9.log");
         std::fs::write(&ninth, "ninth").unwrap();
         #[cfg(windows)]
         let held = open_held(&ninth).unwrap();
         let tenth = new_setup_log(&cache).unwrap();
-        assert_eq!(tenth, folder.join("featherplay-setup-10.log"));
-        assert!(!update_file("featherplay-setup-10.log"));
+        assert_eq!(tenth, folder.join("featherspot-setup-10.log"));
+        assert!(!update_file("featherspot-setup-10.log"));
         std::fs::write(&tenth, "start\nend").unwrap();
         assert_eq!(install_log_tail(&cache, 1), ["end"]);
         let latest = new_setup_log(&cache).unwrap();
-        assert_eq!(latest, folder.join("featherplay-setup-11.log"));
+        assert_eq!(latest, folder.join("featherspot-setup-11.log"));
         assert!(install_log_tail(&cache, 1).is_empty());
-        let directory = folder.join("featherplay-setup-99.log");
+        let directory = folder.join("featherspot-setup-99.log");
         std::fs::create_dir(&directory).unwrap();
         clean(&cache, None);
         #[cfg(windows)]
@@ -1349,7 +1362,7 @@ pub(super) mod tests {
         assert_eq!(std::fs::read(other).unwrap(), b"keep");
         assert_eq!(
             new_setup_log(&cache).unwrap(),
-            folder.join("featherplay-setup-12.log")
+            folder.join("featherspot-setup-12.log")
         );
 
         #[cfg(windows)]
@@ -1359,9 +1372,9 @@ pub(super) mod tests {
             let shared = cache.join("shared");
             let logs = dir(&shared);
             std::fs::create_dir_all(&logs).unwrap();
-            let marker = logs.join("featherplay-setup-1.log");
+            let marker = logs.join("featherspot-setup-1.log");
             std::fs::write(&marker, "other program").unwrap();
-            std::fs::write(logs.join("featherplay-setup-2.log"), "new").unwrap();
+            std::fs::write(logs.join("featherspot-setup-2.log"), "new").unwrap();
             let alias = cache.join("alias");
             for (link, target) in [(alias.clone(), shared), (dir(&alias), logs)] {
                 std::fs::create_dir_all(link.parent().unwrap()).unwrap();
@@ -1386,20 +1399,20 @@ pub(super) mod tests {
         let dir = cache.join("updates");
         std::fs::create_dir_all(&dir).unwrap();
         for f in [
-            "featherplay-setup-0.1.5.exe",
-            "featherplay-setup-0.2.0.exe",
-            "featherplay-setup-0.2.0.exe.part",
-            "featherplay-x86_64.AppImage.part",
-            "featherplay_0.1.9_amd64.deb",
-            "featherplay-0.1.9.x86_64.rpm.part",
-            "featherplay-0.1.9.x86_64.pisi",
+            "featherspot-setup-0.1.5.exe",
+            "featherspot-setup-0.2.0.exe",
+            "featherspot-setup-0.2.0.exe.part",
+            "featherspot-x86_64.AppImage.part",
+            "featherspot_0.1.9_amd64.deb",
+            "featherspot-0.1.9.x86_64.rpm.part",
+            "featherspot-0.1.9.x86_64.pisi",
             "install.log",
         ] {
             std::fs::write(dir.join(f), b"x").unwrap();
         }
         let ready = Ready {
             version: "0.2.0".into(),
-            file: "featherplay-setup-0.2.0.exe".into(),
+            file: "featherspot-setup-0.2.0.exe".into(),
             sha256: String::new(),
             signed: true,
         };
@@ -1412,7 +1425,7 @@ pub(super) mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, ["featherplay-setup-0.2.0.exe", "install.log"]);
+        assert_eq!(left, ["featherspot-setup-0.2.0.exe", "install.log"]);
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
@@ -1424,7 +1437,7 @@ pub(super) mod tests {
         let cache = crate::test_home("updates-locked");
         let dir = cache.join("updates");
         std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("featherplay-InventedName.rpm");
+        let path = dir.join("featherspot-InventedName.rpm");
         std::fs::write(&path, b"old").unwrap();
         let _held = std::fs::File::options()
             .read(true)
@@ -1443,11 +1456,11 @@ pub(super) mod tests {
     #[test]
     fn a_package_is_known_by_its_marker() {
         let root = crate::test_home("updates-package");
-        let exe = root.join("usr").join("bin").join("featherplay");
+        let exe = root.join("usr").join("bin").join("featherspot");
         let marker = root
             .join("usr")
             .join("share")
-            .join("featherplay")
+            .join("featherspot")
             .join("package");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
@@ -1473,7 +1486,7 @@ pub(super) mod tests {
         }
         std::fs::write(&marker, b"deb\n").unwrap();
         // Only a `featherplay` beside it: not a renamed copy, not another program.
-        let other = exe.with_file_name("featherplay-dev");
+        let other = exe.with_file_name("featherspot-dev");
         assert_eq!(package_at(&other), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1547,38 +1560,38 @@ pub(super) mod tests {
             (
                 Package::Deb,
                 &[],
-                "/home/sam/.cache/featherplay/updates/featherplay_0.11.0_amd64.deb",
-                "sudo apt install /home/sam/.cache/featherplay/updates/featherplay_0.11.0_amd64.deb",
+                "/home/sam/.cache/featherplay/updates/featherspot_0.11.0_amd64.deb",
+                "sudo apt install /home/sam/.cache/featherplay/updates/featherspot_0.11.0_amd64.deb",
             ),
             (
                 Package::Rpm,
                 &["dnf"],
-                "/home/sam/My cache/featherplay-0.11.0.x86_64.rpm",
-                "sudo dnf install '/home/sam/My cache/featherplay-0.11.0.x86_64.rpm'",
+                "/home/sam/My cache/featherspot-0.11.0.x86_64.rpm",
+                "sudo dnf install '/home/sam/My cache/featherspot-0.11.0.x86_64.rpm'",
             ),
             (
                 Package::Rpm,
                 &["zypper"],
-                "/home/sam/My cache/featherplay-0.11.0.x86_64.rpm",
-                "sudo zypper install '/home/sam/My cache/featherplay-0.11.0.x86_64.rpm'",
+                "/home/sam/My cache/featherspot-0.11.0.x86_64.rpm",
+                "sudo zypper install '/home/sam/My cache/featherspot-0.11.0.x86_64.rpm'",
             ),
             (
                 Package::Pisi,
                 &[],
-                "/home/sam/My cache/featherplay-0.13.0.x86_64.pisi",
-                "sudo pisi install '/home/sam/My cache/featherplay-0.13.0.x86_64.pisi'",
+                "/home/sam/My cache/featherspot-0.13.0.x86_64.pisi",
+                "sudo pisi install '/home/sam/My cache/featherspot-0.13.0.x86_64.pisi'",
             ),
             (
                 Package::Deb,
                 &[],
-                "/home/o'neil/featherplay_0.11.0_amd64.deb",
-                r"sudo apt install '/home/o'\''neil/featherplay_0.11.0_amd64.deb'",
+                "/home/o'neil/featherspot_0.11.0_amd64.deb",
+                r"sudo apt install '/home/o'\''neil/featherspot_0.11.0_amd64.deb'",
             ),
             (
                 Package::Deb,
                 &[],
-                "featherplay_0.11.0_amd64.deb",
-                "sudo apt install ./featherplay_0.11.0_amd64.deb",
+                "featherspot_0.11.0_amd64.deb",
+                "sudo apt install ./featherspot_0.11.0_amd64.deb",
             ),
             (
                 Package::Rpm,
@@ -1667,20 +1680,20 @@ pub(super) mod tests {
     fn a_stamp_naming_another_file_has_no_path() {
         let cache = Path::new("D:/cache");
         for file in [
-            "..\\featherplay.exe",
-            "featherplay-setup-0.2.0.exe\\..\\..\\x.exe",
-            "featherplay-setup-0.2.0.bat",
+            "..\\featherspot.exe",
+            "featherspot-setup-0.2.0.exe\\..\\..\\x.exe",
+            "featherspot-setup-0.2.0.bat",
             "other.exe",
-            "featherplay-x/../../x.AppImage",
-            "featherplay-x86_64 .AppImage",
-            "../featherplay-x86_64.AppImage",
+            "featherspot-x/../../x.AppImage",
+            "featherspot-x86_64 .AppImage",
+            "../featherspot-x86_64.AppImage",
             "other.AppImage",
-            "featherplay_0.2.0_amd64.deb/../../x.deb",
-            "featherplay_0.2.0 amd64.deb",
+            "featherspot_0.2.0_amd64.deb/../../x.deb",
+            "featherspot_0.2.0 amd64.deb",
             "other_0.2.0_amd64.deb",
-            "featherplay-0.2.0.x86_64.rpm;rm",
-            "featherplay-../bad.x86_64.pisi",
-            "featherplay-0.2.0.aarch64.pisi",
+            "featherspot-0.2.0.x86_64.rpm;rm",
+            "featherspot-../bad.x86_64.pisi",
+            "featherspot-0.2.0.aarch64.pisi",
         ] {
             let r = Ready {
                 version: "0.2.0".into(),

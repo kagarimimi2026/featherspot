@@ -89,8 +89,8 @@ jobs:
           FEATHERPLAY_HOME="$RUNNER_TEMP/rig-harness-home" cargo nextest run --locked -p featherspot --features perf-harness -E 'test(/^perf::/)'
           cargo build -p featherspot --features perf-harness
           mkdir -p "$RUNNER_TEMP/rig/bin"
-          cp target/debug/featherplay "$RUNNER_TEMP/rig/bin/featherplay"
-          echo "FEATHERPLAY_BIN=$RUNNER_TEMP/rig/bin/featherplay" >>"$GITHUB_ENV"
+          cp target/debug/featherspot "$RUNNER_TEMP/rig/bin/featherspot"
+          echo "FEATHERPLAY_BIN=$RUNNER_TEMP/rig/bin/featherspot" >>"$GITHUB_ENV"
 
       - name: Session
         run: scripts/rig/desktop/session.sh start
