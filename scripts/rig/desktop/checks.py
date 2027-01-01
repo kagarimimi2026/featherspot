@@ -32,7 +32,7 @@ MENU = "com.canonical.dbusmenu"
 
 # The tray menu's entries (crates/platform/src/linux/tray.rs), with a song playing; Like
 # reads Liked for a liked song.
-TRAY_ENTRIES = ["Pause", "Previous", "Next", ("Like", "Liked"), "Not for me", "Show featherplay", "Quit"]
+TRAY_ENTRIES = ["Pause", "Previous", "Next", ("Like", "Liked"), "Not for me", "Show featherspot", "Quit"]
 
 
 def fail(msg):
@@ -96,7 +96,7 @@ def wait_step(args):
 
 
 def player(bus, pid):
-    name = f"org.mpris.MediaPlayer2.featherplay.instance{pid}"
+    name = f"org.mpris.MediaPlayer2.featherspot.instance{pid}"
     obj = until(lambda: bus.get_object(name, MPRIS_PATH), 30)
     if not obj:
         fail(f"no {name} on the session bus")
