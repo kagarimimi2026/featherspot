@@ -10,14 +10,17 @@ use std::collections::HashMap;
 use std::pin::Pin;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use featherplay_core::model::Track as ModelTrack;
 use futures_core::Stream;
-use librespot_core::Session;
 use librespot_core::dealer::Subscription;
 use librespot_core::dealer::manager::Reply;
-use librespot_core::dealer::protocol::{Command, Message};
+use librespot_core::dealer::protocol::{Command, Message, TransferOptions};
+use librespot_core::spclient::TransferRequest;
+use librespot_core::{Session, SpotifyId, SpotifyUri};
+use librespot_metadata::{Metadata, Track as LsTrack};
 use librespot_protocol::connect::{
-    Capabilities, Cluster, Device, DeviceInfo, MemberType, PrivateDeviceInfo, PutStateReason,
-    PutStateRequest, SetVolumeCommand,
+    Capabilities, Cluster, ClusterUpdate, Device, DeviceInfo, MemberType, PrivateDeviceInfo,
+    PutStateReason, PutStateRequest, SetVolumeCommand,
 };
 use librespot_protocol::devices::DeviceType;
 use librespot_protocol::player::{
@@ -50,8 +53,30 @@ pub struct ConnectSnapshot {
     pub repeat_track: bool,
 }
 
-/// Remote playback command received from another Spotify Connect client.
-#[derive(Clone, Debug, PartialEq)]
+/// A Spotify Connect device visible in the user's Connect cluster.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectDevice {
+    pub id: String,
+    pub name: String,
+    /// Human-readable device category (e.g. `"Computer"`, `"Smartphone"`, `"Speaker"`).
+    pub kind: String,
+    pub is_active: bool,
+    pub is_self: bool,
+}
+
+/// Playback handoff received when another Spotify client transfers playback to `featherspot`.
+#[derive(Clone, Debug)]
+pub struct ConnectTransfer {
+    pub tracks: Vec<ModelTrack>,
+    pub position: Duration,
+    pub playing: bool,
+    pub shuffle: Option<bool>,
+    pub repeat_context: Option<bool>,
+    pub repeat_track: Option<bool>,
+}
+
+/// Remote playback command or cluster update received from Spotify Connect.
+#[derive(Clone, Debug)]
 pub enum ConnectCommand {
     Play,
     Pause,
@@ -59,12 +84,25 @@ pub enum ConnectCommand {
     Previous,
     SeekTo(Duration),
     SetShuffle(bool),
-    SetRepeat { context: bool, track: bool },
+    SetRepeat {
+        context: bool,
+        track: bool,
+    },
     SetVolume(f32),
+    /// Updated list of available Spotify Connect devices in the cluster.
+    Devices(Vec<ConnectDevice>),
+    /// Another Spotify client transferred playback to `featherspot`.
+    Transfer(ConnectTransfer),
+    /// Another Spotify Connect device took over active playback.
+    Yielded,
 }
 
 enum Control {
     Update(ConnectSnapshot),
+    Transfer {
+        target_id: String,
+        position_ms: Option<u64>,
+    },
     Shutdown,
 }
 
@@ -89,6 +127,15 @@ impl SpotifyConnect {
     /// Queues a playback state update for Spotify Connect.
     pub fn update(&self, snapshot: ConnectSnapshot) {
         let _ = self.tx.send(Control::Update(snapshot));
+    }
+
+    /// Requests Spotify Connect playback transfer to `target_device_id`, optionally flushing
+    /// the latest playback position (`position_ms`) immediately beforehand.
+    pub fn transfer(&self, target_device_id: String, position_ms: Option<u64>) {
+        let _ = self.tx.send(Control::Transfer {
+            target_id: target_device_id,
+            position_ms,
+        });
     }
 
     /// Marks the device inactive and closes the Dealer connection.
@@ -238,6 +285,7 @@ fn build_put_state(
         supported_types: vec!["audio/track".into(), "audio/episode".into()],
         command_acks: true,
         supports_playlist_v2: true,
+        supports_transfer_command: true,
         supports_command_request: true,
         supports_set_options_command: true,
         supports_gzip_pushes: true,
@@ -400,6 +448,106 @@ async fn next_sub(sub: &mut Subscription) -> Option<Message> {
     std::future::poll_fn(|cx| Pin::new(&mut *sub).poll_next(cx)).await
 }
 
+fn device_type_label(kind: DeviceType) -> &'static str {
+    match kind {
+        DeviceType::COMPUTER => "Computer",
+        DeviceType::TABLET => "Tablet",
+        DeviceType::SMARTPHONE => "Smartphone",
+        DeviceType::SPEAKER => "Speaker",
+        DeviceType::TV => "TV",
+        DeviceType::AVR => "Receiver",
+        DeviceType::STB => "Set-top box",
+        DeviceType::AUDIO_DONGLE => "Audio dongle",
+        DeviceType::GAME_CONSOLE => "Game console",
+        DeviceType::CAST_VIDEO | DeviceType::CAST_AUDIO => "Cast",
+        DeviceType::AUTOMOBILE => "Car",
+        DeviceType::SMARTWATCH => "Watch",
+        DeviceType::CHROMEBOOK => "Chromebook",
+        _ => "Device",
+    }
+}
+
+fn devices_from_cluster(cluster: &Cluster, self_id: &str) -> Vec<ConnectDevice> {
+    let mut devices: Vec<ConnectDevice> = cluster
+        .device
+        .iter()
+        .filter_map(|(id, info)| {
+            let hidden = info
+                .capabilities
+                .as_ref()
+                .is_some_and(|c| c.hidden || c.connect_disabled);
+            if hidden || info.name.is_empty() {
+                return None;
+            }
+            let dev_id = if info.device_id.is_empty() {
+                id.clone()
+            } else {
+                info.device_id.clone()
+            };
+            let is_self = dev_id == self_id || id == self_id;
+            let is_active = !cluster.active_device_id.is_empty()
+                && (cluster.active_device_id == dev_id || cluster.active_device_id == *id);
+            let kind = info
+                .device_type
+                .enum_value()
+                .map_or("Device", device_type_label)
+                .to_owned();
+            Some(ConnectDevice {
+                id: dev_id,
+                name: info.name.clone(),
+                kind,
+                is_active,
+                is_self,
+            })
+        })
+        .collect();
+    devices.sort_by(|a, b| {
+        b.is_self
+            .cmp(&a.is_self)
+            .then_with(|| b.is_active.cmp(&a.is_active))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    devices
+}
+
+fn parse_spotify_track_uri(uri: &str) -> Option<String> {
+    let id = uri.strip_prefix("spotify:track:")?;
+    crate::is_spotify_id(id).then(|| id.to_owned())
+}
+
+fn extract_context_track_id(
+    track: &librespot_protocol::context_track::ContextTrack,
+) -> Option<String> {
+    if let Some(uri) = track.uri.as_deref()
+        && let Some(id) = parse_spotify_track_uri(uri)
+    {
+        return Some(id);
+    }
+    if let Some(gid) = track.gid.as_deref()
+        && let Ok(sp_id) = SpotifyId::from_raw(gid)
+        && let Ok(b62) = sp_id.to_base62()
+    {
+        return Some(b62);
+    }
+    None
+}
+
+async fn resolve_transfer_tracks(session: &Session, ids: &[String]) -> Vec<ModelTrack> {
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids.iter().take(25) {
+        let Ok(sp_id) = SpotifyId::from_base62(id) else {
+            continue;
+        };
+        let uri = SpotifyUri::Track { id: sp_id };
+        if let Ok(ls) = LsTrack::get(session, &uri).await
+            && let Some(track) = crate::spclient::ls_track_to_model(ls)
+        {
+            out.push(track);
+        }
+    }
+    out
+}
+
 fn extract_connection_id(msg: &Message) -> Option<String> {
     msg.headers
         .iter()
@@ -434,6 +582,16 @@ async fn run_connect(
             return;
         }
     };
+    let mut cluster_sub = match session
+        .dealer()
+        .add_listen_for("hm://connect-state/v1/cluster")
+    {
+        Ok(sub) => sub,
+        Err(e) => {
+            log::warn!("Spotify Connect: failed to subscribe to cluster: {e}");
+            return;
+        }
+    };
     let mut req_rx = match session
         .dealer()
         .add_handle_for("hm://connect-state/v1/player/command")
@@ -458,8 +616,20 @@ async fn run_connect(
     let mut last_cmd: Option<LastCommand> = None;
     let mut last_put = Instant::now() - MIN_PUT_INTERVAL;
     let mut pending_reason: Option<PutStateReason> = None;
+    let mut last_devices: Vec<ConnectDevice> = Vec::new();
+    let mut last_cluster_playback: Option<(String, u64, bool)> = None;
     let flush_sleep = tokio::time::sleep(Duration::from_secs(3600));
     tokio::pin!(flush_sleep);
+
+    let emit_cluster = |cluster: &Cluster,
+                        last_devices: &mut Vec<ConnectDevice>,
+                        cmd_tx: &mpsc::UnboundedSender<ConnectCommand>| {
+        let next = devices_from_cluster(cluster, session.device_id());
+        if next != *last_devices {
+            *last_devices = next.clone();
+            let _ = cmd_tx.send(ConnectCommand::Devices(next));
+        }
+    };
 
     loop {
         tokio::select! {
@@ -483,15 +653,21 @@ async fn run_connect(
                         last_cmd.as_ref(),
                     );
                     last_put = Instant::now();
-                    if let Err(e) = session.spclient().put_connect_state_request(&req).await {
-                        log::warn!("Spotify Connect: initial put_state failed: {e}");
-                        pending_reason = Some(reason);
-                        flush_sleep.as_mut().reset(tokio::time::Instant::now() + RATE_LIMIT_RETRY);
-                    } else {
-                        log::info!("Spotify Connect: registered as '{device_name}'");
-                        pending_reason = None;
-                        if let Some(snap) = latest.clone() {
-                            published = Some(Published { snapshot: snap, at: last_put });
+                    match session.spclient().put_connect_state_request(&req).await {
+                        Err(e) => {
+                            log::warn!("Spotify Connect: initial put_state failed: {e}");
+                            pending_reason = Some(reason);
+                            flush_sleep.as_mut().reset(tokio::time::Instant::now() + RATE_LIMIT_RETRY);
+                        }
+                        Ok(bytes) => {
+                            log::info!("Spotify Connect: registered as '{device_name}'");
+                            if let Ok(cluster) = Cluster::parse_from_bytes(&bytes) {
+                                emit_cluster(&cluster, &mut last_devices, &cmd_tx);
+                            }
+                            pending_reason = None;
+                            if let Some(snap) = latest.clone() {
+                                published = Some(Published { snapshot: snap, at: last_put });
+                            }
                         }
                     }
                 }
@@ -502,20 +678,174 @@ async fn run_connect(
                     let _ = cmd_tx.send(ConnectCommand::SetVolume(spirc_to_volume(cmd.volume)));
                 }
             }
+            msg = next_sub(&mut cluster_sub) => {
+                let Some(msg) = msg else { break; };
+                if let Ok(update) = Message::from_raw::<ClusterUpdate>(msg)
+                    && let Some(cluster) = update.cluster.as_ref()
+                {
+                    emit_cluster(cluster, &mut last_devices, &cmd_tx);
+                    if let Some(ps) = cluster.player_state.as_ref()
+                        && let Some(track) = ps.track.as_ref()
+                        && let Some(id) = parse_spotify_track_uri(&track.uri)
+                    {
+                        let base_pos = ps.position_as_of_timestamp.max(0) as u64;
+                        let elapsed = if ps.is_playing && !ps.is_paused && ps.timestamp > 0 {
+                            now_ms().saturating_sub(ps.timestamp as u64)
+                        } else {
+                            0
+                        };
+                        last_cluster_playback =
+                            Some((id, base_pos.saturating_add(elapsed), ps.is_playing && !ps.is_paused));
+                    }
+                    if active
+                        && !cluster.active_device_id.is_empty()
+                        && cluster.active_device_id != session.device_id()
+                    {
+                        active = false;
+                        let _ = cmd_tx.send(ConnectCommand::Yielded);
+                    }
+                }
+            }
             req = req_rx.recv() => {
                 let Some((request, reply_tx)) = req else { break; };
-                let actions = translate_command(&request.command);
-                if actions.is_empty() {
-                    let _ = reply_tx.send(Reply::Unanswered);
-                } else {
-                    last_cmd = Some(LastCommand {
-                        device_id: request.sent_by_device_id,
-                        message_id: request.message_id,
-                    });
-                    for action in actions {
-                        let _ = cmd_tx.send(action);
+                log::info!(
+                    "Spotify Connect: incoming command '{}' from {}",
+                    request.command,
+                    request.sent_by_device_id
+                );
+                match &request.command {
+                    Command::Transfer(tcmd) => {
+                        let mut track_ids: Vec<String> = Vec::new();
+                        let mut position_ms: u64 = 0;
+                        let mut playing = true;
+                        let mut shuffle = None;
+                        let mut repeat_context = None;
+                        let mut repeat_track = None;
+
+                        if let Some(data) = &tcmd.data {
+                            if let Some(opts) = data.options.as_ref() {
+                                shuffle = opts.shuffling_context;
+                                repeat_context = opts.repeating_context;
+                                repeat_track = opts.repeating_track;
+                            }
+                            if let Some(pb) = data.playback.as_ref() {
+                                let paused = pb.is_paused.unwrap_or(false);
+                                playing = !paused;
+                                let base_pos = pb.position_as_of_timestamp.unwrap_or(0).max(0) as u64;
+                                let elapsed = if !paused
+                                    && let Some(ts) = pb.timestamp
+                                    && ts > 0
+                                {
+                                    now_ms().saturating_sub(ts as u64)
+                                } else {
+                                    0
+                                };
+                                position_ms = base_pos.saturating_add(elapsed);
+                                if let Some(cur) = pb.current_track.as_ref()
+                                    && let Some(id) = extract_context_track_id(cur)
+                                {
+                                    track_ids.push(id);
+                                }
+                            }
+                            if let Some(q) = data.queue.as_ref() {
+                                for item in &q.tracks {
+                                    if let Some(id) = extract_context_track_id(item)
+                                        && !track_ids.contains(&id)
+                                    {
+                                        track_ids.push(id);
+                                    }
+                                }
+                            }
+                        }
+                        if track_ids.is_empty()
+                            && let Some((id, pos, is_playing)) = last_cluster_playback.clone()
+                        {
+                            track_ids.push(id);
+                            if position_ms == 0 {
+                                position_ms = pos;
+                            }
+                            playing = is_playing;
+                        }
+
+                        last_cmd = Some(LastCommand {
+                            device_id: request.sent_by_device_id.clone(),
+                            message_id: request.message_id,
+                        });
+                        active = true;
+                        started_playing_at = now_ms();
+                        let _ = reply_tx.send(Reply::Success);
+
+                        let tracks = resolve_transfer_tracks(&session, &track_ids).await;
+                        log::info!(
+                            "Spotify Connect: transfer resolved {}/{} tracks (pos={}ms, playing={})",
+                            tracks.len(),
+                            track_ids.len(),
+                            position_ms,
+                            playing
+                        );
+                        let _ = cmd_tx.send(ConnectCommand::Transfer(ConnectTransfer {
+                            tracks,
+                            position: Duration::from_millis(position_ms),
+                            playing,
+                            shuffle,
+                            repeat_context,
+                            repeat_track,
+                        }));
                     }
-                    let _ = reply_tx.send(Reply::Success);
+                    Command::Play(pcmd) => {
+                        let mut track_ids: Vec<String> = Vec::new();
+                        if let Some(uri) = pcmd
+                            .options
+                            .skip_to
+                            .as_ref()
+                            .and_then(|s| s.track_uri.as_deref())
+                            && let Some(id) = parse_spotify_track_uri(uri)
+                        {
+                            track_ids.push(id);
+                        }
+                        if track_ids.is_empty()
+                            && let Some(uri) = pcmd.context.uri.as_deref()
+                            && let Some(id) = parse_spotify_track_uri(uri)
+                        {
+                            track_ids.push(id);
+                        }
+                        if track_ids.is_empty() {
+                            let _ = reply_tx.send(Reply::Unanswered);
+                        } else {
+                            last_cmd = Some(LastCommand {
+                                device_id: request.sent_by_device_id.clone(),
+                                message_id: request.message_id,
+                            });
+                            active = true;
+                            started_playing_at = now_ms();
+                            let _ = reply_tx.send(Reply::Success);
+                            let tracks = resolve_transfer_tracks(&session, &track_ids).await;
+                            let pos_ms = pcmd.options.seek_to.unwrap_or(0).max(0) as u64;
+                            let _ = cmd_tx.send(ConnectCommand::Transfer(ConnectTransfer {
+                                tracks,
+                                position: Duration::from_millis(pos_ms),
+                                playing: !pcmd.options.initially_paused.unwrap_or(false),
+                                shuffle: None,
+                                repeat_context: None,
+                                repeat_track: None,
+                            }));
+                        }
+                    }
+                    _ => {
+                        let actions = translate_command(&request.command);
+                        if actions.is_empty() {
+                            let _ = reply_tx.send(Reply::Unanswered);
+                        } else {
+                            last_cmd = Some(LastCommand {
+                                device_id: request.sent_by_device_id,
+                                message_id: request.message_id,
+                            });
+                            for action in actions {
+                                let _ = cmd_tx.send(action);
+                            }
+                            let _ = reply_tx.send(Reply::Success);
+                        }
+                    }
                 }
             }
             () = &mut flush_sleep, if pending_reason.is_some() => {
@@ -586,6 +916,7 @@ async fn run_connect(
                                     }
                                     Ok(bytes) => {
                                         if let Ok(cluster) = Cluster::parse_from_bytes(&bytes) {
+                                            emit_cluster(&cluster, &mut last_devices, &cmd_tx);
                                             let ps = cluster.player_state.as_ref();
                                             log::info!(
                                                 "Spotify Connect: cluster active_device={} playing={} paused={} track={}",
@@ -599,6 +930,49 @@ async fn run_connect(
                                         published = Some(Published { snapshot: snap, at: now });
                                     }
                                 }
+                            }
+                        }
+                    }
+                    Some(Control::Transfer { target_id, position_ms }) => {
+                        if ready && !target_id.is_empty() {
+                            if active
+                                && target_id != session.device_id()
+                                && let Some(mut snap) = latest.clone()
+                            {
+                                if let Some(pos) = position_ms {
+                                    snap.position_ms = pos;
+                                }
+                                let req = build_put_state(
+                                    &session,
+                                    &device_name,
+                                    Some(&snap),
+                                    PutStateReason::PLAYER_STATE_CHANGED,
+                                    true,
+                                    started_playing_at,
+                                    last_cmd.as_ref(),
+                                );
+                                let _ = session.spclient().put_connect_state_request(&req).await;
+                            }
+                            let from = if active {
+                                session.device_id()
+                            } else {
+                                target_id.as_str()
+                            };
+                            let tr = TransferRequest {
+                                transfer_options: TransferOptions {
+                                    restore_paused: Some("resume".into()),
+                                    restore_position: None,
+                                    restore_track: None,
+                                    retain_session: None,
+                                },
+                            };
+                            if let Err(e) = session.spclient().transfer(from, &target_id, Some(&tr)).await {
+                                log::warn!("Spotify Connect: transfer to {target_id} failed: {e}");
+                            } else {
+                                if target_id != session.device_id() {
+                                    active = false;
+                                }
+                                log::info!("Spotify Connect: transferred playback to {target_id}");
                             }
                         }
                     }
@@ -701,5 +1075,50 @@ mod tests {
             track_uri("4cOdK2wGLETKBW3PvgPWqT", true),
             "spotify:episode:4cOdK2wGLETKBW3PvgPWqT"
         );
+    }
+
+    #[test]
+    fn devices_from_cluster_sorts_self_and_active_first_and_skips_hidden() {
+        let mut cluster = Cluster::new();
+        cluster.active_device_id = "dev-phone".into();
+        cluster.device.insert(
+            "dev-self".into(),
+            DeviceInfo {
+                device_id: "dev-self".into(),
+                name: "featherspot".into(),
+                device_type: EnumOrUnknown::new(DeviceType::COMPUTER),
+                ..Default::default()
+            },
+        );
+        cluster.device.insert(
+            "dev-phone".into(),
+            DeviceInfo {
+                device_id: "dev-phone".into(),
+                name: "Galaxy M34".into(),
+                device_type: EnumOrUnknown::new(DeviceType::SMARTPHONE),
+                ..Default::default()
+            },
+        );
+        cluster.device.insert(
+            "dev-hidden".into(),
+            DeviceInfo {
+                device_id: "dev-hidden".into(),
+                name: "Hidden".into(),
+                capabilities: MessageField::some(Capabilities {
+                    hidden: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+
+        let list = devices_from_cluster(&cluster, "dev-self");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "featherspot");
+        assert!(list[0].is_self);
+        assert!(!list[0].is_active);
+        assert_eq!(list[1].name, "Galaxy M34");
+        assert!(list[1].is_active);
+        assert_eq!(list[1].kind, "Smartphone");
     }
 }

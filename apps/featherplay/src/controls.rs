@@ -57,7 +57,7 @@ use std::mem::discriminant;
 use std::sync::Arc;
 
 use featherplay_controller::catalog::Source;
-use featherplay_controller::controller::{SleepState, SpeakersState, UiEvent};
+use featherplay_controller::controller::{ConnectDevice, SleepState, SpeakersState, UiEvent};
 use featherplay_core::model::{ArtistRef, LikeStatus, Track, TrackId};
 use featherplay_core::queue::EntryId;
 use rune::live::LiveValue;
@@ -88,6 +88,8 @@ pub(crate) struct Controls {
     order: order::Order,
     /// What stands beside the artist, on its way.
     beside: Box<beside::Way>,
+    /// Discovered Spotify Connect devices in the user's cluster.
+    pub(crate) connect_devices: Vec<ConnectDevice>,
     /// How wide the window was in the last view of the bar.
     window: Cell<f32>,
     /// The line on its way to another place.
@@ -294,6 +296,9 @@ pub(crate) fn event(s: &mut State, event: &UiEvent) {
         UiEvent::Silences(marks) => s.controls.silences.clone_from(marks),
         UiEvent::Sleep(timer) => panels::sleep_changed(s, *timer),
         UiEvent::Speakers(state) => panels::speakers_changed(s, state),
+        UiEvent::ConnectDevices(devices) => {
+            s.controls.connect_devices = devices.clone();
+        }
         UiEvent::Together(_) => panels::room_changed(s),
         UiEvent::Account { .. }
         | UiEvent::Identity(_)

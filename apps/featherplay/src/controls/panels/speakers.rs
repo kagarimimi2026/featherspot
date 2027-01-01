@@ -274,8 +274,39 @@ fn network(s: &State, list: &mut Vec<El>) {
     }
 }
 
+fn spotify_connect(s: &State, list: &mut Vec<El>) {
+    if s.controls.connect_devices.is_empty() {
+        return;
+    }
+    list.push(menu::sub(&s.look, "Spotify Connect"));
+    for device in &s.controls.connect_devices {
+        let detail = if device.is_self {
+            Some(s.tr("This device"))
+        } else {
+            Some(device.kind.clone())
+        };
+        let item = output_row(
+            s,
+            &format!("play-connect-{}", device.id),
+            &device.name,
+            device.is_active,
+            detail,
+        );
+        let device_id = device.id.clone();
+        let is_self = device.is_self;
+        list.push(item.on_entry(move |s: &mut State, _| {
+            s.send(Action::ConnectTransfer {
+                device_id: device_id.clone(),
+                is_self,
+            });
+            close(s);
+        }));
+    }
+}
+
 pub(super) fn view(s: &State) -> Vec<El> {
     let mut list = local(s);
+    spotify_connect(s, &mut list);
     if s.settings.find_speakers {
         network(s, &mut list);
     }
