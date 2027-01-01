@@ -229,6 +229,7 @@ fn start() {
 }
 
 #[cfg(not(target_os = "android"))]
+#[allow(dead_code)]
 fn start() {
     let _ = featherspot::main_entry();
 }

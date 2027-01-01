@@ -53,20 +53,16 @@ pub(crate) fn question(
     let list = format!("{key}-says");
     // As wide as the frame, so that no ring in it is cut.
     let says = crate::ui::scroll_fade(
-        low_scroll(&list)
-            .w(wide(window))
-            .mx(-PAD)
-            .px(PAD)
-            .gap(20.),
+        low_scroll(&list).w(wide(window)).mx(-PAD).px(PAD).gap(20.),
         rune::ScrollFade::strength(24.),
     )
     .scroll_margin(24.)
-        .on_focus_within_change(|_: &mut State, within, tx| {
-            if let Some(at) = tx.focused_path().filter(|_| within).map(str::to_owned) {
-                tx.scroll_into_view(at);
-            }
-        })
-        .children(says);
+    .on_focus_within_change(|_: &mut State, within, tx| {
+        if let Some(at) = tx.focused_path().filter(|_| within).map(str::to_owned) {
+            tx.scroll_into_view(at);
+        }
+    })
+    .children(says);
     panel(s, key, title, window)
         .shrink()
         .min_h(0.)

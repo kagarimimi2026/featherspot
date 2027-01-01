@@ -235,9 +235,7 @@ impl Transport {
                         .map(|t| featherplay_integrations::NowPlaying {
                             speed: p.speed,
                             ..featherplay_controller::controller::now_playing(
-                                t,
-                                p.playing,
-                                p.position,
+                                t, p.playing, p.position,
                             )
                         });
                     let state = np.as_ref().map_or_else(

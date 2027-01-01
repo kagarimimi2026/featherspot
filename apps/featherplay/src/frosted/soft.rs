@@ -103,8 +103,9 @@ impl Soft {
         }
         let new = self.open && self.there.value() == 0.;
         let opening = self.open && !self.there.open();
-        let seen =
-            seen && !cfg!(target_os = "android") && !(opening && by_keys && self.glides == Glides::Opens);
+        let seen = seen
+            && !cfg!(target_os = "android")
+            && !(opening && by_keys && self.glides == Glides::Opens);
         let end = usize::from(!self.open);
         let [there, way] = if self.from.is_some() {
             [OPENS[end]; 2]

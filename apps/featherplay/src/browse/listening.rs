@@ -299,7 +299,7 @@ pub(crate) fn view(s: &State, panel: bool, ink: Color, bottom: f32) -> El {
         8.,
     )
     .pt(TOP)
-        .pb(bottom + 16.);
+    .pb(bottom + 16.);
     // Equal flexible ends center a short description and yield completely
     // when the list is taller than the viewport.
     let list = if panel {

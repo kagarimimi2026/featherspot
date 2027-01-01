@@ -9,14 +9,14 @@ use super::bar::Places;
 use super::panels::{self, Panel, close};
 use super::volume;
 use super::words::Whys;
+#[cfg(not(target_os = "android"))]
+use crate::mini;
 use crate::ui::parts::button::On;
 use crate::ui::parts::choice::Turn;
 use crate::ui::parts::menu::{self, Row};
 use crate::ui::parts::pop::{self, Entry as _};
 use crate::ui::parts::{Can, Glyph, Say};
 use crate::ui::size::Class;
-#[cfg(not(target_os = "android"))]
-use crate::mini;
 use crate::{Page, State, rooms};
 
 /// How a mark on the song shows, in the bar and here.

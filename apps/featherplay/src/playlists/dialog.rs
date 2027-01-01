@@ -251,32 +251,32 @@ fn destinations(s: &State, (width, height): (f32, f32), d: &Dialog) -> El {
         rune::ScrollFade::strength(24.),
     )
     .scroll_margin(20.)
-        .h(d.opening_height)
-        .pb(LAST)
-        .child(
-            destination_button(s, NEW, &new, plus, None, None).on_entry(move |s, tx| {
-                if s.playlists.revision != revision {
-                    return;
-                }
-                if let Some(Dialog {
-                    source,
-                    mode: Mode::Add(songs),
-                    picks,
-                    ..
-                }) = s.playlists.dialog.take()
-                {
-                    let menu = if picks {
-                        Some("picked-add".to_owned())
-                    } else {
-                        menus::picker_button(s)
-                    };
-                    s.playlists.sheet.grow_from_picker(place, menu, tx);
-                    let art = first_cover(&songs);
-                    present(s, source, Mode::Create(songs), "", picks);
-                    s.playlists.sheet.art = art;
-                }
-            }),
-        );
+    .h(d.opening_height)
+    .pb(LAST)
+    .child(
+        destination_button(s, NEW, &new, plus, None, None).on_entry(move |s, tx| {
+            if s.playlists.revision != revision {
+                return;
+            }
+            if let Some(Dialog {
+                source,
+                mode: Mode::Add(songs),
+                picks,
+                ..
+            }) = s.playlists.dialog.take()
+            {
+                let menu = if picks {
+                    Some("picked-add".to_owned())
+                } else {
+                    menus::picker_button(s)
+                };
+                s.playlists.sheet.grow_from_picker(place, menu, tx);
+                let art = first_cover(&songs);
+                present(s, source, Mode::Create(songs), "", picks);
+                s.playlists.sheet.art = art;
+            }
+        }),
+    );
     match &d.library {
         Some(page) if page.rows.is_empty() && page.complete => {
             list = list.child(words(/* tr */ "No playlists yet"))

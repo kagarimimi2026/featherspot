@@ -117,21 +117,21 @@ impl Info {
             rune::ScrollFade::strength(12.),
         )
         .role("group")
-            .label(spoken)
-            .focusable(true)
-            .autofocus()
-            .no_focus_ring()
-            .on_key(move |s: &mut State, event, tx| {
-                let leave = event.key == Key::Tab
-                    && (!has_action || event.mods.shift || tx.focused() != Some("info-text"));
-                if leave {
-                    s.info = None;
-                }
-                leave || menu::page_key("info-text", event, tx)
-            })
-            .gap(9.)
-            .children(self.text.lines().map(paragraph))
-            .children(self.action);
+        .label(spoken)
+        .focusable(true)
+        .autofocus()
+        .no_focus_ring()
+        .on_key(move |s: &mut State, event, tx| {
+            let leave = event.key == Key::Tab
+                && (!has_action || event.mods.shift || tx.focused() != Some("info-text"));
+            if leave {
+                s.info = None;
+            }
+            leave || menu::page_key("info-text", event, tx)
+        })
+        .gap(9.)
+        .children(self.text.lines().map(paragraph))
+        .children(self.action);
         let card = float::surface(look, pop::CORNER)
             .key("info-card")
             .w(wide)
