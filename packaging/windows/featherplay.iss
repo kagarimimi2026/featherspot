@@ -9,7 +9,7 @@
   #error Pass /DAppVersion=x.y.z (build-installer.sh reads it from Cargo).
 #endif
 #ifndef ExeFile
-  #error Pass /DExeFile=<path to the release featherplay.exe>.
+  #error Pass /DExeFile=<path to the release featherspot.exe>.
 #endif
 ; The folder where apps/featherplay/build.rs put featherplay.ico (the exe's icon) and the
 ; wizard images installer-{small,panel}{,-light}.png: its OUT_DIR.
@@ -34,7 +34,7 @@
 ; The exe's architecture: x64 (the default) or arm64. Both setups share the AppId, so either
 ; one installs over the other in place. The x64 setup also installs on ARM64 Windows 11,
 ; which runs it under emulation: 0.1.0 users there update through it, and its asset name
-; stays featherplay-setup-<version>.exe. The ARM64 setup installs only on ARM64.
+; stays featherspot-setup-<version>.exe. The ARM64 setup installs only on ARM64.
 #ifndef Arch
   #define Arch "x64"
 #endif
@@ -48,13 +48,13 @@
   #error Arch must be x64 or arm64.
 #endif
 
-#define AppName "featherplay"
+#define AppName "featherspot"
 ; crates/platform/src/common/identity.rs: AUMID.
-#define AppUserModelId "featherplay.featherplay"
+#define AppUserModelId "featherspot.featherspot"
 
 [Setup]
 ; Never change the AppId: upgrades find the installed copy by it.
-AppId={{F2D85B2D-D1BB-4404-AA87-B6D35D0F5283}
+AppId={{7A9E3C14-4F6B-4E2A-9B1D-8C3E5F2A1D09}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -66,7 +66,7 @@ AppCopyright=Copyright (c) candygoogy. MIT licence.
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} setup
-VersionInfoOriginalFileName=featherplay-setup-{#AppVersion}{#SetupSuffix}.exe
+VersionInfoOriginalFileName=featherspot-setup-{#AppVersion}{#SetupSuffix}.exe
 
 ; Per user, no admin prompt, and no way to ask for one.
 PrivilegesRequired=lowest
@@ -108,10 +108,10 @@ ExtraDiskSpaceRequired={#PlayerBytes}
 UninstallDisplaySize={#PlayerBytes + OtherBytes}
 CreateUninstallRegKey=CheckPayload
 UninstallDisplayName={#AppName}
-UninstallDisplayIcon={app}\featherplay.exe
+UninstallDisplayIcon={app}\featherspot.exe
 
 OutputDir={#OutputDir}
-OutputBaseFilename=featherplay-setup-{#AppVersion}{#SetupSuffix}
+OutputBaseFilename=featherspot-setup-{#AppVersion}{#SetupSuffix}
 Compression=lzma2/max
 SolidCompression=yes
 
@@ -153,7 +153,7 @@ Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#ExeFile}"; DestName: "featherplay.exe"; Flags: dontcopy
+Source: "{#ExeFile}"; DestName: "featherspot.exe"; Flags: dontcopy
 Source: "{#CleanupFile}"; DestDir: "{app}"; DestName: "featherplay-cleanup.exe"; Flags: ignoreversion
 ; Ship featherplay's licence and third-party notices as .txt so a double click opens them.
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -162,29 +162,29 @@ Source: "..\..\THIRD_PARTY.md"; DestDir: "{app}"; DestName: "THIRD_PARTY.txt"; F
 [Icons]
 ; Directly in the Start menu's Programs folder, where the app itself looks for it
 ; (identity.rs: SHORTCUT_FILE), so it doesn't make a second one.
-Name: "{userprograms}\{#AppName}"; Filename: "{app}\featherplay.exe"; WorkingDir: "{app}"; Comment: "featherplay music player"; AppUserModelID: "{#AppUserModelId}"
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\featherplay.exe"; WorkingDir: "{app}"; Comment: "featherplay music player"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\featherspot.exe"; WorkingDir: "{app}"; Comment: "featherspot music player"; AppUserModelID: "{#AppUserModelId}"
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\featherspot.exe"; WorkingDir: "{app}"; Comment: "featherspot music player"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
 ; The featherplay:// link handler, for this user: a join link a friend sent opens featherplay,
 ; which asks "Join <host>'s room?" first. uninsdeletekey removes the whole key on uninstall.
-Root: HKCU; Subkey: "Software\Classes\featherplay"; ValueType: string; ValueName: ""; ValueData: "URL:featherplay link"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\featherplay"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\featherplay\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\featherplay.exe"",0"
-Root: HKCU; Subkey: "Software\Classes\featherplay\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\featherplay.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\featherspot"; ValueType: string; ValueName: ""; ValueData: "URL:featherspot link"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\featherspot"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\featherspot\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\featherspot.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\featherspot\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\featherspot.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\featherplay.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\featherspot.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-Type: files; Name: "{app}\featherplay.exe"
+Type: files; Name: "{app}\featherspot.exe"
 Type: files; Name: "{app}\{#StageName}"
 Type: dirifempty; Name: "{app}"
 
 [Code]
 const
   AppsKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{F2D85B2D-D1BB-4404-AA87-B6D35D0F5283}_is1';
-  SetupLock = 'Local\featherplay-setup';
+  SetupLock = 'Local\featherspot-setup';
   RemoveLock = 'Local\featherplay-uninstall';
 
 // Setup and uninstall run as 32-bit programs in Inno 6.7.4. Keep a handle
@@ -440,7 +440,7 @@ begin
   if InProfile(App) then
     RaiseException(App + #13#10 + 'Choose a folder outside the featherplay data folders.');
   if CompareText(App, ExpandConstant('{localappdata}\Programs\featherplay')) = 0 then Exit;
-  Names := ['featherplay.exe', 'featherplay-cleanup.exe', 'LICENSE.txt', 'THIRD_PARTY.txt'];
+  Names := ['featherspot.exe', 'featherplay-cleanup.exe', 'LICENSE.txt', 'THIRD_PARTY.txt'];
   for I := 0 to GetArrayLength(Names) - 1 do begin
     Path := AddBackslash(App) + Names[I];
     if GetFileAttributesW(Path) <> $FFFFFFFF then
@@ -459,7 +459,7 @@ var
 begin
   App := ExpandConstant('{app}');
   Temp := ExpandConstant('{tmp}');
-  Player := AddBackslash(App) + 'featherplay.exe';
+  Player := AddBackslash(App) + 'featherspot.exe';
   Registered := (Previous <> '') and (CompareText(AddBackslash(Previous), AddBackslash(App)) = 0);
   if not Registered then CheckDestination(App);
   // An interrupted update can leave the default player without its Apps key.
@@ -469,8 +469,8 @@ begin
   if Updating then Previous := App;
   Fresh := not Updating and not FileExists(Player);
   RequireSpace(Temp, {#PlayerBytes + FileSize(CleanupFile)});
-  ExtractTemporaryFile('featherplay.exe');
-  Source := AddBackslash(Temp) + 'featherplay.exe';
+  ExtractTemporaryFile('featherspot.exe');
+  Source := AddBackslash(Temp) + 'featherspot.exe';
   if not Matches(Source, '{#PlayerHash}') then RaiseException(SetupMessage(msgSourceIsCorrupted));
   if Updating then begin
     ExtractTemporaryFile('featherplay-cleanup.exe');
@@ -545,7 +545,7 @@ begin
   // One route for successful installs, refusals and late failures. A launch
   // by hand or a plain silent setup never gets a second launch here.
   if Relaunch() and (Finished or (Previous <> '')) then begin
-    if not Finished then Player := AddBackslash(Previous) + 'featherplay.exe';
+    if not Finished then Player := AddBackslash(Previous) + 'featherspot.exe';
     if FileExists(Player) and not ShellExec('', Player, '', '', SW_SHOWNORMAL, ewNoWait, Code) then
       Log('Starting featherplay failed: ' + SysErrorMessage(Code));
   end;

@@ -53,12 +53,12 @@ done
 case $arch in
 x64)
     target_args=()
-    exe=target/release/featherplay.exe
+    exe=target/release/featherspot.exe
     setup_suffix=
     ;;
 arm64)
     target_args=(--target aarch64-pc-windows-msvc)
-    exe=target/aarch64-pc-windows-msvc/release/featherplay.exe
+    exe=target/aarch64-pc-windows-msvc/release/featherspot.exe
     setup_suffix=-arm64
     ;;
 *) die "--arch: '$arch' isn't x64 or arm64" ;;
@@ -79,7 +79,7 @@ fi
 [ -n "$iscc" ] && [ -f "$iscc" ] || die "Inno Setup's ISCC.exe not found; set ISCC=<path>"
 
 # The version the exe reports (Cargo's workspace version, inherited by apps/featherplay).
-pkgid=$(cargo pkgid -p featherplay)
+pkgid=$(cargo pkgid -p featherspot)
 version=${pkgid##*[@#]}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "version '$version' isn't x.y.z, which Windows' file version needs"
@@ -97,7 +97,7 @@ if [ -z "$skip_build" ]; then
             die "$name is not set (see the header of this script)"
         fi
     done
-    ${CARGO_CMD:-cargo} build --release --locked -p featherplay -p featherplay-store "${target_args[@]}"
+    ${CARGO_CMD:-cargo} build --release --locked -p featherspot -p featherplay-store "${target_args[@]}"
 fi
 
 [ -f "$exe" ] || die "no $exe; build it first, or drop --skip-build"
@@ -140,10 +140,10 @@ grep -aoE -- '--close-installed=[0-9]+[.][0-9]+[.][0-9]+' "$cleanup" |
 # until Cargo 1.99, build/featherplay/<hash>/out since 1.100. They don't depend on the
 # architecture, so an x64 build's serve the arm64 setup too. Old build dirs can linger, so
 # take the newest.
-icon=$(ls -t target/release/build/featherplay-*/out/featherplay.ico \
-    target/release/build/featherplay/*/out/featherplay.ico \
-    target/aarch64-pc-windows-msvc/release/build/featherplay-*/out/featherplay.ico \
-    target/aarch64-pc-windows-msvc/release/build/featherplay/*/out/featherplay.ico 2>/dev/null |
+icon=$(ls -t target/release/build/featherspot-*/out/featherplay.ico \
+    target/release/build/featherspot/*/out/featherplay.ico \
+    target/aarch64-pc-windows-msvc/release/build/featherspot-*/out/featherplay.ico \
+    target/aarch64-pc-windows-msvc/release/build/featherspot/*/out/featherplay.ico 2>/dev/null |
     head -1 || true)
 [ -n "$icon" ] || die "no featherplay.ico under target/release/build; build the release exe"
 art=$(dirname "$icon")
@@ -174,7 +174,7 @@ done
 win() { cygpath -w "$1"; }
 details=$(powershell.exe -NoProfile -Command "\$v = (Get-Item -LiteralPath '$(win "$root/$exe")').VersionInfo
     \$v.CompanyName, \$v.FileDescription, \$v.LegalCopyright, \$v.OriginalFilename, \$v.ProductName, \$v.ProductVersion -join '|'" | tr -d '\r')
-expected="candygoogy|featherplay|Copyright (c) candygoogy. MIT licence.|featherplay.exe|featherplay|$version"
+expected="featherspot|featherspot|Copyright (c) candygoogy and featherspot contributors. MIT licence.|featherspot.exe|featherspot|$version"
 [ "$details" = "$expected" ] || die "$exe says '$details' of itself, not '$expected'"
 grep -aq 'level="asInvoker"' "$exe" || die "$exe has no complete manifest"
 
@@ -191,12 +191,12 @@ MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp \
     "$(win "$root/packaging/windows/featherplay.iss")"
 
 # featherplay.iss asks for a 64-bit program to start the x64 setup with: the PE header's machine.
-setup=target/installer/featherplay-setup-$version$setup_suffix.exe
+setup=target/installer/featherspot-setup-$version$setup_suffix.exe
 if [ "$arch" = x64 ] && [ -f "$setup" ]; then
     pe=$(od -An -tu4 -j60 -N4 "$setup")
     machine=$(od -An -tx2 -j$((pe + 4)) -N2 "$setup" | tr -d ' ')
     [ "$machine" = 8664 ] || die "$setup starts with a program for machine $machine, not 8664"
 fi
 
-echo "featherplay.exe ($arch): $(stat -c %s "$exe") bytes"
+echo "featherspot.exe ($arch): $(stat -c %s "$exe") bytes"
 ls -l "$setup" 2>/dev/null || true

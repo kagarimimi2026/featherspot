@@ -275,8 +275,8 @@ jobs:
           name: featherspot-x64-exe
           path: |
             target/release/featherspot.exe
-            target/release/featherspot-cleanup.exe
-            target/release/build/featherspot*/**/out/featherspot.ico
+            target/release/featherplay-cleanup.exe
+            target/release/build/featherspot*/**/out/featherplay.ico
             target/release/build/featherspot*/**/out/installer-*.png
           if-no-files-found: error
           retention-days: 7
@@ -328,7 +328,7 @@ jobs:
           name: featherspot-arm64-exe
           path: |
             target/release/featherspot.exe
-            target/release/featherspot-cleanup.exe
+            target/release/featherplay-cleanup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -586,8 +586,8 @@ jobs:
           }
           x64=$(machine target/release/featherspot.exe)
           arm64=$(machine "$ARM64_EXE")
-          x64_cleanup=$(machine target/release/featherspot-cleanup.exe)
-          arm64_cleanup=$(machine "$(dirname "$ARM64_EXE")/featherspot-cleanup.exe")
+          x64_cleanup=$(machine target/release/featherplay-cleanup.exe)
+          arm64_cleanup=$(machine "$(dirname "$ARM64_EXE")/featherplay-cleanup.exe")
           echo "machine: x64 player $x64, cleanup $x64_cleanup, ARM64 player $arm64, cleanup $arm64_cleanup"
           if [ "$x64_cleanup" != 8664 ] || [ "$arm64_cleanup" != aa64 ]; then
             echo "::error::unexpected cleanup architecture"
