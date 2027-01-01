@@ -302,8 +302,15 @@ pub(crate) fn past_bar(
 /// Where a column of the page begins, and how what it scrolls away goes: out below
 /// the page's upper edge, or below what stays there.
 pub(crate) fn from_edge(column: El, lead: f32) -> El {
-    let fade = rune::ScrollFade::strength(24.).below_sticky();
-    column.pt(lead).scroll_fade(fade)
+    #[cfg(target_os = "android")]
+    {
+        column.pt(lead)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let fade = rune::ScrollFade::strength(24.).below_sticky();
+        column.pt(lead).scroll_fade(fade)
+    }
 }
 
 pub fn plain_scroll(id: &str) -> El {
