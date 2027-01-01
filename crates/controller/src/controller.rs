@@ -74,6 +74,7 @@ pub use account::{
     AccountAction, AccountEvent, ApiKeys, Change, Cookies, LastfmStatus, ListenBrainzStatus, Token,
 };
 pub use aside::Aside;
+pub use featherspot_spotify::ConnectDevice;
 pub use headphones::{
     HeadphoneAction, HeadphoneEdit, HeadphoneSelection, HeadphoneState, HeadphoneStatus, SoundPath,
     SoundPathDevice, SoundPathHeadphones, SoundPathLoudness, SoundPathSong,
@@ -889,6 +890,20 @@ impl Controller {
                 }
             }
             Action::Speakers(a) => self.speaker_action(a),
+            Action::ConnectTransfer { device_id, is_self } => {
+                if let Some(connect) = &self.spotify_connect {
+                    let pos_ms = self.player.position().as_millis().min(u64::MAX as u128) as u64;
+                    connect.transfer(device_id, Some(pos_ms));
+                    if !is_self && self.player.wants_play() {
+                        self.action(Action::Toggle);
+                    } else if is_self
+                        && !self.player.wants_play()
+                        && self.player.queue().current().is_some()
+                    {
+                        self.action(Action::Toggle);
+                    }
+                }
+            }
             Action::PastListens(go) => self.past_listens(go),
             Action::ClearStats => self.clear_stats(true),
             Action::TrimMemory => {

@@ -172,6 +172,11 @@ pub enum Action {
     PlaylistFrom(PlaylistAction, Arc<crate::catalog::Source>),
     /// The Play on menu: find speakers while it's open, play on one, back to This PC.
     Speakers(SpeakerAction),
+    /// Transfer playback to a Spotify Connect device (`ConnectDevice::id`).
+    ConnectTransfer {
+        device_id: String,
+        is_self: bool,
+    },
     /// Settings › Stats: bring the ListenBrainz listens in, or stop bringing them in.
     PastListens(bool),
     /// Settings requested a full clear, including listens still waiting for a title.
@@ -487,6 +492,8 @@ pub enum UiEvent {
     Sleep(Option<SleepState>),
     /// Play on speakers: the speakers found, the search, where playback goes.
     Speakers(SpeakersState),
+    /// Available Spotify Connect devices in the user's cluster.
+    ConnectDevices(Vec<featherspot_spotify::ConnectDevice>),
     /// A song played long enough to count (`scrobble::play_threshold`) from an album, a
     /// playlist or an artist (`place`, which Up next calls `label`): Home's Shortcuts
     /// suggest what's played.

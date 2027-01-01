@@ -304,6 +304,7 @@ impl Controller {
         if let Some(connect) = self.spotify_connect.take() {
             connect.shutdown();
         }
+        (self.ui.events)(UiEvent::ConnectDevices(Vec::new()));
         self.resolver.set_spotify(None);
         self.delete_login(None);
         self.ui

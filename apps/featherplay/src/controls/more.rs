@@ -231,7 +231,12 @@ pub(super) fn view(s: &State, p: &Places) -> Vec<El> {
         Some(SpeakerOutput::Playing { name, .. } | SpeakerOutput::Connecting { name, .. }) => {
             name.clone()
         }
-        _ => s.tr("This PC"),
+        _ => s
+            .controls
+            .connect_devices
+            .iter()
+            .find(|d| d.is_active && !d.is_self)
+            .map_or_else(|| s.tr("This PC"), |d| d.name.clone()),
     };
     let name = s.tr("Play on");
     let say = Say::new("more-play-on", &name);

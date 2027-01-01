@@ -7,15 +7,15 @@ msgstr ""
 "Language: \n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: ../../crates/controller/src/controller.rs:1583
+#: ../../crates/controller/src/controller.rs:1596
 msgid "Sound output changed. Check volume, then press Play."
 msgstr ""
 
-#: ../../crates/controller/src/controller.rs:1588
+#: ../../crates/controller/src/controller.rs:1601
 msgid "No sound output found. Connect speakers or headphones."
 msgstr ""
 
-#: ../../crates/controller/src/controller.rs:1593
+#: ../../crates/controller/src/controller.rs:1606
 msgid "The sound output didn't open. Press play to try again, or pick another output device in Settings."
 msgstr ""
 
@@ -103,23 +103,23 @@ msgstr ""
 msgid "Couldn't save your proxy credentials. They last until featherplay closes."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:612
+#: ../../crates/controller/src/controller/account/sign_in.rs:613
 msgid "That session isn't signed in. Sign in again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:614 src/home/quiet.rs:42
+#: ../../crates/controller/src/controller/account/sign_in.rs:615 src/home/quiet.rs:42
 msgid "Review Google's consent options in your browser."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:616 src/home/quiet.rs:43
+#: ../../crates/controller/src/controller/account/sign_in.rs:617 src/home/quiet.rs:43
 msgid "The music service refused this request."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:619
+#: ../../crates/controller/src/controller/account/sign_in.rs:620
 msgid "Couldn't reach YouTube Music. Check the connection, then try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:622
+#: ../../crates/controller/src/controller/account/sign_in.rs:623
 msgid "YouTube Music answered in a way featherplay doesn't understand. Try again later."
 msgstr ""
 
@@ -171,11 +171,11 @@ msgstr ""
 msgid "The local API couldn't listen on port {}. Pick another port."
 msgstr ""
 
-#: ../../crates/controller/src/controller/messages.rs:485
+#: ../../crates/controller/src/controller/messages.rs:488
 msgid "Couldn't save your settings or queue. Recent changes may be lost when you close featherplay."
 msgstr ""
 
-#: ../../crates/controller/src/controller/messages.rs:525 ../../crates/controller/src/controller/messages.rs:533 src/home/shortcuts/menu.rs:662
+#: ../../crates/controller/src/controller/messages.rs:528 ../../crates/controller/src/controller/messages.rs:536 src/home/shortcuts/menu.rs:662
 msgid "Couldn't start the radio."
 msgstr ""
 
@@ -379,7 +379,7 @@ msgstr ""
 msgid "This song"
 msgstr ""
 
-#: ../../crates/platform/src/common/tray.rs:274 src/controls/more.rs:217 src/controls/more.rs:258 src/home/shortcuts.rs:3223 src/preferences/equalizer.rs:101 src/preferences/headphones/path.rs:243 src/preferences/headphones/path.rs:249 src/preferences/headphones/path.rs:273 src/preferences/headphones/path.rs:276 src/preferences/rows.rs:97 src/preferences/rows.rs:108 src/preferences/rows.rs:166 src/preferences/rows.rs:276 src/preferences/rows.rs:297 src/probe/gallery/moves.rs:127 src/probe/gallery/parts.rs:222 src/probe/gallery/parts.rs:684 src/ui/parts/choice.rs:630
+#: ../../crates/platform/src/common/tray.rs:274 src/controls/more.rs:217 src/controls/more.rs:263 src/home/shortcuts.rs:3223 src/preferences/equalizer.rs:101 src/preferences/headphones/path.rs:243 src/preferences/headphones/path.rs:249 src/preferences/headphones/path.rs:273 src/preferences/headphones/path.rs:276 src/preferences/rows.rs:97 src/preferences/rows.rs:108 src/preferences/rows.rs:166 src/preferences/rows.rs:276 src/preferences/rows.rs:297 src/probe/gallery/moves.rs:127 src/probe/gallery/parts.rs:222 src/probe/gallery/parts.rs:684 src/ui/parts/choice.rs:630
 msgid "Off"
 msgstr ""
 
@@ -407,7 +407,7 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
-#: ../../crates/platform/src/common/tray.rs:317 ../../crates/platform/src/windows/taskbar.rs:191 src/browse.rs:782 src/browse/tests.rs:3860 src/browse/tests.rs:3866 src/browse/tests.rs:3875 src/browse/view/collection.rs:292 src/browse/view/episode.rs:54 src/controls/bar.rs:507 src/controls/panels/speakers.rs:117 src/controls/panels/speakers.rs:346 src/home/band.rs:956 src/i18n/labels.rs:81 src/imports/row.rs:743 src/imports/row.rs:777 src/mini/view.rs:475 src/playing.rs:412 src/probe/gallery/moves.rs:99 src/probe/gallery/parts.rs:390 src/probe/interactions.rs:171 src/radio.rs:49 src/radio/tests.rs:33 src/radio/tests.rs:34 src/radio/tests.rs:35 src/radio/tests.rs:36
+#: ../../crates/platform/src/common/tray.rs:317 ../../crates/platform/src/windows/taskbar.rs:191 src/browse.rs:782 src/browse/tests.rs:3860 src/browse/tests.rs:3866 src/browse/tests.rs:3875 src/browse/view/collection.rs:292 src/browse/view/episode.rs:54 src/controls/bar.rs:507 src/controls/panels/speakers.rs:117 src/controls/panels/speakers.rs:377 src/home/band.rs:956 src/i18n/labels.rs:81 src/imports/row.rs:743 src/imports/row.rs:777 src/mini/view.rs:475 src/playing.rs:412 src/probe/gallery/moves.rs:99 src/probe/gallery/parts.rs:390 src/probe/interactions.rs:171 src/radio.rs:49 src/radio/tests.rs:33 src/radio/tests.rs:34 src/radio/tests.rs:35 src/radio/tests.rs:36
 msgid "Pause"
 msgstr ""
 
@@ -459,7 +459,7 @@ msgstr ""
 msgid "Sleep timer · {}"
 msgstr ""
 
-#: ../../crates/platform/src/common/tray.rs:365 ../../crates/platform/src/tray_menu.rs:77 src/controls/more.rs:271 src/controls/panels.rs:408 src/controls/parity.rs:617 src/controls/parity.rs:624 src/preferences/rows.rs:129 src/preferences/table.rs:183 src/preferences/table.rs:189 src/preferences/table.rs:819 src/preferences/tests/each.rs:33 src/probe/gallery/parts.rs:222
+#: ../../crates/platform/src/common/tray.rs:365 ../../crates/platform/src/tray_menu.rs:77 src/controls/more.rs:276 src/controls/panels.rs:408 src/controls/parity.rs:617 src/controls/parity.rs:624 src/preferences/rows.rs:129 src/preferences/table.rs:183 src/preferences/table.rs:189 src/preferences/table.rs:819 src/preferences/tests/each.rs:33 src/probe/gallery/parts.rs:222
 msgid "Sleep timer"
 msgstr ""
 
@@ -2175,55 +2175,55 @@ msgstr ""
 msgid "Go to show"
 msgstr ""
 
-#: src/controls/more.rs:232 src/controls/panels/speakers.rs:176 src/preferences/playback.rs:52 src/probe/gallery/parts.rs:251
+#: src/controls/more.rs:237 src/controls/panels/speakers.rs:176 src/preferences/playback.rs:52 src/probe/gallery/parts.rs:251
 msgid "This PC"
 msgstr ""
 
-#: src/controls/more.rs:234 src/controls/panels.rs:409 src/probe/gallery/parts.rs:249 src/probe/gallery/parts.rs:250 src/probe/input_regressions.rs:298
+#: src/controls/more.rs:239 src/controls/panels.rs:409 src/probe/gallery/parts.rs:249 src/probe/gallery/parts.rs:250 src/probe/input_regressions.rs:298
 msgid "Play on"
 msgstr ""
 
-#: src/controls/more.rs:241 src/controls/panels.rs:407 src/preferences/rows.rs:112 src/preferences/table.rs:174 src/preferences/table.rs:790 src/preferences/tests/each.rs:111 src/preferences/tests/safety.rs:546
+#: src/controls/more.rs:246 src/controls/panels.rs:407 src/preferences/rows.rs:112 src/preferences/table.rs:174 src/preferences/table.rs:790 src/preferences/tests/each.rs:111 src/preferences/tests/safety.rs:546
 msgid "Playback speed"
 msgstr ""
 
-#: src/controls/more.rs:246 src/probe/gallery/parts.rs:221
+#: src/controls/more.rs:251 src/probe/gallery/parts.rs:221
 msgid "Speed"
 msgstr ""
 
-#: src/controls/more.rs:259 src/controls/panels.rs:262 src/controls/parity.rs:688 src/controls/words.rs:221 src/desktop/live.rs:398
+#: src/controls/more.rs:264 src/controls/panels.rs:262 src/controls/parity.rs:688 src/controls/words.rs:221 src/desktop/live.rs:398
 msgid "Fading out"
 msgstr ""
 
-#: src/controls/more.rs:261 src/stats/format.rs:46 src/ui/times.rs:41 src/ui/times.rs:49
+#: src/controls/more.rs:266 src/stats/format.rs:46 src/ui/times.rs:41 src/ui/times.rs:49
 msgid "{} min"
 msgstr ""
 
-#: src/controls/more.rs:262 src/controls/panels.rs:714
+#: src/controls/more.rs:267 src/controls/panels.rs:714
 msgid "End of chapter"
 msgstr ""
 
-#: src/controls/more.rs:264 src/controls/panels.rs:726
+#: src/controls/more.rs:269 src/controls/panels.rs:726
 msgid "End of episode"
 msgstr ""
 
-#: src/controls/more.rs:266 src/controls/panels.rs:728
+#: src/controls/more.rs:271 src/controls/panels.rs:728
 msgid "End of song"
 msgstr ""
 
-#: src/controls/more.rs:267 src/controls/panels.rs:733 src/controls/parity.rs:648 src/controls/parity.rs:706
+#: src/controls/more.rs:272 src/controls/panels.rs:733 src/controls/parity.rs:648 src/controls/parity.rs:706
 msgid "End of album"
 msgstr ""
 
-#: src/controls/more.rs:268 src/controls/panels.rs:736
+#: src/controls/more.rs:273 src/controls/panels.rs:736
 msgid "End of list"
 msgstr ""
 
-#: src/controls/more.rs:279 src/controls/panels/speakers.rs:296 src/lyrics/menu.rs:582 src/preferences/rows.rs:138 src/preferences/table.rs:192 src/preferences/tests/each.rs:165 src/probe/gallery/parts.rs:223 src/probe/interactions.rs:410 src/rooms/page.rs:48 src/rooms/page.rs:82 src/shell/sheet.rs:67
+#: src/controls/more.rs:284 src/controls/panels/speakers.rs:327 src/lyrics/menu.rs:582 src/preferences/rows.rs:138 src/preferences/table.rs:192 src/preferences/tests/each.rs:165 src/probe/gallery/parts.rs:223 src/probe/interactions.rs:410 src/rooms/page.rs:48 src/rooms/page.rs:82 src/shell/sheet.rs:67
 msgid "Listen together"
 msgstr ""
 
-#: src/controls/more.rs:286 src/menus.rs:862 src/mini/view.rs:96 src/probe/gallery/parts.rs:224
+#: src/controls/more.rs:291 src/menus.rs:862 src/mini/view.rs:96 src/probe/gallery/parts.rs:224
 msgid "Mini player"
 msgstr ""
 
@@ -2319,7 +2319,7 @@ msgstr ""
 msgid "Playing on {}. It's a few seconds behind."
 msgstr ""
 
-#: src/controls/panels/speakers.rs:93 src/controls/panels/speakers.rs:457
+#: src/controls/panels/speakers.rs:93 src/controls/panels/speakers.rs:488
 msgid "Playing on this PC"
 msgstr ""
 
@@ -2335,11 +2335,11 @@ msgstr ""
 msgid "{} stopped answering. Paused on this PC."
 msgstr ""
 
-#: src/controls/panels/speakers.rs:116 src/controls/panels/speakers.rs:346 src/home/band.rs:954
+#: src/controls/panels/speakers.rs:116 src/controls/panels/speakers.rs:377 src/home/band.rs:954
 msgid "Resume"
 msgstr ""
 
-#: src/controls/panels/speakers.rs:118 src/controls/panels/speakers.rs:366
+#: src/controls/panels/speakers.rs:118 src/controls/panels/speakers.rs:397
 msgid "Why?"
 msgstr ""
 
@@ -2383,7 +2383,11 @@ msgstr ""
 msgid "Open firewall settings"
 msgstr ""
 
-#: src/controls/panels/speakers.rs:293 src/i18n.rs:180 src/i18n.rs:194 src/i18n.rs:200 src/i18n.rs:200 src/preferences/frame.rs:188 src/preferences/frame.rs:501 src/preferences/frame.rs:563 src/shell/sidebar.rs:887 src/shell/sidebar.rs:1227 src/shell/sidebar.rs:1229 src/stats/page.rs:35
+#: src/controls/panels/speakers.rs:284
+msgid "This device"
+msgstr ""
+
+#: src/controls/panels/speakers.rs:324 src/i18n.rs:180 src/i18n.rs:194 src/i18n.rs:200 src/i18n.rs:200 src/preferences/frame.rs:188 src/preferences/frame.rs:501 src/preferences/frame.rs:563 src/shell/sidebar.rs:887 src/shell/sidebar.rs:1227 src/shell/sidebar.rs:1229 src/stats/page.rs:35
 msgid "Settings"
 msgstr ""
 

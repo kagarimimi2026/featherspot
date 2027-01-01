@@ -455,6 +455,44 @@ impl Controller {
                             asked: 0,
                         });
                     }
+                    ConnectCommand::Devices(devices) => {
+                        (self.ui.events)(UiEvent::ConnectDevices(devices));
+                    }
+                    ConnectCommand::Transfer(t) => {
+                        if !t.tracks.is_empty() {
+                            self.action(Action::Play {
+                                tracks: t.tracks,
+                                start: 0,
+                                radio: false,
+                            });
+                            if t.position > std::time::Duration::ZERO {
+                                self.action(Action::SeekTo(t.position));
+                            }
+                            if let Some(shuffle) = t.shuffle {
+                                self.action(Action::SetShuffle(shuffle));
+                            }
+                            if t.repeat_context.is_some() || t.repeat_track.is_some() {
+                                let mode = if t.repeat_track.unwrap_or(false) {
+                                    featherplay_core::model::RepeatMode::One
+                                } else if t.repeat_context.unwrap_or(false) {
+                                    featherplay_core::model::RepeatMode::All
+                                } else {
+                                    featherplay_core::model::RepeatMode::Off
+                                };
+                                self.action(Action::SetRepeat(mode));
+                            }
+                            if !t.playing && self.player.wants_play() {
+                                self.action(Action::Toggle);
+                            }
+                        } else if t.playing && !self.player.wants_play() {
+                            self.action(Action::Toggle);
+                        }
+                    }
+                    ConnectCommand::Yielded => {
+                        if self.player.wants_play() {
+                            self.action(Action::Toggle);
+                        }
+                    }
                 }
                 return;
             }
