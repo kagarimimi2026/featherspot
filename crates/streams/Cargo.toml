@@ -14,8 +14,6 @@ featherplay-core = { path = "../core" }
 featherplay-proxy = { path = "../proxy" }
 # What talks to the OS (ARCHITECTURE.md, "Phase 2").
 featherplay-platform = { path = "../platform" }
-# Runs YouTube's player challenges for the native request (`js.rs`).
-rquickjs = { workspace = true }
 # Each resolve step that fails logs a line (the app writes it to its log file).
 log = { workspace = true }
 reqwest = { workspace = true, features = ["gzip"] }
@@ -30,6 +28,10 @@ zip = { workspace = true, features = ["deflate-flate2"] }
 # Inflates the EJS library, which `build.rs` deflates; the same inflater zip uses. Its
 # CRC-32 checks a player's saved bytecode.
 flate2 = { workspace = true }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Runs YouTube's player challenges for the native request (`js.rs`).
+rquickjs = { workspace = true }
 
 [build-dependencies]
 flate2 = { workspace = true }

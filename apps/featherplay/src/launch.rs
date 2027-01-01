@@ -220,6 +220,19 @@ fn player(launch: Launch) -> Result<(), String> {
                 .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
     }
     let handle = app.handle();
+    #[cfg(target_os = "android")]
+    {
+        let open_handle = handle.clone();
+        featherplay_platform::open::set_url_opener(move |url| {
+            let url = url.to_owned();
+            open_handle.update(move |_, tx| {
+                if let Err(e) = tx.open_url(&url) {
+                    log::warn!("android open_url failed: {e:?}");
+                }
+            });
+            Ok(())
+        });
+    }
     app = app.on_ready(move |window| {
         let window = window.clone();
         let overlays = handle.clone();

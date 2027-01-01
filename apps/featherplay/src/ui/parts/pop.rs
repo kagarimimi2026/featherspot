@@ -325,6 +325,7 @@ impl Pop {
 
     /// What it holds is this large. Until that is known it is not to be seen.
     pub(crate) fn fits(&self, to: [f32; 4]) {
+        let to = crate::shell::to_viewport_rect(to);
         let mut places = self.places.get();
         if places.to != to {
             places.to = to;

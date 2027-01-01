@@ -1219,9 +1219,7 @@ pub(crate) fn view(
         } else if compact && !s.wheel.reduced.get() {
             // On a turn the destination is already the cover alone. Keep
             // the same mask on the lines that are still fading beneath it.
-            layer()
-                .inert()
-                .clip_fade(0., 32., 0., 0.)
+            crate::ui::clip_fade(layer().inert(), 0., 32., 0., 0.)
                 .live_offset(&f.follow(move |at| [0., foot(at)]))
                 .child(words.live_offset(&f.follow(move |at| [0., -foot(at)])))
         } else {
@@ -1313,7 +1311,7 @@ pub(crate) fn view(
 /// The poll runs before the view learns the new size. Measure the words and
 /// paint the light again on mount, before this frame leaves the window.
 pub(crate) fn sees(s: &State, cx: &mut Cx<State>) -> Option<El> {
-    let (w, h) = cx.window_size();
+    let (w, h) = crate::shell::viewport(cx);
     let card = cfg!(feature = "probe") || cx.render_tier() == Some(RenderTier::HardwareGpu);
     let known = s.song.graphics.replace(card) == card;
     let resized = s.song.window.replace([w, h]) != [w, h];

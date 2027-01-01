@@ -131,7 +131,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) {
 /// Move the page, or say how long it still waits for a held button.
 fn step(s: &mut State, tx: &mut Tx) -> Option<f64> {
     if s.rise.visit.moving() {
-        if s.hidden || s.wheel.reduced.get() {
+        if s.hidden || s.wheel.reduced.get() || cfg!(target_os = "android") {
             s.rise.visit.land();
         } else if s.rise.visit.step((&*tx).into()) {
             tx.wake_after(Duration::ZERO);
@@ -158,10 +158,15 @@ fn step(s: &mut State, tx: &mut Tx) -> Option<f64> {
     if reduced {
         rise.arrival.jump(true);
     }
-    rise.ink.step(true, (&*tx).into());
-    rise.opacity.set(rise.ink.value().max(Arrival::LEAST));
-    if rise.ink.moving() {
-        tx.wake_after(Duration::ZERO);
+    if cfg!(target_os = "android") {
+        rise.ink.jump(true);
+        rise.opacity.set(1.);
+    } else {
+        rise.ink.step(true, (&*tx).into());
+        rise.opacity.set(rise.ink.value().max(Arrival::LEAST));
+        if rise.ink.moving() {
+            tx.wake_after(Duration::ZERO);
+        }
     }
     // Wait out a held button. A row must not leave from under the pointer
     // between the press and its release.

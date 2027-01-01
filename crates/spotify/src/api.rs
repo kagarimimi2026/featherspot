@@ -301,6 +301,56 @@ impl SpotifyClient {
             shelves.append(&mut releases);
         }
 
+        // 5. spclient fallback when Web API endpoints return 429
+        if shelves.is_empty() {
+            if let Ok(days) = crate::spclient::history(&self.session).await {
+                let mut seen = std::collections::HashSet::new();
+                let items: Vec<HomeItem> = days
+                    .into_iter()
+                    .flat_map(|d| d.tracks)
+                    .filter(|t| seen.insert(t.id.0.clone()))
+                    .take(20)
+                    .map(HomeItem::Track)
+                    .collect();
+                if let Some(s) = shelf("Recently played", items) {
+                    shelves.push(s);
+                }
+            }
+            if let Ok(read) = crate::spclient::library_playlists(&self.session).await {
+                let items: Vec<HomeItem> = read
+                    .rows
+                    .into_iter()
+                    .take(20)
+                    .map(HomeItem::Playlist)
+                    .collect();
+                if let Some(s) = shelf("Your playlists", items) {
+                    shelves.push(s);
+                }
+            }
+            if let Ok(read) = crate::spclient::liked_songs(&self.session).await {
+                let items: Vec<HomeItem> = read
+                    .rows
+                    .into_iter()
+                    .take(20)
+                    .map(HomeItem::Track)
+                    .collect();
+                if let Some(s) = shelf("Liked songs", items) {
+                    shelves.push(s);
+                }
+            }
+            if let Ok(read) = crate::spclient::library_albums(&self.session).await {
+                let items: Vec<HomeItem> = read
+                    .rows
+                    .into_iter()
+                    .take(20)
+                    .map(HomeItem::Album)
+                    .collect();
+                if let Some(s) = shelf("Saved albums", items) {
+                    shelves.push(s);
+                }
+            }
+        }
+
         Ok(HomeFeed {
             shelves,
             more: None,

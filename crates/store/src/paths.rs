@@ -79,6 +79,21 @@ impl Paths {
         }
     }
 
+    #[cfg(target_os = "android")]
+    fn system() -> Paths {
+        let base = env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from("/data/user/0/io.github.kagarimimi2026.featherspot/files")
+            });
+        Paths {
+            config: base.join("config"),
+            cache: base.join("cache"),
+            state: base.join("logs"),
+        }
+    }
+
     /// The layout `resolve` uses for `FEATHERPLAY_HOME`, without reading the environment.
     pub fn from_home(home: &Path) -> Paths {
         Paths {

@@ -9,13 +9,15 @@ use super::bar::Places;
 use super::panels::{self, Panel, close};
 use super::volume;
 use super::words::Whys;
+#[cfg(not(target_os = "android"))]
+use crate::mini;
 use crate::ui::parts::button::On;
 use crate::ui::parts::choice::Turn;
 use crate::ui::parts::menu::{self, Row};
 use crate::ui::parts::pop::{self, Entry as _};
 use crate::ui::parts::{Can, Glyph, Say};
 use crate::ui::size::Class;
-use crate::{Page, State, mini, rooms};
+use crate::{Page, State, rooms};
 
 /// How a mark on the song shows, in the bar and here.
 pub(super) struct Mark {
@@ -283,12 +285,15 @@ pub(super) fn view(s: &State, p: &Places) -> Vec<El> {
             s.navigate(Page::Room);
         });
     }
-    let name = s.tr("Mini player");
-    let say = Say::new("bar-mini", &name).hint("Ctrl M");
-    rows.add(say, Glyph::Mini, "", |s| {
-        close(s);
-        mini::toggle(s);
-    });
+    #[cfg(not(target_os = "android"))]
+    {
+        let name = s.tr("Mini player");
+        let say = Say::new("bar-mini", &name).hint("Ctrl M");
+        rows.add(say, Glyph::Mini, "", |s| {
+            close(s);
+            mini::toggle(s);
+        });
+    }
     if narrow {
         rows.items.push(menu::line(&s.look));
         rows.items.push(volume::in_more(s, menu::WIDTH - 16.));

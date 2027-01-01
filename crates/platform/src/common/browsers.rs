@@ -139,7 +139,7 @@ const QUIET_START: &[&str] = &[
 /// As on Windows. The cookies are kept under the browser's key in the login keychain, which
 /// only the browser reads: it hands them over itself, headless over the pipe
 /// (`macos::browsers::launch`). A mock keychain would keep a key nothing can read.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 const QUIET_START: &[&str] = &["--no-first-run", "--no-default-browser-check"];
 
 pub const EDGE: Browser = Browser {
@@ -331,7 +331,7 @@ const YANDEX_START: &[&str] = &[
     "--disable-background-mode",
 ];
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 const YANDEX_START: &[&str] = &[
     "--no-first-run",
     "--no-default-browser-check",
@@ -479,6 +479,9 @@ pub const ALL: [&Browser; 17] = [
     &BRAVE_BETA,
     &BRAVE_NIGHTLY,
 ];
+
+#[cfg(target_os = "android")]
+pub const ALL: [&Browser; 0] = [];
 
 /// Why the sign-in can't use a browser that's installed. Only Windows has one: Linux reads
 /// the profile from disk, which no policy turns off.

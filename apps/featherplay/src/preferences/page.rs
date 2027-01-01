@@ -650,23 +650,32 @@ struct Place {
     line: bool,
     hangs: bool,
     /// Which one it is of the rows that open together, and how many they are.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     opens: Option<(usize, usize)>,
 }
 
 impl Place {
     /// The ink of a part of the row, for those shares of its opening.
     fn inks(self, s: &State, el: El, share: [f32; 2]) -> El {
-        let Some(row) = self.opens else {
+        #[cfg(target_os = "android")]
+        {
+            let _ = (s, share);
             return el;
-        };
-        let p = &s.preferences;
-        let ink = move |open: &f32| crate::ui::motion::seen(*open, row, share);
-        let fold = if p.tab == Tab::Discord {
-            &p.lyrics
-        } else {
-            &p.keys
-        };
-        el.live_opacity(&fold.ink.live(&fold.open.value(), ink))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let Some(row) = self.opens else {
+                return el;
+            };
+            let p = &s.preferences;
+            let ink = move |open: &f32| crate::ui::motion::seen(*open, row, share);
+            let fold = if p.tab == Tab::Discord {
+                &p.lyrics
+            } else {
+                &p.keys
+            };
+            el.live_opacity(&fold.ink.live(&fold.open.value(), ink))
+        }
     }
 }
 

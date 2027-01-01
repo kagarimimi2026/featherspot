@@ -11,6 +11,10 @@
 mod chain;
 mod expiry;
 mod health;
+#[cfg(not(target_os = "android"))]
+mod js;
+#[cfg(target_os = "android")]
+#[path = "js_android.rs"]
 mod js;
 mod lenient;
 mod native;

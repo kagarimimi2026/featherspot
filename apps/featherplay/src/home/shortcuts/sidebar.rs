@@ -790,18 +790,15 @@ pub(crate) fn sidebar(s: &State, drawn: SidebarRows, room: Option<f32>) -> El {
         col().key(&key)
     } else {
         let (start, at) = (top.get(), key.clone());
-        let list = s
-            .home
-            .hold_folder(ui::scroll(&key))
-            .w_full()
-            .scroll_fade(
-                ScrollFade::strength(24.)
-                    .linear()
-                    .full_at(1.)
-                    .below_sticky(),
-            )
-            .scroll_margin(24.)
-            .chain_scroll_offset(move |at| top.set(at.offset[1]));
+        let list = ui::scroll_fade(
+            s.home.hold_folder(ui::scroll(&key)).w_full(),
+            ScrollFade::strength(24.)
+                .linear()
+                .full_at(1.)
+                .below_sticky(),
+        )
+        .scroll_margin(24.)
+        .chain_scroll_offset(move |at| top.set(at.offset[1]));
         let list = reaches(s, list, false);
         if start > 0. {
             list.on_mount(move |_: &mut State, tx: &mut Tx| {

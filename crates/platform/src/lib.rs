@@ -29,9 +29,9 @@ mod windows;
 #[cfg(windows)]
 pub use crate::windows::*;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
 mod unix;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
 pub use crate::unix::*;
 
 #[cfg(target_os = "linux")]
@@ -44,7 +44,17 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use crate::macos::*;
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+pub use crate::android::*;
+
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+)))]
 compile_error!(
-    "featherplay-platform has no module for this OS: add one beside windows/, linux/ and macos/"
+    "featherplay-platform has no module for this OS: add one beside windows/, linux/, macos/ and android/"
 );

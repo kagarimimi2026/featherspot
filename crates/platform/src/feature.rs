@@ -149,6 +149,16 @@ pub fn supports(feature: Feature) -> bool {
     }
 }
 
+/// Experimental Android build: private per-app secret storage and MediaSession controls are available.
+#[cfg(target_os = "android")]
+pub fn supports(feature: Feature) -> bool {
+    match feature {
+        Feature::SecretStorage => crate::credentials::available(),
+        Feature::MediaControls => true,
+        _ => false,
+    }
+}
+
 /// A call for a feature this OS doesn't have (see [`supports`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unsupported(pub Feature);

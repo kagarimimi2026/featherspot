@@ -76,6 +76,15 @@ pub fn path_to_file_url(path: &Path) -> String {
     encoded
 }
 
+/// Reconnects a fresh `librespot` AP session using the existing session's reusable credentials.
+async fn reconnect_session(session: &Session) -> Result<Session, String> {
+    let stored = crate::auth::StoredCredentials {
+        credentials: crate::auth::reusable_credentials(session),
+        refresh_token: None,
+    };
+    crate::auth::connect_stored(&stored).await
+}
+
 /// Resolves and decrypts a Spotify track or episode ID into `tmp_dir/sp-<id>.ogg`.
 pub async fn resolve_audio(
     session: &Session,
@@ -156,13 +165,29 @@ pub async fn resolve_audio(
         .await
         .map_err(|e| format!("creating audio cache dir: {e}"))?;
 
-    let key = session
-        .audio_key()
-        .request(spotify_id, file_id)
-        .await
-        .map_err(|e| format!("requesting Spotify audio key: {e}"))?;
+    let mut active = if session.is_invalid() {
+        log::info!("Spotify AP session closed; reconnecting before audio key request");
+        reconnect_session(session).await?
+    } else {
+        session.clone()
+    };
 
-    let encrypted = AudioFile::open(session, file_id, 40 * 1024)
+    let key = match active.audio_key().request(spotify_id, file_id).await {
+        Ok(k) => k,
+        Err(first_err) => {
+            log::warn!(
+                "Spotify audio key request failed ({first_err}); reconnecting AP session and retrying"
+            );
+            active = reconnect_session(&active).await?;
+            active
+                .audio_key()
+                .request(spotify_id, file_id)
+                .await
+                .map_err(|e| format!("requesting Spotify audio key after reconnect: {e}"))?
+        }
+    };
+
+    let encrypted = AudioFile::open(&active, file_id, 40 * 1024)
         .await
         .map_err(|e| format!("opening Spotify audio stream: {e}"))?;
 

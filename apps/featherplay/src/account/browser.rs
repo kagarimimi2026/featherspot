@@ -598,7 +598,7 @@ fn launch_and_watch(browser: &Browser, exe: &Path, profile: &Path, cancel: &Atom
     };
     #[cfg(windows)]
     let read = read_profile(browser, exe, profile, cancel, &limits);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let read = read_from_disk(browser, profile);
     // macOS: a Chromium browser's cookies are encrypted under a key in the login keychain
     // that only the browser may read, so it hands them over itself, headless, as on Windows;
@@ -629,7 +629,7 @@ fn read_from_disk(browser: &Browser, profile: &Path) -> Result<Vec<Cookie>, Outc
             Outcome::Blocked
         }
         // Never: a Chromium profile is read through the browser (`read_profile`).
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "android"))]
         Unreadable::Keyring => {
             log!(
                 "browser sign-in: {}'s cookies can't be read from disk",

@@ -441,12 +441,31 @@ impl Tools<'_> {
 fn transport(b: &Tools<'_>, p: &Places, whys: &Whys) -> Vec<El> {
     let s = b.s;
     let player = s.player.as_deref().filter(|p| p.current.is_some());
-    let (play_x, y) = p.play();
+    let stage_narrow = cfg!(target_os = "android") && p.narrow() && s.page.is_stage();
+    let (play_x, y) = if stage_narrow {
+        let right_edge = if order::is_episode(s.current()) {
+            p.more()
+        } else {
+            p.before_edge(46.)
+        };
+        (((58. + right_edge) * 0.5).round(), p.play().1)
+    } else {
+        p.play()
+    };
     // From the middle of Play, each by its own middle. A narrow bar has only
-    // Next beside it.
+    // Next beside it, unless the Now Playing stage is open on Android (where
+    // track info is hidden from the bar and Previous + Play + Next sit centered).
     let wide = |x: f32| (!p.narrow()).then(|| p.beside_play(x));
-    let (shuffle, previous, repeat) = (wide(-p.shuffle), wide(-p.skip), wide(p.shuffle));
-    let next = wide(p.skip).unwrap_or((p.before_edge(96.), y));
+    let (shuffle, previous, repeat) = if stage_narrow {
+        (None, Some((play_x - 48. - TOOL.0 * 0.5, y)), None)
+    } else {
+        (wide(-p.shuffle), wide(-p.skip), wide(p.shuffle))
+    };
+    let next = if stage_narrow {
+        (play_x + 48. - TOOL.0 * 0.5, y)
+    } else {
+        wide(p.skip).unwrap_or((p.before_edge(96.), y))
+    };
     let mut out = Vec::new();
     let moves = s.controls.moves();
     let order = |say: Say<'_>, on, glyph| {
@@ -833,14 +852,19 @@ fn song(
         beside::wide(&name, p.title()).max(line.end()).min(p.name)
     };
     let out = lit.and_then(|lit| lit.place.as_ref());
-    // Measure at rest. The names move up to eight points on a skip and
-    // towards the arrow as the cover leaves. Neither moves the target.
-    let right = text_x + room + TITLE_PAD;
+    let hide_words = cfg!(target_os = "android") && p.narrow() && s.page.is_stage();
     // In a narrow bar stop where the seek line's target starts.
     let (bottom, inset, corner) = if p.narrow() {
         (57., 5., 11.)
     } else {
         (p.class.bar() - 8., 8., 12.)
+    };
+    // Measure at rest. The names move up to eight points on a skip and
+    // towards the arrow as the cover leaves. Neither moves the target.
+    let right = if hide_words {
+        cover + side + inset
+    } else {
+        text_x + room + TITLE_PAD
     };
     let cover = cover - inset;
     let title = p.title();
@@ -961,6 +985,9 @@ fn song(
             )
         }
     };
+    if hide_words {
+        return base;
+    }
     let along = |el: El| match out {
         Some(place) => el.live_offset(&place.words),
         None => el,
@@ -1105,7 +1132,7 @@ fn times(
 
 /// The sound stays on the page while the controls are away.
 pub(crate) fn foot(s: &State, cx: &Cx<State>) -> Option<El> {
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [x, y, ..] = outer(window);
     let p = Places::new(window.0).timed(&sliders::end(s));
     let place = el().absolute(x, y).size(p.width, p.class.bar()).inert();
@@ -1114,7 +1141,7 @@ pub(crate) fn foot(s: &State, cx: &Cx<State>) -> Option<El> {
 
 pub(crate) fn bar(s: &State, cx: &mut Cx<State>, lit: Option<Lit>) -> El {
     let look = &s.look;
-    let window = cx.window_size();
+    let window = crate::shell::viewport(cx);
     let [x, y, ..] = outer(window);
     let heard = crate::imports::bar(s);
     let end = heard.as_ref().map_or_else(|| sliders::end(s), aside::end);

@@ -39,8 +39,12 @@ mod built_in {
     use reqwest::Certificate;
 
     /// The built-in roots when the system has none; `None` when it has some. Read once,
-    /// at the first client.
+    /// at the first client. On Android, always use the built-in Mozilla roots so
+    /// `rustls-platform-verifier` does not require separate JNI context initialization.
     pub(super) static FALLBACK: LazyLock<Option<Vec<Certificate>>> = LazyLock::new(|| {
+        if cfg!(target_os = "android") {
+            return fallback::<reqwest::Certificate>(&[]);
+        }
         let system = rustls_native_certs::load_native_certs();
         let roots = fallback(&system.certs);
         if roots.is_some() {

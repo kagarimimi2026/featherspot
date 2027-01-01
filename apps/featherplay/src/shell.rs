@@ -751,6 +751,40 @@ pub(crate) fn ground_turns(s: &State) -> bool {
     s.sidebar.bare.get() != crate::appearance::bare(s)
 }
 
+#[cfg(target_os = "android")]
+thread_local! {
+    static SAFE_ORIGIN: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0., 0.)) };
+}
+
+/// Usable viewport size inside Android safe-area and soft-keyboard insets.
+#[cfg(target_os = "android")]
+pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
+    let (w, h) = cx.window_size();
+    let [top, right, bottom, left] = cx.safe_area();
+    SAFE_ORIGIN.set((left, top));
+    let bottom = bottom.max(cx.keyboard_inset());
+    ((w - left - right).max(1.), (h - top - bottom).max(1.))
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn viewport(cx: &Cx<State>) -> (f32, f32) {
+    cx.window_size()
+}
+
+/// Translates a window-space layout rect (`[x, y, w, h]`) into safe-area viewport coordinates.
+#[cfg(target_os = "android")]
+pub(crate) fn to_viewport_rect(mut rect: [f32; 4]) -> [f32; 4] {
+    let (ox, oy) = SAFE_ORIGIN.get();
+    rect[0] -= ox;
+    rect[1] -= oy;
+    rect
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn to_viewport_rect(rect: [f32; 4]) -> [f32; 4] {
+    rect
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.focus_ring(2., 2., s.look.ink);
     s.art.begin_view();
@@ -758,6 +792,19 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = crate::scene::keep(s, window);
     #[cfg(all(target_os = "linux", not(feature = "probe")))]
     let page = crate::renderer::keep_frame(page, cx);
+    #[cfg(target_os = "android")]
+    let page = {
+        let [top, right, bottom, left] = cx.safe_area();
+        let bottom = bottom.max(cx.keyboard_inset());
+        el().w_full()
+            .h_full()
+            .pt(top)
+            .pr(right)
+            .pb(bottom)
+            .pl(left)
+            .fill(s.look.ground)
+            .child(page)
+    };
     ui::motion::still(page)
 }
 
@@ -904,7 +951,7 @@ fn library(
         } else {
             (0., FADE)
         };
-        page = page.h(tall - less).clip_fade(0., 0., 0., fade);
+        page = ui::clip_fade(page.h(tall - less), 0., 0., 0., fade);
         if !short {
             // The sidebar has the left end, where there is one.
             // The sheet keeps its edge.
@@ -938,7 +985,7 @@ fn window(s: &State, cx: &mut Cx<State>) -> El {
     s.sidebar.bare.set(background.a == 0.);
     crate::frosted::begin(s, cx);
     s.wheel.reduced.set(cx.is_reduced_motion());
-    let (width, height) = cx.window_size();
+    let (width, height) = viewport(cx);
     let dark = cx.system_dark();
     let contrast = cx.system_contrast();
     if s.system_dark != dark || s.system_contrast != contrast {

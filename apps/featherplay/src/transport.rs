@@ -227,6 +227,27 @@ impl Transport {
             controls: commands.downgrade(),
             actions: input,
             events: Box::new(move |event| {
+                #[cfg(target_os = "android")]
+                if let UiEvent::Player(ref p) = event {
+                    let np = p
+                        .current
+                        .as_ref()
+                        .map(|t| featherplay_integrations::NowPlaying {
+                            speed: p.speed,
+                            ..featherplay_controller::controller::now_playing(
+                                t, p.playing, p.position,
+                            )
+                        });
+                    let state = np.as_ref().map_or_else(
+                        || {
+                            featherplay_platform::media_controls::MediaState::from(
+                                &featherplay_integrations::NowPlaying::default(),
+                            )
+                        },
+                        featherplay_platform::media_controls::MediaState::from,
+                    );
+                    featherplay_platform::media_controls::publish_direct(&state);
+                }
                 if output.send(event).is_ok() {
                     wake();
                 }

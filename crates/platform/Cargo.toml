@@ -122,6 +122,9 @@ arboard = { workspace = true }
 # session yet (names only: its values are read through the browser).
 rusqlite = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 # `system`: the property tests of the locale names; `browsers::cookies`: of the decryption.
 proptest = { workspace = true }

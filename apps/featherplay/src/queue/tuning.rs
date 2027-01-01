@@ -129,35 +129,35 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
             tabs::filter(&look, button, &c.label, selected, still)
         });
     let group = slots.row(filters, "tune", None, None, still, chips);
-    let strip = row()
-        .key(STRIP)
-        .size(span, TAB)
-        .scroll_x()
-        .scroll_margin(FADE)
-        .clip_fade(
-            if left { FADE } else { 0. },
-            0.,
-            if right { FADE } else { 0. },
-            0.,
-        )
-        .on_mount(move |_: &mut State, tx| {
-            if at > 0. {
-                tx.scroll_to_instant(STRIP, at, 0.);
-            }
+    let strip = crate::ui::clip_fade(
+        row()
+            .key(STRIP)
+            .size(span, TAB)
+            .scroll_x()
+            .scroll_margin(FADE),
+        if left { FADE } else { 0. },
+        0.,
+        if right { FADE } else { 0. },
+        0.,
+    )
+    .on_mount(move |_: &mut State, tx| {
+        if at > 0. {
+            tx.scroll_to_instant(STRIP, at, 0.);
+        }
+        tx.live_only();
+    })
+    .on_scroll_offset_state(move |s: &mut State, pos, tx| {
+        let old = std::mem::replace(&mut s.queue.tune_offset, pos.offset[0]);
+        if edges(old, end) == edges(pos.offset[0], end) {
             tx.live_only();
-        })
-        .on_scroll_offset_state(move |s: &mut State, pos, tx| {
-            let old = std::mem::replace(&mut s.queue.tune_offset, pos.offset[0]);
-            if edges(old, end) == edges(pos.offset[0], end) {
-                tx.live_only();
-            }
-        })
-        .child(group)
-        .child(crate::ui::parts::reveal_on_width(
-            STRIP,
-            span,
-            Some(format!("tune-{}", tuning.selected)),
-        ));
+        }
+    })
+    .child(group)
+    .child(crate::ui::parts::reveal_on_width(
+        STRIP,
+        span,
+        Some(format!("tune-{}", tuning.selected)),
+    ));
     let mut line = row().w_full().h(TAB).px(ROW_REACH).child(strip);
     for (show, dir, key, label, icon, x) in [
         (

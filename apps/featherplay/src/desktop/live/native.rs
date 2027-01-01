@@ -122,8 +122,12 @@ impl Native {
                     }
                 }));
             }
-            controls.media = available(MediaControls::attach(handle, media_handler(ui)));
+            controls.media = available(MediaControls::attach(handle, media_handler(ui.clone())));
         }));
+        #[cfg(target_os = "android")]
+        if controls.media.is_none() {
+            controls.media = available(MediaControls::attach(Handle::dummy(), media_handler(ui)));
+        }
         self.controls.replace(controls);
     }
 

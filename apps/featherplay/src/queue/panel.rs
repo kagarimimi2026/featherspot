@@ -126,9 +126,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
     let (tuning, tuning_height) = super::tuning::view(s, room.width);
     let above = TABS + HEAD + CURRENT + tuning_height;
     let pinned = room.height - room.end >= above + 3. * ROW;
-    let mut list = scroll(travel::UP_NEXT)
-        .w_full()
-        .clip_fade(0., 6., 0., room.fade)
+    let mut list = crate::ui::clip_fade(scroll(travel::UP_NEXT).w_full(), 0., 6., 0., room.fade)
         .scroll_margin(room.end + 8.);
     list = crate::wheel::past_bar(s, list, room.end);
     let mut top = above;
@@ -400,9 +398,7 @@ fn recommendations(s: &State, source: Arc<Source>, room: Room) -> El {
             },
         )
         .virtual_rows_version((revision, card(s)));
-    let songs = scroll(travel::RELATED)
-        .w_full()
-        .clip_fade(0., 6., 0., room.fade)
+    let songs = crate::ui::clip_fade(scroll(travel::RELATED).w_full(), 0., 6., 0., room.fade)
         .scroll_margin(room.end + 8.)
         .child(prepare::List::Related.watch(rows))
         .child(el().w_full().h(room.end).a11y_hidden());

@@ -131,10 +131,15 @@ fn retry_for(s: &State, read: &Read, reason: Failure) -> Option<El> {
 pub(in crate::queue) fn view(s: &State, room: Room) -> El {
     let d = &s.queue.comments;
     let panel = room.width + 2. * room.margin;
-    let mut list = scroll("comments-scroll")
-        .w_full()
-        .scroll_margin(room.end + 8.)
-        .clip_fade(0., 6., 0., room.fade);
+    let mut list = crate::ui::clip_fade(
+        scroll("comments-scroll")
+            .w_full()
+            .scroll_margin(room.end + 8.),
+        0.,
+        6.,
+        0.,
+        room.fade,
+    );
     let Some(t) = d.thread.as_deref() else {
         return list.child(empty(
             s,

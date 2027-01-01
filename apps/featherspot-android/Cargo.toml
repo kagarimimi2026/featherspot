@@ -1,0 +1,25 @@
+[package]
+name = "featherspot-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Experimental Android cdylib host for featherspot"
+publish = false
+
+[lib]
+name = "featherspot_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+featherspot = { path = "../featherplay" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "cf16c6a1109477a8efe848cc8884134ba3d01334", default-features = false, features = ["full-runtime"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+featherplay-platform = { path = "../../crates/platform" }
+jni-sys = "=0.4.1"
+ndk-context = "=0.1.1"
+
+[lints]
+workspace = true

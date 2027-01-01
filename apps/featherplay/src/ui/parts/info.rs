@@ -103,33 +103,35 @@ impl Info {
             self.text.clone()
         };
         let has_action = self.action.is_some();
-        let body = col()
-            .key("info-text")
-            .w_full()
-            .min_h(0.)
-            .shrink()
-            // Leave room inside the scroll clip for an action's focus ring.
-            .padding(5.)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .scroll_fade(rune::ScrollFade::strength(12.))
-            .role("group")
-            .label(spoken)
-            .focusable(true)
-            .autofocus()
-            .no_focus_ring()
-            .on_key(move |s: &mut State, event, tx| {
-                let leave = event.key == Key::Tab
-                    && (!has_action || event.mods.shift || tx.focused() != Some("info-text"));
-                if leave {
-                    s.info = None;
-                }
-                leave || menu::page_key("info-text", event, tx)
-            })
-            .gap(9.)
-            .children(self.text.lines().map(paragraph))
-            .children(self.action);
+        let body = crate::ui::scroll_fade(
+            col()
+                .key("info-text")
+                .w_full()
+                .min_h(0.)
+                .shrink()
+                // Leave room inside the scroll clip for an action's focus ring.
+                .padding(5.)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                }),
+            rune::ScrollFade::strength(12.),
+        )
+        .role("group")
+        .label(spoken)
+        .focusable(true)
+        .autofocus()
+        .no_focus_ring()
+        .on_key(move |s: &mut State, event, tx| {
+            let leave = event.key == Key::Tab
+                && (!has_action || event.mods.shift || tx.focused() != Some("info-text"));
+            if leave {
+                s.info = None;
+            }
+            leave || menu::page_key("info-text", event, tx)
+        })
+        .gap(9.)
+        .children(self.text.lines().map(paragraph))
+        .children(self.action);
         let card = float::surface(look, pop::CORNER)
             .key("info-card")
             .w(wide)
