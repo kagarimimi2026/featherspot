@@ -100,6 +100,7 @@ fn local(action: &mut Action) -> bool {
         Action::Account(_)
         | Action::DiscordLyric(_)
         | Action::Speakers(_)
+        | Action::ConnectTransfer { .. }
         | Action::PastListens(_)
         | Action::Together(_)
         | Action::Listen(_)
