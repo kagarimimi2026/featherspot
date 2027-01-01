@@ -344,6 +344,15 @@ impl State {
         self.post.clone()
     }
 
+    /// The song is here now, however long the test took to get to it.
+    #[cfg(all(test, feature = "probe"))]
+    pub(crate) fn song_is_at(&mut self, ms: u64) {
+        if let Some(p) = self.player.as_mut() {
+            p.position = Duration::from_millis(ms);
+            self.sampled = Instant::now();
+        }
+    }
+
     /// Hold a fixture request's reply across a change of account, without
     /// depending on how quickly the worker answers or draining other posts.
     #[cfg(all(test, feature = "probe"))]
@@ -1403,6 +1412,7 @@ impl State {
                     break;
                 }
                 Ok(event) => {
+                    ui::parts::pop::before_news(self);
                     changed |= !preferences::quiet_sound_update(self, &event);
                     self.event(event);
                     if i == 63 {
@@ -1421,6 +1431,7 @@ impl State {
             let Ok(run) = self.inbox.try_recv() else {
                 break;
             };
+            ui::parts::pop::before_news(self);
             run(self);
             // An update that stays in place needs no new view.
             let in_place = self.art.landed_in_place()
@@ -1434,6 +1445,7 @@ impl State {
                 (self.post.wake)();
             }
         }
+        ui::parts::pop::after_news(self);
         #[cfg(not(feature = "probe"))]
         if starting {
             preferences::startup(self);
@@ -1486,6 +1498,7 @@ impl State {
         self.clock = tx.clock();
         self.art.unseen = self.hidden || !tx.window_visible();
         self.art.begin_poll();
+        self.presses.poll(tx);
         let news = self.drain() | art::after_drop(self, tx);
         let mut dirty = news;
         if news {
@@ -1513,7 +1526,10 @@ impl State {
         // window that is hidden or covered.
         let song = self.song.refresh(tx);
         if (news || song) && !self.art.unseen {
-            tx.animated();
+            // What a key has just opened is there at once, also with news.
+            if !self.scene.by_key {
+                tx.animated();
+            }
             if self.wheel.reduced.get() {
                 // Land layout changes, but let a waiting line keep its delay.
                 // An unprompted commit would skip even enter_in_instant.
@@ -1775,6 +1791,12 @@ fn line_only_lyrics_leave_the_clock_asleep_between_changes() {
     use rune::{App, AppSpec, Env, tooling::HeadlessScopeGuard};
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-lyrics", true).unwrap();
+    // An answer that is still on its way would wake the window.
+    let read = |s: &State| {
+        let lines = crate::lyrics::ready(s) && s.lyrics.next_cue(0, false).is_some();
+        Ok(lines && crate::home::settled(s))
+    };
+    crate::probe::wait(&mut s, read).unwrap();
     // Use the real clock poll without mounting the independently animated
     // transport. The opening line is well over a second away.
     s.position_ms = 0;

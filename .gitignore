@@ -8,8 +8,10 @@ site/public/helpers/
 site/.astro/
 site/test-results/
 site/playwright-report/
+site/ran.json
 site/.taste-skill/
 site/.wrangler/
 relay/node_modules/
 relay/.wrangler/
 relay/worker-configuration.d.ts
+__pycache__/

@@ -56,6 +56,8 @@ cargo build --locked -p featherplay
 cargo build --release --locked -p featherplay
 ```
 
+A development build optimises the dependencies, though not featherplay's own code: the first one
+takes a few minutes longer for it, and the window tests a third of the time.
 Both build the native player with GPU rendering and a CPU fallback. Cargo fetches Rune
 from the Git revision pinned in `apps/featherplay/Cargo.toml`. Keep the manifest and
 `Cargo.lock` together if you update the pin.
@@ -71,10 +73,10 @@ cargo build-light
 ```
 
 This builds the native player in `target/debug` with one Cargo job, no incremental
-cache and no debug information. It keeps debug assertions. The first build can take longer,
+cache, no debug information and no optimised dependencies. It keeps debug assertions. The first build can take longer,
 and editing a source file can mean recompiling the whole crate. Use the regular build for
 source line numbers and quicker UI edits. Both commands use the same target directory, so
-switching between them can leave two versions of some crates there.
+switching between them leaves two versions of the dependencies there.
 
 We measured two clean builds per platform on a development snapshot of the Rune
 port with Rust 1.100.0. Dependencies were already downloaded.
@@ -181,7 +183,7 @@ commands build it, with nothing else to install. Without `FEATHERPLAY_HOME`, set
 `~/Library/Application Support/featherplay`, the cache in `~/Library/Caches/featherplay`
 and the log in `~/Library/Logs/featherplay`. There's no app bundle or release yet: run the
 binary from `target/`. `docs/macos.md` lists what macOS does its own way. Use
-`--profile ci` for both nextest commands below, as CI's `macos` job does.
+`--profile ci` for both nextest commands below, as CI does on macOS.
 
 Without a Mac, run the **macOS look** workflow by hand (Actions › macOS look › Run workflow,
 or `gh workflow run macos-look.yml`). It uses the probe to draw the main pages in
@@ -221,7 +223,27 @@ the changes that touch a `Cargo.toml`, `Cargo.lock` or `deny.toml`, and every da
 failure opens an issue instead of failing the run.
 
 On pushes and pull requests, CI uses the changed paths to decide whether to build the
-desktop app. Run both nextest commands above when testing the player locally.
+desktop app (`.github/scripts/ci_scope.py`). Changes to only the website, the documentation
+and the winget and Scoop files, in any mix, start no app test. `CHANGELOG.md` and
+`THIRD_PARTY.md` go into the packages, so they do. Run both nextest commands above when
+testing the player locally.
+
+`.github/workflows/app-tests.yml` holds the tests of one system. CI calls it for each
+system and Release for the ones it ships, so both run the same. CI tests x64 Linux on
+Ubuntu 26.04, a release on 24.04. One machine runs the lints,
+the first nextest run and the doc tests, while others share the workspace run
+(`--partition slice:k/n`; the `part` list there sets how many). A last job compares what
+they ran with the full list and fails on a test that was left out or ran twice. The checks
+`main` requires (`check` and the two `linux` ones) each stand for all jobs of their system.
+
+Build caches share the 10 GB GitHub gives a repository. `.github/actions/build-cache`
+says which jobs have one. A cache that doesn't fit pushes out one that pull requests wait for.
+
+After a merge, `main` often holds exactly what the pull request tested. CI, Site and Release
+then skip those tests (`.github/scripts/already_tested.py`): only for the same files, tested
+completely by a run of this repository in the last day. Pull requests, weekly and manual
+runs always test. When what a run must cover changes, raise the number in the `app-tested`
+or `site-tested` name.
 
 The Windows x64 checks include two headless probes at 3840×2160 with 150 % scaling.
 They check that a paused view stops drawing and that a long queue mounts only nearby
@@ -502,6 +524,16 @@ featherplay exists to be light, so these limits hold for every change:
 - While playing, the limits are 0.2 % CPU and 150 MiB of private memory. A minimised
   player must stay within 80 MiB.
 
+The code has limits too: 1,500 lines for a Rust file, 100 for a function, and no block of
+20 or more lines that exists twice. A test in `crates/core/tests/it/sizes.rs` checks them.
+Code that was over them already is listed in `sizes.txt` beside it with its size. It may
+shrink but not grow, except for a few lines: 25 in a file, 5 in a function or in all copied
+blocks of a file together. After making it smaller or moving it, run
+`UPDATE_SIZES=1 cargo nextest run -p featherplay-core sizes`. That gives the room that came
+free to big code of the same kind in its new place, but never raises the total, so put new
+code in its own small file or function. Editing the list by hand would hide growth, so
+reviewers should question it.
+
 Measure CPU and private memory in the native player. An offscreen run leaves out window
 presentation and real audio output.
 
@@ -519,7 +551,9 @@ pnpm test       # Playwright, against a fresh build
 pnpm budget     # page weight, after a build
 ```
 
-`.github/workflows/site.yml` runs the same build, unit tests, budget and browser tests.
+`.github/workflows/site.yml` runs the same build, unit tests, budget and browser tests,
+the last in 17 parts at once. Its last check compares them with the full list, so a new spec
+is never left out.
 
 ## Commits
 

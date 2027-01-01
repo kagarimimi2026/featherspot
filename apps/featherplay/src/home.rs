@@ -24,9 +24,9 @@ pub(crate) use shortcuts::library;
 #[cfg(feature = "probe")]
 pub(crate) use shortcuts::preview_recent;
 pub(crate) use shortcuts::{
-    ALBUM_TOOLS, Has, PLAYLIST_TOOLS, artist_page, artist_pictured, can_forget, card_pinned,
-    changed, dismiss_menu, filled, folder_target, forget, has_list, library_read, liked_art,
-    liked_menu, opened, opened_by_drag, opens_sidebar, page_left, page_says, page_shown,
+    ALBUM_TOOLS, Has, PLAYLIST_TOOLS, RECENT_ROWS, artist_page, artist_pictured, can_forget,
+    card_pinned, changed, dismiss_menu, filled, folder_target, forget, has_list, library_read,
+    liked_art, liked_menu, opened, opened_by_drag, opens_sidebar, page_left, page_says, page_shown,
     page_tools, pin_card, played, playlist_changed, poll_sidebar_rows, queue_started, reading,
     save_last, scrolls_pages, settings_changed as shortcuts_changed, sidebar, sidebar_head,
     storage,
@@ -1375,6 +1375,7 @@ mod tests {
         use crate::browse::tests::{still, wait_for};
         let _scope = rune::tooling::HeadlessScopeGuard::enter();
         let mut s = crate::probe::start("explore", true).unwrap();
+        crate::probe::wait(&mut s, perf_ready).unwrap();
         with_moods(&mut s);
         let mut rt = still(s, (800., 670.));
         rt.click("tab-moods");
@@ -1425,6 +1426,8 @@ mod tests {
         let _scope = rune::tooling::HeadlessScopeGuard::enter();
         let places = [480., 1280.].map(|width| {
             let mut s = crate::probe::start("explore", true).unwrap();
+            // A tile opens nothing before the page has had its first answer.
+            crate::probe::wait(&mut s, crate::home::perf_ready).unwrap();
             let mut groups = s.transport.catalog.fixtures().unwrap().moods().unwrap();
             let group = &mut groups[0];
             group.moods = group.moods.iter().cycle().take(90).cloned().collect();

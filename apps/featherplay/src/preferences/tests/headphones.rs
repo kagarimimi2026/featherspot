@@ -116,6 +116,10 @@ fn an_output_reply_only_redraws_sound_and_its_search_results() {
     look_for(&mut rt, "");
     open(&mut rt, Tab::Sound);
     assert!(!quiet_sound_update(&rt.state, &speaker));
+    // What Home asked for as the app began is news of its own.
+    crate::browse::tests::wait_for(&mut rt, "Home and its covers", |rt| {
+        crate::home::settled(&rt.state) && crate::art::perf_ready(&rt.state)
+    });
     rt.state.show(crate::Page::Home);
     send.send(speaker).unwrap();
     assert!(!rt.state.drain());
@@ -237,6 +241,9 @@ fn the_headphones_open_from_their_button_and_stay_there() {
         travels += i32::from(now[3] > h + 4. && now[3] < panel(&rt)[3] - 4.);
     }
     assert!(travels >= 2, "it was there at once");
+    // The curves are read on another thread.
+    wait_for(&mut rt, "headphone-curves");
+    while rt.frame(1. / 60.) {}
     here(&rt);
     let said = rt.elements().into_iter().filter(|e| {
         let ink = e.opacity * e.layer_opacity;
@@ -277,6 +284,8 @@ fn the_headphones_stay_on_their_side_in_a_low_window() {
     });
     while rt.frame(1. / 60.) {}
     rt.click(MODEL);
+    // The curves are read on another thread.
+    wait_for(&mut rt, "headphone-curves");
     while rt.frame(1. / 60.) {}
     let panel = |rt: &Runtime<State>| rt.presented("headphone-picker").unwrap().0;
     let [_, top, _, high] = panel(&rt);
@@ -483,7 +492,7 @@ fn choose_by_keyboard_and_drop_the_list_when_the_output_changes() {
 fn a_comparison_press_belongs_to_one_output_and_curve() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, events) = scripted_output(&mut rt.state);
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -493,12 +502,14 @@ fn a_comparison_press_belongs_to_one_output_and_curve() {
     settle(&mut rt);
     actions(&mut rx);
     for (choice, wait) in [
-        (remembered(), false),
-        (profile("Sennheiser", "HD 600"), true),
+        (remembered(), Some(false)),
+        (profile("Sennheiser", "HD 600"), Some(true)),
+        // The new output comes in the very frame of the press.
+        (remembered(), None),
     ] {
         let (x, y) = rt.find("pref-compare").unwrap();
         rt.pointer_down(x, y);
-        if wait {
+        if wait == Some(true) {
             settle(&mut rt);
         }
         let UiEvent::Headphones(mut next) = local(Some(choice)) else {
@@ -507,18 +518,23 @@ fn a_comparison_press_belongs_to_one_output_and_curve() {
         let ActiveOutput::Local { key, .. } = &mut next.output else {
             unreachable!()
         };
-        *key = "next".into();
-        rt.update(|s, _| s.event(UiEvent::Headphones(next)));
+        *key = if wait.is_some() { "next" } else { "last" }.into();
+        let next = UiEvent::Headphones(next);
+        if wait.is_some() {
+            rt.update(|s, _| s.event(next));
+        } else {
+            events.send(next).unwrap();
+        }
         settle(&mut rt);
         rt.pointer_up(x, y);
         settle(&mut rt);
-        assert_eq!(actions(&mut rx), []);
+        assert_eq!(actions(&mut rx), [], "{wait:?}");
     }
     rt.click("pref-compare");
     assert_eq!(
         actions(&mut rx),
         [HeadphoneAction::Edit {
-            output: "next".into(),
+            output: "last".into(),
             edit: Edit::SetCompare(true),
         }]
     );

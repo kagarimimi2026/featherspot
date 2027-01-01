@@ -13,14 +13,18 @@ name: Release
 # tag, whatever the branch. Only a pushed `v*` tag runs `publish`.
 #
 # Jobs:
-#   test         the whole x64 suite, on windows-2025
+#   tested       whether CI passed on a tag's exact content; the x64 and Linux tests then skip
+#   test         the whole x64 suite, on windows-2025 (this and the other test jobs are
+#                app-tests.yml, as in CI)
 #   build-x64    the x64 exe and installer artwork on windows-2025 after test
-#   test-arm64   the `ci` profile, on windows-11-arm
-#   build-arm64  the ARM64 exe, built natively on windows-11-arm after test-arm64
-#   test-linux   the Linux suite, on ubuntu-24.04 and ubuntu-24.04-arm (the `ci` profile, as
-#                CI's `linux` job)
+#   test-arm64   the same without the ceilings, on windows-11-arm
+#   build-arm64  the ARM64 exe, built natively on windows-11-arm beside test-arm64, as the
+#                two take longest. package waits for both
+#   test-linux-x64, test-linux-arm64
+#                the Linux suite, on ubuntu-24.04 and ubuntu-24.04-arm. CI tests x64 on
+#                a newer Ubuntu, so this one always runs here
 #   build-linux  the AppImage, the .tar.gz, the .deb and the .rpm, on ubuntu-22.04 and
-#                ubuntu-24.04-arm after test-linux
+#                ubuntu-24.04-arm after both Linux tests
 #   build-pisi   the x86_64 Pisi Linux package, from build-linux's archive
 #   package      both installers (Inno runs on x64 only), the checksums
 #   publish      the draft release, from package's artifact (tags only)
@@ -109,98 +113,71 @@ env:
   ARM64_EXE: target/aarch64-pc-windows-msvc/release/featherspot.exe
 
 jobs:
-  # Only the unprivileged test jobs restore CI's dependency caches. Use the
-  # corresponding CI job IDs as shared keys. All release builds start clean.
-  # Windows x64 includes the serial 4K checks.
+  # The tests CI runs, on the same images. Only they restore CI's dependency caches: all
+  # release builds start clean. Windows x64 includes the serial 4K checks. The others leave
+  # out the frame-cost and CPU-time ceilings, whose numbers were set on x64 Windows.
+  #
+  # A tag whose exact content passed CI in the last day skips the tests CI ran, never
+  # Windows ARM64's, which CI runs only weekly. A dry run tests everything.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ci: ${{ steps.ci.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a CI run that passed on this content
+        id: ci
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tested=$(python3 .github/scripts/already_tested.py ci.yml "app-tested-v1-$(git rev-parse 'HEAD^{tree}')")
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
   test:
-    runs-on: windows-2025
-    timeout-minutes: 90
+    needs: tested
+    if: needs.tested.outputs.ci != 'true'
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          rustup show active-toolchain
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: check
-          cache-bin: "false"
-          save-if: "false"
-
-      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
-        with:
-          tool: nextest
-
-      - name: Test
-        shell: bash
-        run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
-          mkdir -p "$FEATHERPLAY_HOME"
-          # The probe excludes the native startup and desktop modules. Test both configurations.
-          failed=0
-          cargo nextest run -p featherspot --locked --no-fail-fast || failed=1
-          # The runner has no graphics card for the glass tests.
-          cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast \
-            -E 'not (package(featherspot) & test(/^probe::glass::gpu::/))' || failed=1
-          cargo test --workspace --doc --locked || failed=1
-          exit $failed
-
-  # The suite on ARM64, natively. The `ci` profile: everything but the frame-cost and
-  # CPU-time ceilings, whose numbers were set on x64 machines (the x64 job runs them).
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      system: windows-x64
   test-arm64:
-    runs-on: windows-11-arm
-    timeout-minutes: 90
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      system: windows-arm64
+  test-linux-x64:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      system: linux-x64-24.04
+  test-linux-arm64:
+    needs: tested
+    if: needs.tested.outputs.ci != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      system: linux-arm64
 
-      # The ARM64 host toolchain, so the build and the tests are native ARM64, not x64 under
-      # emulation. Fails if rustc's host is anything else.
-      - name: Rust toolchain
-        shell: bash
-        run: |
-          rustup set default-host aarch64-pc-windows-msvc
-          rustup toolchain install --no-self-update
-          rustup show active-toolchain
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          if [ "$host" != aarch64-pc-windows-msvc ]; then
-            echo "::error::rustc's host is '$host', not aarch64-pc-windows-msvc"
-            exit 1
-          fi
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: arm64
-          cache-bin: "false"
-          save-if: "false"
-
-      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
-        with:
-          tool: nextest
-
-      - name: Test
-        shell: bash
-        run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
-          mkdir -p "$FEATHERPLAY_HOME"
-          failed=0
-          cargo nextest run -p featherspot --locked --no-fail-fast --profile ci || failed=1
-          cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast --profile ci || failed=1
-          cargo test --workspace --doc --locked || failed=1
-          exit $failed
-
+  # From here on every job names the results it needs. GitHub would otherwise skip whatever
+  # comes after a skipped test job.
   build-x64:
-    needs: test
+    needs: [tested, test]
+    if: >-
+      !cancelled() && (needs.test.result == 'success' ||
+      (needs.test.result == 'skipped' && needs.tested.result == 'success' &&
+      needs.tested.outputs.ci == 'true'))
     outputs:
       version: ${{ steps.version.outputs.version }}
       missing: ${{ steps.keys.outputs.missing }}
@@ -281,9 +258,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Build natively with the ARM64 MSVC tools. The package job collects both exes.
+  # Build natively with the ARM64 MSVC tools. The package job collects both exes. This one
+  # is an untested build until test-arm64 has passed, which package waits for.
   build-arm64:
-    needs: test-arm64
     runs-on: windows-11-arm
     timeout-minutes: 90
     permissions:
@@ -332,73 +309,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The Linux suite, as CI's `linux` job runs it: the `ci` profile (the frame-cost, CPU-time
-  # and memory ceilings were set on Windows), the pixel checks that measure the body font
-  # only saving their images, and a session bus of their own. One entry per architecture,
-  # each on its own native runner (aarch64 on GitHub's ARM64 one: the same packages, from
-  # Ubuntu's ports mirror).
-  test-linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The headers the build needs (as in ci.yml), and for the tests a session bus and the
-      # Noto fonts.
-      - name: System packages
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config clang libfontconfig1-dev libfreetype-dev libasound2-dev libdbus-1-dev \
-            libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 libx11-6 libxcursor1 libxi6 \
-            dbus fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
-
-      # Native to the runner: fails if rustc's host isn't the machine's architecture.
-      - name: Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install --no-self-update
-          rustup show active-toolchain
-          host=$(rustc -vV | sed -n 's/^host: //p')
-          if [ "$host" != "$(uname -m)-unknown-linux-gnu" ]; then
-            echo "::error::rustc's host is '$host' on a $(uname -m) runner"
-            exit 1
-          fi
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux
-          cache-bin: "false"
-          save-if: "false"
-
-      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
-        with:
-          tool: nextest
-
-      - name: Test
-        shell: bash
-        run: |
-          export FEATHERPLAY_HOME="$RUNNER_TEMP/featherspot-home"
-          export FEATHERPLAY_TEST_SHOTS="$RUNNER_TEMP/test-shots"
-          mkdir -p "$FEATHERPLAY_HOME" "$FEATHERPLAY_TEST_SHOTS"
-          failed=0
-          dbus-run-session -- cargo nextest run -p featherspot --locked --no-fail-fast --profile ci || failed=1
-          dbus-run-session -- cargo nextest run --workspace --features featherspot/probe --locked --no-fail-fast --profile ci || failed=1
-          dbus-run-session -- cargo test --workspace --doc --locked || failed=1
-          exit $failed
-
   # The Linux files, made by packaging/linux/build-linux.sh on the oldest Ubuntu image GitHub
   # has, for each architecture natively (ubuntu-22.04, and ubuntu-24.04-arm for aarch64), so
   # the binary needs no newer glibc than that image's (LINUX_MAX_GLIBC, the same on both). The
@@ -407,7 +317,13 @@ jobs:
   # and glibc, and validates the desktop entry and the AppStream metadata. package takes every
   # `featherspot-linux-*` artifact.
   build-linux:
-    needs: test-linux
+    needs: [tested, test-linux-x64, test-linux-arm64]
+    if: >-
+      !cancelled() &&
+      needs.test-linux-x64.result == 'success' &&
+      (needs.test-linux-arm64.result == 'success' ||
+      (needs.test-linux-arm64.result == 'skipped' && needs.tested.result == 'success' &&
+      needs.tested.outputs.ci == 'true'))
     strategy:
       fail-fast: false
       matrix:
@@ -427,7 +343,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The headers the build needs (as in ci.yml), the checkers for the desktop entry and
+      # The headers the build needs (as in actions/app-setup), the checkers for the desktop entry and
       # the metadata, patchelf (build-linux.sh's AppImage libraries), and rpm for rpmbuild
       # (build-packages.sh; the image's dpkg-deb makes the .deb). Their versions are the
       # image's, which the run's log prints.
@@ -441,7 +357,7 @@ jobs:
           dpkg-deb --version | head -1
           rpmbuild --version
 
-      # Native to the runner, as in test-linux.
+      # Native to the runner: fails if rustc's host isn't the machine's architecture.
       - name: Rust toolchain
         shell: bash
         run: |
@@ -484,6 +400,7 @@ jobs:
   # (no Docker or Pisi image needed) and checks every file against the archive.
   build-pisi:
     needs: build-linux
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -508,7 +425,11 @@ jobs:
           retention-days: 7
 
   package:
-    needs: [build-x64, build-arm64, build-linux, build-pisi]
+    needs: [test-arm64, build-x64, build-arm64, build-linux, build-pisi]
+    if: >-
+      !cancelled() && needs.test-arm64.result == 'success' &&
+      needs.build-x64.result == 'success' && needs.build-arm64.result == 'success' &&
+      needs.build-linux.result == 'success' && needs.build-pisi.result == 'success'
     env:
       VERSION: ${{ needs.build-x64.outputs.version }}
       MISSING_KEYS: ${{ needs.build-x64.outputs.missing }}
@@ -688,7 +609,9 @@ jobs:
   # runs nothing from the repository.
   publish:
     needs: package
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >-
+      !cancelled() && needs.package.result == 'success' &&
+      github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -71,21 +71,29 @@ impl Desk {
         assert!(y >= top && y + h <= top + high, "{name} at {y}");
     }
 
-    /// Until the list is another one than this.
+    /// Until the list is another one than this, and the edit that made it is through.
+    /// The player can show the list first.
     fn changed(&mut self, was: &[TrackId]) {
         let ids = |s: &State| -> Vec<_> {
             let coming = &s.player.as_ref().unwrap().upcoming;
             coming.iter().map(|t| t.id.clone()).collect()
         };
-        probe::wait(&mut self.rt.state, |s| Ok(ids(s) != was)).unwrap();
+        probe::wait(
+            &mut self.rt.state,
+            |s| Ok(ids(s) != was && Self::through(s)),
+        )
+        .unwrap();
         self.settle();
     }
 
     /// Until the last edit is through, whatever came of it.
     fn answered(&mut self) {
-        let through = |s: &State| s.player.as_ref().unwrap().queue.answered == s.queue.asked;
-        probe::wait(&mut self.rt.state, |s| Ok(through(s))).unwrap();
+        probe::wait(&mut self.rt.state, |s| Ok(Self::through(s))).unwrap();
         self.settle();
+    }
+
+    fn through(s: &State) -> bool {
+        s.player.as_ref().unwrap().queue.answered == s.queue.asked
     }
 
     /// The songs here end after 10 s, and a slow run takes longer than that.
@@ -693,17 +701,28 @@ fn a_key_opens_up_next_at_once_after_the_pointer_too() {
     for _ in 0..60 {
         d.rt.frame(1. / 60.);
     }
-    assert!(!d.rt.state.queue_visible());
-    let key = KeyEvent::from(Key::Text("u".into()));
-    d.rt.key(key.clone());
-    d.rt.key_up(key);
-    d.rt.frame(0.05);
-    let there = d.rt.presented("queue-tab-lyrics").unwrap();
-    for _ in 0..60 {
-        d.rt.frame(1. / 60.);
+    for news in [false, true] {
+        assert!(!d.rt.state.queue_visible());
+        if news {
+            // What lands with it has motion of its own.
+            d.rt.state.post().send(|_| ());
+        }
+        let key = KeyEvent::from(Key::Text("u".into()));
+        d.rt.key(key.clone());
+        d.rt.key_up(key.clone());
+        d.rt.frame(0.05);
+        let there = d.rt.presented("queue-tab-lyrics").unwrap();
+        for _ in 0..60 {
+            d.rt.frame(1. / 60.);
+        }
+        assert_eq!(Some(there), d.rt.presented("queue-tab-lyrics"), "{news}");
+        assert!(d.rt.find("queue-tab-lyrics").is_some());
+        d.rt.key(key.clone());
+        d.rt.key_up(key);
+        for _ in 0..60 {
+            d.rt.frame(1. / 60.);
+        }
     }
-    assert_eq!(Some(there), d.rt.presented("queue-tab-lyrics"));
-    assert!(d.rt.find("queue-tab-lyrics").is_some());
 }
 
 #[test]
