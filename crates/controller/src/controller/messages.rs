@@ -494,7 +494,7 @@ impl Controller {
                         }
                     }
                     ConnectCommand::RemoteState(state) => {
-                        self.remote_connect = state;
+                        self.remote_connect = state.map(|b| *b);
                         self.push_state();
                     }
                 }
