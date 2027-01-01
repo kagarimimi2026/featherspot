@@ -7,91 +7,91 @@ msgstr ""
 "Language: \n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: ../../crates/controller/src/controller.rs:1505
+#: ../../crates/controller/src/controller.rs:1583
 msgid "Sound output changed. Check volume, then press Play."
 msgstr ""
 
-#: ../../crates/controller/src/controller.rs:1510
+#: ../../crates/controller/src/controller.rs:1588
 msgid "No sound output found. Connect speakers or headphones."
 msgstr ""
 
-#: ../../crates/controller/src/controller.rs:1515
+#: ../../crates/controller/src/controller.rs:1593
 msgid "The sound output didn't open. Press play to try again, or pick another output device in Settings."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:562
+#: ../../crates/controller/src/controller/account.rs:563
 msgid "Your API key is saved. Connect to sign in to Last.fm with it."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:564
+#: ../../crates/controller/src/controller/account.rs:565
 msgid "Using featherplay's API key again. Connect to sign in."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:565
+#: ../../crates/controller/src/controller/account.rs:566
 msgid "Your API key is removed. Last.fm needs one to connect."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:574
+#: ../../crates/controller/src/controller/account.rs:575
 msgid "Saving the API key failed: {}"
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:599
+#: ../../crates/controller/src/controller/account.rs:600
 msgid "Connected as {}. Listens go to your ListenBrainz profile."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:604
+#: ../../crates/controller/src/controller/account.rs:605
 msgid "Connected as {}."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:625
+#: ../../crates/controller/src/controller/account.rs:626
 msgid "Couldn't disconnect {}. Try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:791
+#: ../../crates/controller/src/controller/account.rs:792
 msgid "Last.fm ended featherplay's session, so your scrobbles are kept here for now. Connect again to send them."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:795
+#: ../../crates/controller/src/controller/account.rs:796
 msgid "ListenBrainz refused your token, so your listens are kept here for now. Add a new token to send them."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:851
+#: ../../crates/controller/src/controller/account.rs:852
 msgid "Last.fm needs an API key, and this build has none. Create one at last.fm/api/account/create, then enter it in Last.fm API settings."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:882
+#: ../../crates/controller/src/controller/account.rs:883
 msgid "The browser didn't open: {}"
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:923
+#: ../../crates/controller/src/controller/account.rs:924
 msgid "Saving the session failed: {}"
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:930
+#: ../../crates/controller/src/controller/account.rs:931
 msgid "Last.fm hasn't been approved yet. Approve featherplay in the browser, then try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:935
+#: ../../crates/controller/src/controller/account.rs:936
 msgid "That approval expired. Connect again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:1038
+#: ../../crates/controller/src/controller/account.rs:1039
 msgid "Saving the token failed: {}"
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:1207
+#: ../../crates/controller/src/controller/account.rs:1208
 msgid "ListenBrainz didn't accept that token. Copy it again from listenbrainz.org/settings."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:1212
+#: ../../crates/controller/src/controller/account.rs:1213
 msgid "Couldn't reach ListenBrainz. Check the connection and try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:1233
+#: ../../crates/controller/src/controller/account.rs:1231
 msgid "Couldn't reach Last.fm. Check the connection and try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account.rs:1235
+#: ../../crates/controller/src/controller/account.rs:1233
 msgid "Last.fm said: {0} ({1})"
 msgstr ""
 
@@ -103,23 +103,23 @@ msgstr ""
 msgid "Couldn't save your proxy credentials. They last until featherplay closes."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:609
+#: ../../crates/controller/src/controller/account/sign_in.rs:612
 msgid "That session isn't signed in. Sign in again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:611 src/home/quiet.rs:42
+#: ../../crates/controller/src/controller/account/sign_in.rs:614 src/home/quiet.rs:42
 msgid "Review Google's consent options in your browser."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:613 src/home/quiet.rs:43
+#: ../../crates/controller/src/controller/account/sign_in.rs:616 src/home/quiet.rs:43
 msgid "The music service refused this request."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:616
+#: ../../crates/controller/src/controller/account/sign_in.rs:619
 msgid "Couldn't reach YouTube Music. Check the connection, then try again."
 msgstr ""
 
-#: ../../crates/controller/src/controller/account/sign_in.rs:619
+#: ../../crates/controller/src/controller/account/sign_in.rs:622
 msgid "YouTube Music answered in a way featherplay doesn't understand. Try again later."
 msgstr ""
 
@@ -171,11 +171,11 @@ msgstr ""
 msgid "The local API couldn't listen on port {}. Pick another port."
 msgstr ""
 
-#: ../../crates/controller/src/controller/messages.rs:444
+#: ../../crates/controller/src/controller/messages.rs:485
 msgid "Couldn't save your settings or queue. Recent changes may be lost when you close featherplay."
 msgstr ""
 
-#: ../../crates/controller/src/controller/messages.rs:484 ../../crates/controller/src/controller/messages.rs:492 src/home/shortcuts/menu.rs:662
+#: ../../crates/controller/src/controller/messages.rs:525 ../../crates/controller/src/controller/messages.rs:533 src/home/shortcuts/menu.rs:662
 msgid "Couldn't start the radio."
 msgstr ""
 
@@ -284,11 +284,11 @@ msgid "Check your proxy login in Settings, then press Play."
 msgstr ""
 
 #: ../../crates/core/src/failure.rs:259
-msgid "YouTube is limiting requests. Wait, then press Play."
+msgid "Spotify is limiting requests. Wait, then press Play."
 msgstr ""
 
 #: ../../crates/core/src/failure.rs:262
-msgid "YouTube couldn't send this song. Press Play to retry."
+msgid "Spotify couldn't send this song. Press Play to retry."
 msgstr ""
 
 #: ../../crates/core/src/failure.rs:265

@@ -256,10 +256,10 @@ impl Notice {
                 crate::tr!("Check your proxy login in Settings, then press Play.")
             }
             Notice::RateLimited => {
-                crate::tr!("YouTube is limiting requests. Wait, then press Play.")
+                crate::tr!("Spotify is limiting requests. Wait, then press Play.")
             }
             Notice::StreamServer => {
-                crate::tr!("YouTube couldn't send this song. Press Play to retry.")
+                crate::tr!("Spotify couldn't send this song. Press Play to retry.")
             }
             Notice::Cache { full: true } => {
                 crate::tr!("Free up some disk space, then press Play.")

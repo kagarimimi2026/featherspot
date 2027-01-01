@@ -16,15 +16,19 @@ use librespot_core::dealer::Subscription;
 use librespot_core::dealer::manager::Reply;
 use librespot_core::dealer::protocol::{Command, Message};
 use librespot_protocol::connect::{
-    Capabilities, Device, DeviceInfo, MemberType, PrivateDeviceInfo, PutStateReason,
+    Capabilities, Cluster, Device, DeviceInfo, MemberType, PrivateDeviceInfo, PutStateReason,
     PutStateRequest, SetVolumeCommand,
 };
 use librespot_protocol::devices::DeviceType;
-use librespot_protocol::player::{ContextPlayerOptions, PlayOrigin, PlayerState, ProvidedTrack};
-use protobuf::{EnumOrUnknown, MessageField};
+use librespot_protocol::player::{
+    ContextIndex, ContextPlayerOptions, PlayOrigin, PlayerState, ProvidedTrack,
+};
+use protobuf::{EnumOrUnknown, Message as _, MessageField};
 use tokio::sync::mpsc;
 
 const MAX_VOLUME: f32 = 65535.0;
+const MIN_PUT_INTERVAL: Duration = Duration::from_millis(500);
+const RATE_LIMIT_RETRY: Duration = Duration::from_secs(2);
 
 /// Current playback state to report to Spotify Connect.
 #[derive(Clone, Debug, PartialEq)]
@@ -199,17 +203,30 @@ fn should_publish(
     None
 }
 
+fn hex_id(seed: &str, salt: u64) -> String {
+    let mut h1: u64 = 0xcbf29ce484222325 ^ salt;
+    let mut h2: u64 = 0x84222325cbf29ce4 ^ salt.rotate_left(17);
+    for b in seed.bytes() {
+        h1 ^= u64::from(b);
+        h1 = h1.wrapping_mul(0x100000001b3);
+        h2 ^= u64::from(b).wrapping_mul(31);
+        h2 = h2.wrapping_mul(0x100000001b3);
+    }
+    format!("{h1:016x}{h2:016x}")
+}
+
 fn build_put_state(
     session: &Session,
     device_name: &str,
     snapshot: Option<&ConnectSnapshot>,
     reason: PutStateReason,
+    is_active: bool,
     started_playing_at: u64,
     last_cmd: Option<&LastCommand>,
 ) -> PutStateRequest {
     let ts = now_ms();
     let has_track = snapshot.is_some_and(|s| !s.track_id.is_empty());
-    let is_active = snapshot.is_some_and(|s| !s.track_id.is_empty());
+    let is_active = is_active && has_track;
     let volume = snapshot.map_or(volume_to_spirc(1.0), |s| volume_to_spirc(s.volume));
 
     let capabilities = Capabilities {
@@ -220,9 +237,11 @@ fn build_put_state(
         volume_steps: 64,
         supported_types: vec!["audio/track".into(), "audio/episode".into()],
         command_acks: true,
+        supports_playlist_v2: true,
         supports_command_request: true,
         supports_set_options_command: true,
         supports_gzip_pushes: true,
+        needs_full_player_state: true,
         ..Default::default()
     };
 
@@ -241,9 +260,11 @@ fn build_put_state(
         ..Default::default()
     };
 
-    let player_state = if let Some(snap) = snapshot.filter(|s| !s.track_id.is_empty()) {
+    let player_state = if let Some(snap) = snapshot.filter(|s| !s.track_id.is_empty() && is_active)
+    {
         let uri = track_uri(&snap.track_id, snap.is_episode);
         let mut metadata = HashMap::new();
+        metadata.insert("entity_uri".into(), uri.clone());
         if !snap.title.is_empty() {
             metadata.insert("title".into(), snap.title.clone());
         }
@@ -253,24 +274,36 @@ fn build_put_state(
         if !snap.album.is_empty() {
             metadata.insert("album_title".into(), snap.album.clone());
         }
+        if snap.duration_ms > 0 {
+            metadata.insert("duration".into(), snap.duration_ms.to_string());
+        }
         let provided = ProvidedTrack {
             uri: uri.clone(),
-            uid: snap.track_id.clone(),
+            uid: "0".into(),
             metadata,
             provider: "context".into(),
             ..Default::default()
         };
+        let playback_id = hex_id(&snap.track_id, started_playing_at);
+        let session_id = hex_id(session.device_id(), started_playing_at);
         PlayerState {
             timestamp: ts as i64,
-            context_uri: uri,
+            context_uri: uri.clone(),
+            context_url: format!("context://{uri}"),
             play_origin: MessageField::some(PlayOrigin {
                 feature_identifier: "featherspot".into(),
                 feature_version: env!("CARGO_PKG_VERSION").into(),
+                view_uri: uri,
                 device_identifier: session.device_id().to_owned(),
                 ..Default::default()
             }),
+            index: MessageField::some(ContextIndex {
+                page: 0,
+                track: 0,
+                ..Default::default()
+            }),
             track: MessageField::some(provided),
-            playback_id: snap.track_id.clone(),
+            playback_id,
             playback_speed: if snap.playing {
                 f64::from(snap.speed)
             } else {
@@ -280,13 +313,14 @@ fn build_put_state(
             duration: snap.duration_ms as i64,
             is_playing: true,
             is_paused: !snap.playing,
+            is_buffering: false,
             options: MessageField::some(ContextPlayerOptions {
                 shuffling_context: snap.shuffle,
                 repeating_context: snap.repeat_context,
                 repeating_track: snap.repeat_track,
                 ..Default::default()
             }),
-            session_id: session.device_id().to_owned(),
+            session_id,
             ..Default::default()
         }
     } else {
@@ -309,8 +343,8 @@ fn build_put_state(
         member_type: EnumOrUnknown::new(MemberType::CONNECT_STATE),
         is_active,
         put_state_reason: EnumOrUnknown::new(reason),
-        started_playing_at: if has_track { started_playing_at } else { 0 },
-        has_been_playing_for_ms: if has_track && started_playing_at > 0 {
+        started_playing_at: if is_active { started_playing_at } else { 0 },
+        has_been_playing_for_ms: if is_active && started_playing_at > 0 {
             ts.saturating_sub(started_playing_at)
         } else {
             0
@@ -380,7 +414,10 @@ async fn run_connect(
     mut ctrl_rx: mpsc::UnboundedReceiver<Control>,
     cmd_tx: mpsc::UnboundedSender<ConnectCommand>,
 ) {
-    let mut conn_sub = match session.dealer().add_listen_for("hm://pusher/v1/connections/") {
+    let mut conn_sub = match session
+        .dealer()
+        .add_listen_for("hm://pusher/v1/connections/")
+    {
         Ok(sub) => sub,
         Err(e) => {
             log::warn!("Spotify Connect: failed to subscribe to connection id: {e}");
@@ -414,10 +451,15 @@ async fn run_connect(
     }
 
     let mut ready = false;
+    let mut active = false;
     let mut latest: Option<ConnectSnapshot> = None;
     let mut published: Option<Published> = None;
     let mut started_playing_at: u64 = 0;
     let mut last_cmd: Option<LastCommand> = None;
+    let mut last_put = Instant::now() - MIN_PUT_INTERVAL;
+    let mut pending_reason: Option<PutStateReason> = None;
+    let flush_sleep = tokio::time::sleep(Duration::from_secs(3600));
+    tokio::pin!(flush_sleep);
 
     loop {
         tokio::select! {
@@ -436,15 +478,20 @@ async fn run_connect(
                         &device_name,
                         latest.as_ref(),
                         reason,
+                        active,
                         started_playing_at,
                         last_cmd.as_ref(),
                     );
+                    last_put = Instant::now();
                     if let Err(e) = session.spclient().put_connect_state_request(&req).await {
                         log::warn!("Spotify Connect: initial put_state failed: {e}");
+                        pending_reason = Some(reason);
+                        flush_sleep.as_mut().reset(tokio::time::Instant::now() + RATE_LIMIT_RETRY);
                     } else {
                         log::info!("Spotify Connect: registered as '{device_name}'");
+                        pending_reason = None;
                         if let Some(snap) = latest.clone() {
-                            published = Some(Published { snapshot: snap, at: Instant::now() });
+                            published = Some(Published { snapshot: snap, at: last_put });
                         }
                     }
                 }
@@ -471,31 +518,87 @@ async fn run_connect(
                     let _ = reply_tx.send(Reply::Success);
                 }
             }
+            () = &mut flush_sleep, if pending_reason.is_some() => {
+                let Some(reason) = pending_reason.take() else { continue; };
+                if !ready {
+                    continue;
+                }
+                let now = Instant::now();
+                let req = build_put_state(
+                    &session,
+                    &device_name,
+                    latest.as_ref(),
+                    reason,
+                    active,
+                    started_playing_at,
+                    last_cmd.as_ref(),
+                );
+                last_put = now;
+                if let Err(e) = session.spclient().put_connect_state_request(&req).await {
+                    log::warn!("Spotify Connect: put_state retry failed: {e}");
+                } else if let Some(snap) = latest.clone() {
+                    log::info!(
+                        "Spotify Connect: synced (active={active}, playing={}, track={})",
+                        snap.playing,
+                        snap.track_id
+                    );
+                    published = Some(Published { snapshot: snap, at: now });
+                }
+            }
             ctrl = ctrl_rx.recv() => {
                 match ctrl {
                     Some(Control::Update(snap)) => {
-                        let was_playing = latest.as_ref().is_some_and(|s| s.playing);
-                        if snap.playing && !was_playing {
-                            started_playing_at = now_ms();
-                        } else if snap.track_id.is_empty() {
+                        if snap.track_id.is_empty() {
+                            active = false;
                             started_playing_at = 0;
+                        } else if snap.playing {
+                            if !active || started_playing_at == 0 {
+                                started_playing_at = now_ms();
+                            }
+                            active = true;
                         }
                         let now = Instant::now();
                         let reason = should_publish(published.as_ref(), &snap, now);
                         latest = Some(snap.clone());
                         if ready && let Some(reason) = reason {
-                            let req = build_put_state(
-                                &session,
-                                &device_name,
-                                Some(&snap),
-                                reason,
-                                started_playing_at,
-                                last_cmd.as_ref(),
-                            );
-                            if let Err(e) = session.spclient().put_connect_state_request(&req).await {
-                                log::warn!("Spotify Connect: put_state failed: {e}");
+                            let since = now.saturating_duration_since(last_put);
+                            if since < MIN_PUT_INTERVAL {
+                                pending_reason = Some(reason);
+                                let wait = MIN_PUT_INTERVAL.saturating_sub(since);
+                                flush_sleep.as_mut().reset(tokio::time::Instant::now() + wait);
                             } else {
-                                published = Some(Published { snapshot: snap, at: now });
+                                pending_reason = None;
+                                let req = build_put_state(
+                                    &session,
+                                    &device_name,
+                                    Some(&snap),
+                                    reason,
+                                    active,
+                                    started_playing_at,
+                                    last_cmd.as_ref(),
+                                );
+                                last_put = now;
+                                match session.spclient().put_connect_state_request(&req).await {
+                                    Err(e) => {
+                                        log::warn!("Spotify Connect: put_state failed: {e}");
+                                        pending_reason = Some(reason);
+                                        flush_sleep.as_mut().reset(tokio::time::Instant::now() + RATE_LIMIT_RETRY);
+                                    }
+                                    Ok(bytes) => {
+                                        if let Ok(cluster) = Cluster::parse_from_bytes(&bytes) {
+                                            let ps = cluster.player_state.as_ref();
+                                            log::info!(
+                                                "Spotify Connect: cluster active_device={} playing={} paused={} track={}",
+                                                cluster.active_device_id,
+                                                ps.is_some_and(|p| p.is_playing),
+                                                ps.is_some_and(|p| p.is_paused),
+                                                ps.and_then(|p| p.track.as_ref())
+                                                    .map_or("", |t| t.uri.as_str()),
+                                            );
+                                        }
+                                        published = Some(Published { snapshot: snap, at: now });
+                                    }
+                                }
                             }
                         }
                     }
