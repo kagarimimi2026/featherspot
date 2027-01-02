@@ -154,6 +154,8 @@ struct Entry {
     /// The station has no larger file. Keep this when restoring the bar's cover.
     station_missing: bool,
     loading: Option<Loading>,
+    /// A request node can outlive the load it joined when a tile fills in place.
+    finished: u64,
     /// Tiles whose request for it is still mounted. One that it filled in place
     /// does not ask again, so it stays until a view has drawn them as they are.
     asking: usize,
@@ -468,14 +470,12 @@ impl Artwork {
         !entry.needs(edge, station)
     }
 
-    /// A tile's request mounts or unmounts.
-    fn asks(&mut self, url: &str, crop: Crop, mounts: bool) {
+    fn leave_tile(&mut self, url: &str, crop: Crop, finished: u64) {
         if let Some(entry) = self.for_crop_mut(crop).get_mut(url) {
-            entry.asking = if mounts {
-                entry.asking + 1
-            } else {
-                entry.asking.saturating_sub(1)
-            };
+            entry.asking = entry.asking.saturating_sub(1);
+            if entry.finished == finished {
+                self.unmount(url, crop);
+            }
         }
     }
 
@@ -516,6 +516,7 @@ impl Artwork {
             return Err(());
         }
         entry.loading = None;
+        entry.finished = ticket;
         let mut cover = match result {
             Ok(loaded) => loaded.cover,
             Err(why) => {
@@ -1548,9 +1549,9 @@ impl State {
         // A larger tile may share a pending thumbnail. Re-mount it to upgrade
         // once the smaller pixels arrive. Keep URLs out of Rune's diagnostic keys.
         let generation = self.art.generation;
-        let failures = cached.map_or(0, |(_, entry)| entry.failures);
+        let finished = cached.map_or(0, |(_, entry)| entry.finished);
         let mut hash = DefaultHasher::new();
-        (generation, url, crop, edge, displayed, failures).hash(&mut hash);
+        (generation, url, crop, edge, displayed, finished).hash(&mut hash);
         let key = format!("art-{:x}", hash.finish());
         let url: Arc<str> = cached.map_or_else(|| url.into(), |(key, _)| key.clone());
         let leaving = url.clone();
@@ -1571,7 +1572,9 @@ impl State {
                             }
                             _ => {
                                 request(s, &url, crop, physical);
-                                s.art.asks(&url, crop, true);
+                                if let Some(entry) = s.art.for_crop_mut(crop).get_mut(&url) {
+                                    entry.asking += 1;
+                                }
                             }
                         }
                     }
@@ -1588,8 +1591,7 @@ impl State {
                         {
                             wanted.remove(at);
                         } else {
-                            s.art.asks(&leaving, crop, false);
-                            s.art.unmount(&leaving, crop);
+                            s.art.leave_tile(&leaving, crop, finished);
                         }
                     }
                     tx.live_only();
