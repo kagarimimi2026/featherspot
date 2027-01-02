@@ -86,6 +86,7 @@ Notable changes to featherplay, newest first. The format follows
 - A preview refused by the player or the service no longer looks like it’s playing.
 - The **songs found** message appears when you’re looking at another playlist, **Now playing** or **Lyrics**.
 - After you choose the first matches with no length, the confirmation no longer describes the song left to check.
+- Closing **Search by hand** no longer flashes a song you didn’t choose or blanks the row.
 
 ## [0.14.2] - 2027-01-02
 

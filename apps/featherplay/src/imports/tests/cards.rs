@@ -20,3 +20,33 @@ fn the_chosen_group_does_not_describe_the_one_remaining_check() {
             .any(|e| e.text.as_deref() == Some("1 live recording"))
     );
 }
+
+fn manual_search(folder: &Path) -> Runtime<State> {
+    let (mut rt, _) = library(Book::default(), folder);
+    rt.set_system_reduced_motion(false);
+    rt.update(|s, tx| {
+        preview(s, "done", tx).unwrap();
+        page::show(s, 0, tx);
+        page::by_hand(s, 0, true, tx);
+        let mut other = songs(s)[1].clone();
+        other.title = "An unchosen answer".into();
+        s.imports.page.card_mut(0).unwrap().hand.found = Some(vec![other.into()]);
+    });
+    rt.frame(0.01);
+    rt.settle_all();
+    rt
+}
+
+#[test]
+fn closing_a_search_keeps_the_unchosen_answer_out_of_the_row() {
+    let _scope = HeadlessScopeGuard::enter();
+    let folder = tempfile::tempdir().unwrap();
+    let mut rt = manual_search(folder.path());
+    rt.update(|s, tx| page::shut(s, 0, tx));
+    rt.frame(0.02);
+    assert!(rt.state.imports.page.card(0).unwrap().motion.moving());
+    let outside = rt.elements().into_iter().any(|e| {
+        e.text.as_deref() == Some("An unchosen answer") && !e.path.contains("import-pick-0-0/")
+    });
+    assert!(!outside, "the manual answer moved into the matched row");
+}

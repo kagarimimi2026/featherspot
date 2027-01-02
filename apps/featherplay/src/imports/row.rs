@@ -271,6 +271,18 @@ fn asked(s: &State, at: usize, item: &Item) -> El {
         )
 }
 
+fn travelling(item: &Item, card: &Card) -> Option<usize> {
+    if !card.motion.moving() {
+        return None;
+    }
+    let Some(found) = &card.hand.found else {
+        return item.one();
+    };
+    // The saved index belongs to the original offers, not the manual search.
+    let chosen = item.track()?;
+    found.iter().position(|offer| offer.track.id == chosen.id)
+}
+
 pub(super) fn view(s: &State, at: usize, wide: f32) -> El {
     let Some(item) = page::item(s, at) else {
         return el();
@@ -337,7 +349,7 @@ pub(super) fn view(s: &State, at: usize, wide: f32) -> El {
     };
     let (rests, opens) = (live(|v| 1. - 2. * v), live(|v| 2. * v - 0.6));
     // The chosen one travels, so it is not in the row meanwhile.
-    let travels = item.one().filter(|_| card.motion.moving());
+    let travels = travelling(item, card);
     let hidden = Live::new(0.);
     let own = if travels.is_some() { &hidden } else { &rests };
     let shut_face = row()
