@@ -267,6 +267,7 @@ fn field(s: &State, width: f32) -> El {
     })
     .on_focus_within_change(|s: &mut State, within, _| {
         if !within {
+            s.browse.podcast_search = false;
             dismiss(s);
         }
     })

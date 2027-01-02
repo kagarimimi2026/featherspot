@@ -280,11 +280,13 @@ pub(crate) fn focus(s: &mut State, tx: &mut Tx) {
 }
 
 pub(crate) fn reset(s: &mut State) {
+    s.browse.podcast_search = false;
     s.search.new_session();
 }
 
 /// Back restores the submitted query. A different page releases the draft.
 pub(crate) fn page_changed(s: &mut State) {
+    s.browse.podcast_search = false;
     dismiss(s);
     s.search.pasted = false;
     s.search.edit = match s.page {
@@ -297,7 +299,6 @@ pub(crate) fn dismiss(s: &mut State) -> bool {
     let search = &mut s.search;
     search.wants_play = false;
     let open = search.count() > 0;
-    s.browse.podcast_search = false;
     search.cancel();
     search.surface.reset();
     search.suggester.close();
@@ -660,6 +661,7 @@ pub(crate) fn submit_field(s: &mut State, query: String, filter: SearchFilter, p
     if query.is_empty() {
         return;
     }
+    s.browse.podcast_search = false;
     dismiss(s);
     s.search.edit.clear();
     s.search.pasted = false;
@@ -767,6 +769,15 @@ mod tests {
         s.search.forget(0);
         assert_eq!(s.search.recent, ["Harbour radio"]);
         assert_eq!(s.search.shown.queries[0].text, "Harbour radio");
+
+        let tx = &mut Tx::default();
+        s.search.edit.paste("h");
+        edited(&mut s, tx);
+        s.search.edit.clear();
+        edited(&mut s, tx);
+        s.search.edit.paste("Harbour");
+        submit(&mut s, tx);
+        assert_eq!(browse::search_filter(&s), Some(SearchFilter::Podcasts));
     }
 
     #[cfg(feature = "probe")]
