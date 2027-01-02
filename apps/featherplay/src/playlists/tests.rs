@@ -197,6 +197,8 @@ fn a_library_change_reaches_the_open_delete_question() {
 
 #[cfg(feature = "probe")]
 mod edit;
+#[cfg(feature = "probe")]
+mod removal;
 
 #[cfg(feature = "probe")]
 #[test]

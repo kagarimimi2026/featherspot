@@ -91,6 +91,7 @@ Notable changes to featherplay, newest first. The format follows
 - Switching songs during **Search by hand** keeps the keyboard and buttons on the open song.
 - **Saved as a playlist** shows covers from the queue you saved, starting with the playing song.
 - In **Copy to a new playlist**, **Try again** can read the original even while the new name is empty or invalid.
+- Remove two songs in quick succession and **Undo** keeps the second song’s name, cover and playlist.
 
 ## [0.14.2] - 2027-01-02
 

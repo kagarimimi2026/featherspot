@@ -723,7 +723,7 @@ pub(crate) fn event(s: &mut State, ev: &UiEvent) {
                 if let Some(p) = pending {
                     s.browse.forget_playlist(&p.playlist);
                     let id = p.id;
-                    let leaving = s.playlists.leaving.take().filter(|of| of.id == id);
+                    let leaving = s.playlists.leaving.take_if(|of| of.id == id);
                     let message = if let Some(of) = leaving {
                         messages::of_songs(s, &of.songs, None, &tr!("Removed from {}", of.from))
                     } else {
