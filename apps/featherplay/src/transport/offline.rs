@@ -188,6 +188,7 @@ pub(super) fn prepare(
     let mut input = std::mem::replace(&mut link.actions, filtered);
     // The test controller starts muted. Exercise volume changes in both directions.
     let _ = forward.send(Action::SetVolume {
+        speaker: None,
         value: settings.volume,
         save: true,
         asked: 0,
@@ -318,7 +319,12 @@ fn a_quit_from_elsewhere_asks_the_window_first() {
     transport.commands.send(UiCommand::Quit).unwrap();
     while !matches!(next(), UiEvent::Quit) {}
     let (value, save, asked) = (0.37, true, 7);
-    let volume = Action::SetVolume { value, save, asked };
+    let volume = Action::SetVolume {
+        speaker: None,
+        value,
+        save,
+        asked,
+    };
     transport.actions.send(volume).unwrap();
     while !matches!(next(), UiEvent::Player(p) if p.volume_asked == asked) {}
     transport.stop().unwrap();

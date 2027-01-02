@@ -709,10 +709,12 @@ impl Controller {
             }
             Action::Listen(track) => self.listen(track),
             Action::ListenedEnough => self.listened_enough(),
-            Action::SetVolume { value, save, asked } => {
-                self.volume_asked = asked;
-                self.set_volume(value, save);
-            }
+            Action::SetVolume {
+                speaker,
+                value,
+                save,
+                asked,
+            } => self.window_volume(speaker.as_deref(), value, save, asked),
             Action::PreviewSpeed(entry, speed) => {
                 if self.player.queue().current_id() == entry && !self.together.at_room_pace() {
                     self.preview_speed = speed;
@@ -897,6 +899,20 @@ impl Controller {
         }
     }
 
+    fn volume_speaker(&self) -> Option<&str> {
+        self.speakers.output().heard(self.aside.is_some()).id()
+    }
+
+    fn window_volume(&mut self, speaker: Option<&str>, value: f32, save: bool, asked: u64) {
+        self.volume_asked = asked;
+        if speaker == self.volume_speaker() {
+            self.set_volume(value, save);
+        } else {
+            // Acknowledge the stale request so the window takes the new output's level.
+            self.push_state();
+        }
+    }
+
     /// The volume, 0..1. `save` (the slider let go, the local API) also stores it in the
     /// settings and shows it.
     fn set_volume(&mut self, value: f32, save: bool) {
@@ -905,7 +921,7 @@ impl Controller {
         } else {
             0.0
         };
-        if self.speakers.active() && self.aside.is_none() {
+        if self.volume_speaker().is_some() {
             self.set_speaker_volume(value);
             if save {
                 self.push_state();
@@ -1468,7 +1484,7 @@ impl Controller {
             volume: self
                 .speakers
                 .slider()
-                .filter(|_| self.aside.is_none())
+                .filter(|_| self.volume_speaker().is_some())
                 .unwrap_or_else(|| self.slider_volume()),
             volume_asked: self.volume_asked,
             queue: self.queue_info(),
@@ -2195,6 +2211,7 @@ mod tests {
         let mut c = offline(Paths::from_home(&home)).await;
         let stale = Duration::from_secs(50);
         let volume = || Action::SetVolume {
+            speaker: None,
             value: 0.5,
             save: false,
             asked: 0,

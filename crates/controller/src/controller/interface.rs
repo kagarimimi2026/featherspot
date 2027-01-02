@@ -99,6 +99,8 @@ pub enum Action {
     /// The 0..1 slider value. `save` (on release) also stores it in the settings.
     /// `asked` comes back as `PlayerState::volume_asked`. 0 is none of the window's.
     SetVolume {
+        /// The speaker the slider controlled when moved, or None for local volume.
+        speaker: Option<String>,
         value: f32,
         save: bool,
         asked: u64,

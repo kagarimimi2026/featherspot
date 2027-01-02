@@ -435,7 +435,9 @@ mod tests {
         }));
         let mut actions = s.transport.capture_actions();
         crate::controls::step_volume(s, 1);
-        assert!(matches!(actions.try_recv(), Ok(Action::SetVolume { .. })));
+        assert!(
+            matches!(actions.try_recv(), Ok(Action::SetVolume { speaker: Some(id), .. }) if id == "tv")
+        );
         s.event(UiEvent::Aside(Some(Box::new(Aside {
             track: s.current().unwrap().clone(),
             at: std::time::Duration::ZERO,
@@ -450,7 +452,17 @@ mod tests {
             "reconnected or saved the old drag"
         );
         assert_eq!(crate::controls::volume::name(s), "Volume");
+        crate::controls::step_volume(s, 1);
+        assert!(matches!(
+            actions.try_recv(),
+            Ok(Action::SetVolume { speaker: None, .. })
+        ));
         s.event(UiEvent::Aside(None));
+        crate::controls::flush_volume(s);
+        assert!(
+            actions.try_recv().is_err(),
+            "saved a preview change to the speaker"
+        );
         assert_eq!(crate::controls::volume::name(s), "Volume, Kitchen");
     }
 

@@ -954,6 +954,15 @@ mod tests {
         assert_eq!(c.slider_volume(), 0.);
         c.listened_enough();
         assert_eq!(c.shown_state.as_ref().unwrap().volume, 0.7);
+        c.action(crate::controller::Action::SetVolume {
+            speaker: None,
+            value: 0.9,
+            save: true,
+            asked: 1,
+        });
+        assert_eq!(c.speakers.slider(), Some(0.7), "late preview release");
+        let shown = c.shown_state.as_ref().unwrap();
+        assert_eq!((shown.volume, shown.volume_asked), (0.7, 1));
         c.settings_file.flush();
     }
 

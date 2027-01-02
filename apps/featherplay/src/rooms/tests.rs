@@ -211,6 +211,7 @@ fn all_connected_guests_share_the_queue_even_when_paused_or_allowed_to_skip() {
                 assert_eq!(rooms.route(&Action::SeekTo(seek)), Route::Seek(seek));
                 assert_eq!(
                     rooms.route(&Action::SetVolume {
+                        speaker: None,
                         value: 0.4,
                         save: true,
                         asked: 0,

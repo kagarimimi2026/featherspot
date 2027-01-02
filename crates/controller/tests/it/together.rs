@@ -1070,6 +1070,7 @@ async fn a_hosts_speed_and_crossfade_rest_while_someone_listens_along() {
     guest.send(Action::Together(TogetherAction::Leave));
     wait_until("the host's own speed", || {
         host.send(Action::SetVolume {
+            speaker: None,
             value: 0.5,
             save: true,
             asked: 0,
@@ -1093,6 +1094,7 @@ async fn a_hosts_speed_and_crossfade_rest_while_someone_listens_along() {
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
         host.send(Action::SetVolume {
+            speaker: None,
             value: 0.5,
             save: true,
             asked: 0,
@@ -2150,6 +2152,7 @@ async fn a_host_trying_its_lost_room_again_says_the_speed_it_plays_at() {
                 let before = last().1.position;
                 wait_until("the position moving", || {
                     host.send(Action::SetVolume {
+                        speaker: None,
                         value: 0.5,
                         save: true,
                         asked: 0,

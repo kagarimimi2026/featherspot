@@ -338,6 +338,15 @@ pub(super) fn level(s: &State) -> f32 {
         .clamp(0., 1.)
 }
 
+fn volume_action(s: &State, value: f32, save: bool) -> Action {
+    Action::SetVolume {
+        speaker: super::panels::heard_output(s).id().map(str::to_owned),
+        value,
+        save,
+        asked: 0,
+    }
+}
+
 fn set(s: &mut State, value: f32, save: bool) {
     s.wheel.stop_volume();
     let value = value.clamp(0., 1.);
@@ -345,12 +354,7 @@ fn set(s: &mut State, value: f32, save: bool) {
     if (value - level(s)).abs() > 1e-6 {
         s.controls.volume_popup.changed();
     }
-    if s.send(Action::SetVolume {
-        value,
-        save,
-        asked: 0,
-    }) && save
-    {
+    if s.send(volume_action(s, value, save)) && save {
         // A release, mute or accessible value replaces a pending wheel save.
         s.controls.volume_hint = VolumeHint::Off;
     }
@@ -416,11 +420,7 @@ pub(crate) fn shows(s: &State) -> (f32, bool) {
 fn change(s: &mut State, value: f32) {
     s.controls.silenced &= value <= 0.;
     s.controls.volume_popup.changed();
-    if s.send(Action::SetVolume {
-        value,
-        save: false,
-        asked: 0,
-    }) {
+    if s.send(volume_action(s, value, false)) {
         s.controls.volume_hint = VolumeHint::Pending;
     }
 }

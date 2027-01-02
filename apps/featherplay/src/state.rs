@@ -975,13 +975,12 @@ impl State {
                 let source = self.source();
                 return menus::rate(self, &id, rating, source);
             }
-            Action::SetVolume { value, save, .. } => {
-                self.volume_asked += 1;
-                let asked = self.volume_asked;
-                Action::SetVolume { value, save, asked }
-            }
             other => other,
         };
+        if let Action::SetVolume { asked, .. } = &mut action {
+            self.volume_asked += 1;
+            *asked = self.volume_asked;
+        }
         if let Action::QueueFrom(edit, ..) | Action::Queue(edit) = &mut action
             && let QueueAction::PlayFrom { from, .. }
             | QueueAction::RadioFrom { from, .. }
