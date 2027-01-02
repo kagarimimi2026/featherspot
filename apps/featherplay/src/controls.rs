@@ -307,6 +307,12 @@ pub(crate) fn event(s: &mut State, event: &UiEvent) {
         UiEvent::Silences(marks) => s.controls.silences.clone_from(marks),
         UiEvent::Sleep(timer) => panels::sleep_changed(s, *timer),
         UiEvent::Speakers(state) => panels::speakers_changed(s, state),
+        UiEvent::Aside(next)
+            if active_speaker(s).is_some()
+                && next.is_some() != crate::imports::bar(s).is_some() =>
+        {
+            panels::volume_output_changed(s);
+        }
         UiEvent::Together(_) => panels::room_changed(s),
         UiEvent::EpisodeProgress(progress, _)
             if progress.available != s.browse.episodes.available =>

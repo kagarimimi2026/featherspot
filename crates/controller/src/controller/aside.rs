@@ -128,7 +128,6 @@ impl Controller {
     fn aside_changed(&mut self) {
         self.show_aside();
         if self.speakers.active() {
-            self.push_speakers();
             self.push_state();
         }
     }

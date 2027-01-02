@@ -219,14 +219,14 @@ pub(super) fn words(s: &State, class: Class) -> Vec<Word> {
         return out;
     }
     let output = Opens::Panel(Panel::PlayOn);
-    match s.controls.speakers.as_ref().map(|v| &v.output) {
-        Some(SpeakerOutput::Connecting { name, .. }) => {
+    match panels::heard_output(s) {
+        SpeakerOutput::Connecting { name, .. } => {
             add("word-out", output, tr!("Connecting to {}…", name), true);
         }
-        Some(SpeakerOutput::Playing { name, .. }) => {
+        SpeakerOutput::Playing { name, .. } => {
             add("word-out", output, tr!("On {}", name), true);
         }
-        Some(SpeakerOutput::Lost { name, .. }) if !s.controls.speaker_ui.seen_lost() => {
+        SpeakerOutput::Lost { name, .. } if !s.controls.speaker_ui.seen_lost() => {
             add("word-out", output, tr!("Lost {}", name), true);
         }
         _ => {}

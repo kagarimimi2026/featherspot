@@ -218,10 +218,7 @@ impl Ink {
 }
 
 fn local(s: &State) -> bool {
-    s.controls
-        .speakers
-        .as_ref()
-        .is_none_or(|v| panels::active(&v.output).is_none())
+    panels::heard_output(s).id().is_none()
 }
 
 /// Measure the line after both clocks. Allow for the stroke and rounding on

@@ -4,7 +4,7 @@ use featherplay_controller::task;
 use featherplay_core::tr;
 use rune::{El, col};
 
-use super::{active, close, play_on};
+use super::{close, play_on};
 use crate::messages::{Message, Topic};
 use crate::ui::parts::menu::{self, Row};
 use crate::ui::parts::pop::Entry as _;
@@ -37,7 +37,7 @@ impl SpeakerUi {
 }
 
 pub(crate) fn active_speaker(s: &State) -> Option<&str> {
-    active(&s.controls.speakers.as_ref()?.output)
+    s.controls.speakers.as_ref()?.output.id()
 }
 
 pub(crate) fn network_speakers(s: &State) -> impl Iterator<Item = (&str, &str)> {
@@ -201,7 +201,7 @@ fn local(s: &State) -> Vec<El> {
 }
 
 fn speaker_row(s: &State, id: &str, name: &str, output: &SpeakerOutput) -> El {
-    let selected = active(output) == Some(id);
+    let selected = output.id() == Some(id);
     let connecting = selected && matches!(output, SpeakerOutput::Connecting { .. });
     let detail = selected.then(|| {
         s.tr(if connecting {
@@ -414,6 +414,44 @@ mod tests {
         });
         rt.frame(0.);
         assert!(rt.find_by_role("menuitemradio", "Unnamed output").is_ok());
+    }
+
+    #[test]
+    fn preview_volume_is_local_while_play_on_keeps_the_queue_speaker() {
+        use featherplay_controller::controller::{Aside, Speaker};
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        let s = &mut rt.state;
+        let id = String::from("tv");
+        let name = String::from("Kitchen");
+        s.event(UiEvent::Speakers(SpeakersState {
+            output: SpeakerOutput::Playing {
+                id: id.clone(),
+                name: name.clone(),
+                volume: Some(15),
+            },
+            searching: false,
+            speakers: vec![Speaker { id, name }],
+        }));
+        let mut actions = s.transport.capture_actions();
+        crate::controls::step_volume(s, 1);
+        assert!(matches!(actions.try_recv(), Ok(Action::SetVolume { .. })));
+        s.event(UiEvent::Aside(Some(Box::new(Aside {
+            track: s.current().unwrap().clone(),
+            at: std::time::Duration::ZERO,
+            sounds: true,
+            speed: 1.,
+        }))));
+        assert_eq!(choice(s), "play-speaker-tv");
+        pick_speaker(s, "tv");
+        crate::controls::flush_volume(s);
+        assert!(
+            actions.try_recv().is_err(),
+            "reconnected or saved the old drag"
+        );
+        assert_eq!(crate::controls::volume::name(s), "Volume");
+        s.event(UiEvent::Aside(None));
+        assert_eq!(crate::controls::volume::name(s), "Volume, Kitchen");
     }
 
     #[test]

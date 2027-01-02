@@ -15,6 +15,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Sound path** shows the same music video title as the player bar.
 - On Linux and macOS, a missed reply from the sound system no longer turns off headphone tuning or changes the output name.
 - While you listen to an import match, the volume slider now controls the preview and leaves the paused network speaker at its own volume.
+- During an import preview, **Play on** keeps the queue’s speaker selected. Choosing it again leaves it paused.
 - An import preview keeps time at its own playback speed, even when the paused podcast has a different speed.
 - Choosing another output on this PC in **Play on** moves the import preview there too.
 - Changing outputs during a mini player volume drag leaves the new output at its own level.

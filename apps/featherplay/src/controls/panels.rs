@@ -218,28 +218,34 @@ fn set(s: &mut State, open: Option<Open>) {
     }
 }
 
-pub(super) fn active(output: &SpeakerOutput) -> Option<&str> {
-    match output {
-        SpeakerOutput::Connecting { id, .. } | SpeakerOutput::Playing { id, .. } => Some(id),
-        SpeakerOutput::Lost { .. } | SpeakerOutput::ThisPc => None,
-    }
+pub(super) fn heard_output(s: &State) -> &SpeakerOutput {
+    s.controls
+        .speakers
+        .as_ref()
+        .map_or(&SpeakerOutput::ThisPc, |state| {
+            state.output.heard(crate::imports::bar(s).is_some())
+        })
+}
+
+pub(super) fn volume_output_changed(s: &mut State) {
+    // A gesture or saved mute level for one output must not change another.
+    s.controls.volume_output = s.controls.volume_output.wrapping_add(1);
+    s.controls.far_drag = None;
+    s.wheel.stop_volume();
+    s.controls.volume_drag = None;
+    s.controls.volume.let_go();
+    s.controls.more_volume.let_go();
+    s.controls.volume_popup.let_go();
+    s.controls.silenced = false;
+    s.controls.volume_hint = super::sliders::VolumeHint::Off;
+    s.controls.unmuted = None;
 }
 
 pub(super) fn speakers_changed(s: &mut State, next: &SpeakersState) {
-    let old = s.controls.speakers.as_ref().map(|state| &state.output);
-    if old.and_then(active) != active(&next.output) {
-        // A gesture or saved mute level for one output must not change another.
-        s.controls.volume_output = s.controls.volume_output.wrapping_add(1);
-        s.controls.far_drag = None;
-        s.wheel.stop_volume();
-        s.controls.volume_drag = None;
-        s.controls.volume.let_go();
-        s.controls.more_volume.let_go();
-        s.controls.volume_popup.let_go();
-        s.controls.silenced = false;
-        s.controls.volume_hint = super::sliders::VolumeHint::Off;
-        s.controls.unmuted = None;
+    if active_speaker(s) != next.output.id() && crate::imports::bar(s).is_none() {
+        volume_output_changed(s);
     }
+    let old = s.controls.speakers.as_ref().map(|state| &state.output);
     s.controls.speaker_ui.answered |= !next.searching;
     if old != Some(&next.output) {
         speakers::changed(s, &next.output);

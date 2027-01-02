@@ -362,7 +362,7 @@ pub(crate) fn button(s: &State, base: El) -> El {
 /// The other output that plays, by its name.
 pub(super) fn elsewhere(s: &State) -> Option<&str> {
     use featherplay_controller::controller::SpeakerOutput::{Connecting, Playing};
-    match &s.controls.speakers.as_ref()?.output {
+    match crate::controls::panels::heard_output(s) {
         Playing { name, .. } | Connecting { name, .. } => Some(name),
         _ => None,
     }

@@ -90,6 +90,24 @@ pub enum SpeakerOutput {
     Lost { name: String, why: LostWhy },
 }
 
+impl SpeakerOutput {
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Self::Connecting { id, .. } | Self::Playing { id, .. } => Some(id),
+            Self::ThisPc | Self::Lost { .. } => None,
+        }
+    }
+
+    /// An import preview plays locally while the queue stays on its speaker.
+    pub fn heard(&self, preview: bool) -> &Self {
+        if preview && self.id().is_some() {
+            &Self::ThisPc
+        } else {
+            self
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LostWhy {
     /// It stopped answering, or stopped playing, while on it: playback paused (the window
@@ -613,6 +631,9 @@ impl Controller {
     }
 
     fn connect_speaker(&mut self, id: &str) {
+        if self.speakers.output().id() == Some(id) {
+            return;
+        }
         let Some(renderer) = self.speakers.found.iter().find(|r| r.id() == id).cloned() else {
             return;
         };
@@ -742,12 +763,8 @@ impl Controller {
         }
     }
 
-    pub(super) fn push_speakers(&self) {
-        let mut state = self.speakers.state();
-        if self.aside.is_some() && self.speakers.active() {
-            state.output = SpeakerOutput::ThisPc;
-        }
-        (self.ui.events)(UiEvent::Speakers(state));
+    fn push_speakers(&self) {
+        (self.ui.events)(UiEvent::Speakers(self.speakers.state()));
     }
 }
 
@@ -879,18 +896,57 @@ mod tests {
     }
 
     #[cfg(feature = "test-support")]
-    #[tokio::test]
-    async fn muting_an_import_preview_leaves_the_paused_speaker_alone() {
+    async fn preview_on_pc(home: &crate::TestHome) -> Controller {
         use crate::controller::tests::{offline, track};
 
-        let home = crate::test_home("preview-volume");
-        let mut c = offline(featherplay_store::Paths::from_home(&home)).await;
+        let mut c = offline(featherplay_store::Paths::from_home(home)).await;
         let mut speaker = session();
+        speaker.renderer = renderer("http://127.0.0.1:1/c");
         speaker.volume = Some(70);
         speaker.paused = true;
+        c.speakers.output = SpeakerOutput::Playing {
+            id: speaker.renderer.id().into(),
+            name: speaker.renderer.name().into(),
+            volume: speaker.volume,
+        };
         c.speakers.session = Some(speaker);
         c.volume = Some(0.4);
         c.listen(track("preview"));
+        c
+    }
+
+    #[cfg(feature = "test-support")]
+    #[tokio::test]
+    async fn play_on_keeps_the_paused_speaker_selected_during_an_import_preview() {
+        let home = crate::test_home("preview-menu");
+        let mut c = preview_on_pc(&home).await;
+        c.settings.find_speakers = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        c.ui.events = Box::new(move |event| {
+            if let UiEvent::Speakers(state) = event {
+                tx.send(state).unwrap();
+            }
+        });
+        let found = c.speakers.session.as_ref().unwrap().renderer.clone();
+        c.speakers_message(SpeakerMsg::Found(vec![found]));
+        let menu = rx.try_recv().unwrap();
+        assert_eq!(menu.speakers[0].id, "uuid:1");
+        let session = c.speakers.session_no;
+        c.action(crate::controller::Action::Speakers(SpeakerAction::Connect(
+            menu.speakers[0].id.clone(),
+        )));
+        assert_eq!(
+            c.speakers.session_no, session,
+            "reconnected the paused speaker"
+        );
+        assert_eq!(menu.output, c.speakers.output);
+    }
+
+    #[cfg(feature = "test-support")]
+    #[tokio::test]
+    async fn muting_an_import_preview_leaves_the_paused_speaker_alone() {
+        let home = crate::test_home("preview-volume");
+        let mut c = preview_on_pc(&home).await;
         let shown = c.shown_state.as_ref().unwrap().volume;
         c.set_volume(0., true);
         assert_eq!(c.speakers.slider(), Some(0.7));
