@@ -1183,6 +1183,7 @@ fn listening_shows_in_the_bar_and_ends_with_the_page() {
         track: track.clone(),
         at: Duration::from_secs(4),
         sounds: true,
+        speed: 1.,
     };
     rt.update(move |s, tx| {
         preview(s, "check", tx).unwrap();

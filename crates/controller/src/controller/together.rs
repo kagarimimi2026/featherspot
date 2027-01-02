@@ -2138,6 +2138,7 @@ impl Controller {
     }
 
     pub(super) fn sync_show_speed(&mut self) {
+        self.sync_aside_speed();
         let percent = self.speed_percent();
         if self.player.update_speed(percent) {
             self.audio.set_speed(self.effective_speed());

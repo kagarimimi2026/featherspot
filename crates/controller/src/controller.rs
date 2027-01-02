@@ -324,7 +324,7 @@ impl Controller {
 
     async fn run_here(mut self) {
         self.audio.set_volume(self.engine_volume());
-        self.sound_like_settings(&self.audio);
+        self.sound_like_settings(&self.audio, playback_speed(&self.settings));
         // Only this player. Import's separate preview keeps its pitch.
         self.audio
             .set_pitch_follows_speed(self.settings.pitch_follows_speed);
@@ -579,7 +579,7 @@ impl Controller {
     }
 
     /// How every voice sounds.
-    fn sound_like_settings(&self, audio: &AudioEngine) {
+    fn sound_like_settings(&self, audio: &AudioEngine, speed: f32) {
         let settings = &self.settings;
         audio.set_equalizer(equalizer_bands(settings));
         audio.set_compressor(compressor(settings.loudness));
@@ -588,7 +588,7 @@ impl Controller {
         audio.set_keep_playing_on_output_device_change(
             settings.keep_playing_on_output_device_change,
         );
-        audio.set_speed(playback_speed(settings));
+        audio.set_speed(speed);
     }
 
     fn action(&mut self, action: Action) {

@@ -526,12 +526,14 @@ fn current_entry(s: &State) -> Option<featherplay_core::queue::EntryId> {
 
 fn can_change_pitch(s: &State) -> bool {
     !crate::rooms::paced(s)
+        && crate::imports::bar(s).is_none()
         && s.current()
             .is_none_or(|t| t.video_type != featherplay_core::model::VideoType::Episode)
 }
 
 fn show(s: &State) -> Option<&featherplay_core::model::PlaylistId> {
     if !s.browse.episodes.available
+        || crate::imports::bar(s).is_some()
         || crate::rooms::paced(s)
         || s.player.as_ref()?.queue.current.is_none()
     {

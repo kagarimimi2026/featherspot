@@ -29,6 +29,7 @@ pub struct Aside {
     /// Where it was when this was sent. It goes on from there while it `sounds`.
     pub at: Duration,
     pub sounds: bool,
+    pub speed: f32,
 }
 
 pub(super) enum News {
@@ -91,6 +92,7 @@ impl Controller {
                 track,
                 at: Duration::ZERO,
                 sounds: false,
+                speed: super::playback_speed(&self.settings),
             },
             audio: None,
             asked,
@@ -144,21 +146,34 @@ impl Controller {
         self.aside.as_ref()?.audio.as_ref()
     }
 
+    pub(super) fn sync_aside_speed(&mut self) {
+        let Some(aside) = &mut self.aside else { return };
+        let speed = f32::from(self.preview_speed.unwrap_or(self.settings.playback_speed)) / 100.;
+        if aside.shown.speed != speed {
+            aside.shown.speed = speed;
+            if let Some(audio) = &aside.audio {
+                aside.shown.at = audio.position();
+                audio.set_speed(speed);
+                self.show_aside();
+            }
+        }
+    }
+
     fn show_aside(&self) {
         let shown = self.aside.as_ref().map(|aside| aside.shown.clone());
         (self.ui.events)(UiEvent::Aside(shown.map(Box::new)));
     }
 
     fn aside_plays(&mut self, stream: StreamSource) {
-        let Some(number) = self.aside.as_ref().map(|aside| aside.number) else {
+        let Some(aside) = &self.aside else {
             return;
         };
-        match self.beside(number) {
+        match self.beside(aside.number) {
             Ok(audio) => {
                 self.headphones.install_profiles(&audio);
                 audio.prepare_output();
                 audio.set_volume(self.slider_volume());
-                self.sound_like_settings(&audio);
+                self.sound_like_settings(&audio, aside.shown.speed);
                 audio.load(stream, Duration::ZERO);
                 audio.play();
                 if let Some(aside) = &mut self.aside {

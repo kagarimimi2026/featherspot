@@ -85,9 +85,7 @@ pub(crate) struct Heard<'a> {
 pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
     let (aside, since) = s.imports.listens.now.as_ref()?;
     let on = if aside.sounds {
-        since
-            .elapsed()
-            .mul_f32(s.player.as_ref().map_or(1., |p| p.speed))
+        since.elapsed().mul_f32(aside.speed)
     } else {
         Duration::ZERO
     };
@@ -96,4 +94,22 @@ pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
         track: &aside.track,
         at: (aside.at + on).min(end),
     })
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn the_preview_clock_ignores_the_paused_shows_speed() {
+    let mut s = crate::probe::start("still-queue", true).unwrap();
+    s.player.as_mut().unwrap().speed = 1.5;
+    s.settings.playback_speed = 100;
+    let aside = Aside {
+        track: s.current().unwrap().clone(),
+        at: Duration::ZERO,
+        sounds: true,
+        speed: 1.,
+    };
+    let elapsed = Duration::from_secs(10);
+    s.imports.listens.now = Some((aside, Instant::now() - elapsed));
+    let at = bar(&s).unwrap().at;
+    assert_eq!(at.as_secs(), 10);
 }

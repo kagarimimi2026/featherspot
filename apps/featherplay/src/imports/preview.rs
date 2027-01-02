@@ -385,9 +385,13 @@ pub(crate) fn preview(s: &mut State, what: &str, tx: &mut Tx) -> Result<(), Stri
             let at = s.imports.page.open().ok_or("No song is open")?;
             let offers = page::offers(s, at);
             let track = offers.get(1).ok_or("One answer")?.track.clone();
-            let at = Duration::from_secs(4);
-            let sounds = false;
-            listen::heard(s, Some(Aside { track, at, sounds }));
+            let aside = Aside {
+                track,
+                at: Duration::from_secs(4),
+                sounds: false,
+                speed: 1.,
+            };
+            listen::heard(s, Some(aside));
         }
         "over" | "over-wrong" => files::hold(s, what == "over"),
         _ => return Err(format!("No import {what}")),
