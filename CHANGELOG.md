@@ -106,6 +106,7 @@ Notable changes to featherplay, newest first. The format follows
 - Clearing the queue clears the system media controls, too.
 - On Linux, seeking from the desktop still works after a cover or duration arrives. Skipping to another copy of the same song now updates the desktop player.
 - On Windows, the tray icon follows the taskbar theme and the main display's scale without a right-click.
+- On Windows, the taskbar preview buttons follow the taskbar theme and their tooltips follow the app language.
 
 ## [0.14.2] - 2027-01-02
 
