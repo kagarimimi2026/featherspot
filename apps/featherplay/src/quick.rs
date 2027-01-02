@@ -637,20 +637,7 @@ fn pick(s: &mut State, rows: Arc<Rows>, index: usize, how: How) {
             close(s, true);
             play_item(s, &result.item);
         }
-        How::Next => {
-            let follows = picks::next(s, &result.item);
-            let tag = if follows {
-                /* tr */
-                "Plays after it"
-            } else {
-                /* tr */
-                "Plays next"
-            };
-            #[cfg(feature = "probe")]
-            s.quick.input.tag(index, tag);
-            #[cfg(not(feature = "probe"))]
-            live::tag(s, rows, index, tag);
-        }
+        How::Next => picks::next(s, &rows, index),
     }
 }
 
@@ -1011,6 +998,26 @@ mod tests {
         assert!(!told(&mut rt).iter().any(|line| line == "Searching…"));
         let taken = id(&rt.state.quick.recent.picks()[0].item);
         assert_eq!(taken, id(&one.results[1].item));
+    }
+
+    #[test]
+    fn a_failed_pick_takes_back_its_play_next_confirmation() {
+        let mut s = crate::probe::start("quick-search", true).unwrap();
+        let f = s.transport.catalog.fixtures().unwrap();
+        f.answer_liked_videos(Err(featherplay_ytm::ApiError::NotFound));
+        let mut list = f.library_playlists().unwrap().remove(0);
+        list.id.0 = featherplay_ytm::convert::LIKED_VIDEOS.into();
+        let mut music = SearchSuggestions::default();
+        music.results.push(featherplay_ytm::SuggestedResult {
+            item: HomeItem::Playlist(list),
+            subtitle: "Playlist".into(),
+        });
+        publish(&mut s, Rows::answer(music, "liked"));
+        let rows = s.quick.input.rows.clone();
+        let reply = s.hold_reply(|s| pick(s, rows, 0, How::Next));
+        assert_eq!(s.quick.input.tags[0], None);
+        reply(&mut s);
+        assert_eq!(s.quick.input.tags[0], Some("Couldn't load the songs."));
     }
 
     #[test]
