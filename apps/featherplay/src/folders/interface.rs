@@ -490,6 +490,9 @@ fn draw(s: &State, popup: &Popup) -> Option<El> {
                         apply(s, |s| delete(s, &remove));
                         if tx.press_clicks() == 0 {
                             let key = next.unwrap_or_else(|| match place {
+                                Place::Sidebar if s.sidebar.expandable(s) => {
+                                    "sidebar-create".into()
+                                }
                                 Place::Sidebar => "sidebar-new-folder".into(),
                                 Place::Library => "library-create".into(),
                             });

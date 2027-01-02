@@ -412,6 +412,25 @@ fn the_plain_shelf_becomes_the_saved_shelf_only_for_its_account() {
     assert!(rt.find(&name).is_none());
 }
 
+fn delete_by_keyboard(rt: &mut Runtime<State>, target: &str, open: bool) {
+    if open {
+        click(rt, target);
+        rt.update(|_, tx| tx.focus("folder-tools", true));
+        rt.frame(0.);
+        type_key(rt, Key::Enter, Mods::NONE);
+    } else {
+        rt.update(|_, tx| tx.focus(target, true));
+        rt.frame(0.);
+        type_key(rt, Key::Function(10), Mods::SHIFT);
+    }
+    rt.frame(0.25);
+    rt.update(|_, tx| tx.focus("folder-delete", true));
+    rt.frame(0.);
+    type_key(rt, Key::Enter, Mods::NONE);
+    rt.frame(0.25);
+    assert!(rt.find(target).is_none());
+}
+
 #[test]
 fn keyboard_deletion_focuses_the_following_row() {
     let _scope = HeadlessScopeGuard::enter();
@@ -429,23 +448,25 @@ fn keyboard_deletion_focuses_the_following_row() {
         let mut rt = still(s, (1100., 1120.));
         let target = place.key(&list(&rt.state)[index].id);
         let next = place.key(&list(&rt.state)[1].id);
-        if open {
-            click(&mut rt, &target);
-            rt.update(|_, tx| tx.focus("folder-tools", true));
-            rt.frame(0.);
-            type_key(&mut rt, Key::Enter, Mods::NONE);
-        } else {
-            rt.update(|_, tx| tx.focus(&target, true));
-            rt.frame(0.);
-            type_key(&mut rt, Key::Function(10), Mods::SHIFT);
-        }
-        rt.frame(0.25);
-        rt.update(|_, tx| tx.focus("folder-delete", true));
-        rt.frame(0.);
-        type_key(&mut rt, Key::Enter, Mods::NONE);
-        rt.frame(0.25);
-        assert!(rt.find(&target).is_none());
+        delete_by_keyboard(&mut rt, &target, open);
         assert_eq!(rt.presented_focus_key(), Some(next.as_str()));
+    }
+    for (collapsed, next) in [(false, "sidebar-new-folder"), (true, "sidebar-create")] {
+        let mut s = crate::probe::start("folders", true).unwrap();
+        s.settings.sidebar_collapsed = collapsed;
+        let cards = s.home.playlist_preview();
+        crate::home::pin_card(&mut s, &cards[3], false);
+        s.home.playlist_cards(&[], true, Some(Instant::now()));
+        let mut folders = AccountFolders::default();
+        let id = folders.create("Sunday", None).unwrap();
+        finish_load(&mut s, Ok(folders), None);
+        let mut rt = still(s, (1100., 1120.));
+        rt.frame(0.25);
+        assert!(rt.state.home.after_folder(&id).is_none());
+        assert_eq!(rt.find("sidebar-new-folder").is_none(), collapsed);
+        delete_by_keyboard(&mut rt, &Place::Sidebar.key(&id), false);
+        assert!(list(&rt.state).is_empty());
+        assert_eq!(rt.presented_focus_key(), Some(next));
     }
 }
 

@@ -114,6 +114,7 @@ Notable changes to featherplay, newest first. The format follows
 - Log cleanup leaves unrelated temporary files alone, even when their names start with a log filename.
 - After you import older listens, **Top songs** keeps each song’s latest cover and links to its artist and album.
 - In **Playlists**, **Alt+Left** and **Alt+Right** go back and forward from folders while sorting by title or using **Find**.
+- Deleting the last folder by keyboard in the collapsed sidebar moves focus to **New** when no playlists remain.
 
 ## [0.14.2] - 2027-01-02
 
