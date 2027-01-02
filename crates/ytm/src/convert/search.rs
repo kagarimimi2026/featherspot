@@ -610,7 +610,10 @@ fn add_result(out: &mut crate::SearchResults, row: &Value, inside_top: bool) {
     };
     match item {
         Some(HomeItem::Track(t))
-            if matches!(t.video_type, VideoType::MusicVideo | VideoType::UserVideo) =>
+            if matches!(
+                t.video_type,
+                VideoType::MusicVideo | VideoType::UserVideo | VideoType::Live
+            ) =>
         {
             out.videos.push(t)
         }

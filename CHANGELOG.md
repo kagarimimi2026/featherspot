@@ -77,6 +77,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **All**, albums and singles show their artists even when the names have no link.
 - In **All**, songs and videos keep the right artist when the account language changes.
 - An explicit single no longer jumps ahead of an album with the same title and artist.
+- Live broadcasts appear under **Videos** in **All**.
 
 ## [0.14.2] - 2027-01-02
 

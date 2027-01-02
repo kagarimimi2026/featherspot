@@ -198,6 +198,16 @@ fn a_row_it_cannot_open_is_left_out() {
 }
 
 #[test]
+fn all_lists_live_broadcasts_under_videos() {
+    let mut page = crate::convert::fixture_json("search_all_sections");
+    let video = &mut page.pointer_mut(SECTIONS).unwrap()[4]["itemSectionRenderer"]["contents"][0]["musicResponsiveListItemRenderer"];
+    video["badges"] = json!([{"liveBadge":{}}]);
+    let found = search(&page.to_string(), SearchFilter::All).unwrap();
+    assert!(found.videos.iter().any(|t| t.is_live()));
+    assert!(!found.songs.iter().any(|t| t.is_live()));
+}
+
+#[test]
 fn only_a_current_live_badge_without_a_length_marks_a_station() {
     let mut row = json!({
         "navigationEndpoint": {"watchEndpoint": {"videoId": "abcdefghijk"}},
