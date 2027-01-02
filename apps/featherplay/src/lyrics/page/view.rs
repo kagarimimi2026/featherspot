@@ -1,5 +1,5 @@
 //! What the page looks like. Everything that moves is a `Live` value.
-use rune::{El, Key, Live, PointerPress, ScrollSource, Tx, col, el, row, text};
+use rune::{El, Live, PointerPress, ScrollSource, Tx, col, el, row, text};
 
 use super::layer::{Layer, Set};
 use super::place::{Block, Kind, Place};
@@ -449,8 +449,8 @@ impl Page {
                     return true;
                 }
                 if let Kind::Line(i) = kind
-                    && matches!(&e.key, Key::Text(k) if k.eq_ignore_ascii_case("c"))
-                    && e.mods.ctrl
+                    && crate::shell::primary(e)
+                    && e.is_command('c')
                     && let Some(asked) = (host.page)(s).asked(i, [0.; 2])
                 {
                     (host.copy)(s, &asked.text);

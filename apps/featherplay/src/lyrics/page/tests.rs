@@ -1036,6 +1036,22 @@ fn a_reader_goes_ahead_and_comes_back_with_a_line() {
 }
 
 #[test]
+fn copy_uses_the_focused_line() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = open("quick-both-6000-paused");
+    let line = rt.state.page.asked(1, [0.; 2]).unwrap();
+    rt.update(|_, tx| tx.focus(line.key, true));
+    rt.frame(0.);
+    assert!(!line.text.is_empty());
+    rt.key(KeyEvent {
+        key: Key::Command('c'),
+        mods: rune::Mods::CMD,
+    });
+    rt.frame(0.);
+    assert_eq!(rt.state.copied, line.text);
+}
+
+#[test]
 fn choosing_plain_words_starts_at_the_note() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = open("quick-both-19000-paused");

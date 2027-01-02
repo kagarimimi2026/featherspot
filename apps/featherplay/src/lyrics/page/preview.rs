@@ -30,6 +30,8 @@ pub(crate) struct Preview {
     /// The song's place at the frame clock's `since`.
     pub position: f64,
     pub since: f64,
+    #[cfg(test)]
+    pub copied: String,
     pub polls: usize,
     turn: Option<f64>,
     /// The song to show. Its letters are measured, so the fonts come first.
@@ -126,6 +128,9 @@ fn view(s: &Preview, _: &mut Cx<Preview>) -> El {
         key: |_, _, _| false,
         retry: |s, _| s.page.show(Body::Looking("retry".into())),
         menu: |_, _| {},
+        #[cfg(test)]
+        copy: |s, text| s.copied = text.into(),
+        #[cfg(not(test))]
         copy: |_, _| {},
         scroll: ui::plain_scroll,
     };
@@ -160,6 +165,8 @@ pub(crate) fn state(name: &str, dark: bool, size: [f32; 2]) -> Result<Preview, S
         seen: true,
         position: at.parse().map_err(|_| "Expected milliseconds")?,
         since: 0.,
+        #[cfg(test)]
+        copied: String::new(),
         polls: 0,
         turn: on("turn").then_some(1.),
     })
