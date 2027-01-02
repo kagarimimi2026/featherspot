@@ -849,7 +849,7 @@ impl Chain {
 
     /// Only an immediately playable URL or a rate limit ends the wait.
     async fn fresh_step(&self, s: &impl Steps, id: &TrackId, doubt: bool) -> Option<One> {
-        let stream = match s.native_fresh(id).await? {
+        let mut stream = match s.native_fresh(id).await? {
             Ok(stream) => stream,
             Err(e) => {
                 log::info!("resolve {} [fresh] failed: {e}", id.0);
@@ -862,7 +862,11 @@ impl Chain {
             log::info!("resolve {} [fresh] {}", id.0, opens_in(gate));
             return None;
         }
-        if doubt && Self::opened(s, &stream.url, false).await == Check::Refused {
+        if doubt
+            && stream.itag != 234
+            && Self::opened(s, &stream.url, false).await == Check::Refused
+            && !stream.use_hls()
+        {
             log::info!("resolve {} [fresh] its URL was refused at its check", id.0);
             return None;
         }
