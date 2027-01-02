@@ -771,7 +771,11 @@ fn own_themes(files: &[(&str, &str)]) {
     std::fs::create_dir_all(&home).unwrap();
     let dir = tempfile::TempDir::new_in(home).unwrap();
     for (stem, text) in files {
-        std::fs::write(dir.path().join(format!("{stem}.toml")), text).unwrap();
+        let mut path = dir.path().join(stem);
+        if path.extension().is_none() {
+            path.set_extension("toml");
+        }
+        std::fs::write(path, text).unwrap();
     }
     crate::ui::use_themes(crate::ui::read_themes(dir.path(), false).unwrap());
 }
@@ -784,7 +788,7 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
             "a",
             "name = 'Night harbour'\nextends = 'nord'\ntext2 = '#555555'",
         ),
-        ("b", "extends = 'nord'\nmenu = 'oops'"),
+        ("b.ToMl", "extends = 'nord'\nmenu = 'oops'"),
         (
             "c",
             "extends = 'nord'\nmenu = '#101820'\ntoast = '#203040'\nfield = '#0A0F14'\nsidebar = '#0D1117'\ncover-empty = '#334455'\ntext3 = '#C0FFEE'",
@@ -801,8 +805,8 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
                 .any(|said| said.contains(text))
         })
     };
-    assert!(shows(&rt, "Not used: b.toml."));
-    let why = "b.toml: menu: \"oops\" isn't a colour; write \"#RRGGBB\".";
+    assert!(shows(&rt, "Not used: b.ToMl."));
+    let why = "b.ToMl: menu: \"oops\" isn't a colour; write \"#RRGGBB\".";
     assert!(!shows(&rt, why));
     rt.click("info-Theme");
     settle(&mut rt);
@@ -835,7 +839,7 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
 
     own_themes(&[
         ("a", "extends = 'nord'\nmenu = 'oops'"),
-        ("b", "extends = 'nord'\nmenu = 'oops'"),
+        ("b.ToMl", "extends = 'nord'\nmenu = 'oops'"),
     ]);
     rt.update(|s, _| s.update_theme());
     settle(&mut rt);

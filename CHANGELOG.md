@@ -116,7 +116,7 @@ Notable changes to featherplay, newest first. The format follows
 - On macOS, the mini player opens below the menu bar icon on the screen you clicked, even with a Retina display beside a standard one.
 - Turning on **Download updates automatically** starts an available download without waiting for the next daily check.
 - The mini player still gets a sharper cover when the song leaves a list in the main window.
-- Custom themes load with `.TOML` or mixed-case extensions, too.
+- Custom themes load with `.TOML` or mixed-case extensions, too. If the same theme also has a `.toml` file, that one wins.
 - Log cleanup leaves unrelated temporary files alone, even when their names start with a log filename.
 - After you import older listens, **Top songs** keeps each song’s latest cover and links to its artist and album.
 - In **Playlists**, **Alt+Left** and **Alt+Right** go back and forward from folders while sorting by title or using **Find**.

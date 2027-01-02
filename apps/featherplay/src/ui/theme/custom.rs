@@ -19,9 +19,9 @@ use super::palette::{self, Palette};
 /// One file, whether it can be used or not.
 #[derive(Clone, Debug)]
 pub struct ThemeFile {
-    /// Its name without `.toml`, which the settings keep.
-    pub stem: String,
-    /// What it calls itself, or else the same.
+    /// Its name on disk, including the extension as written.
+    pub file: String,
+    /// What it calls itself, or else the stem.
     pub name: String,
     /// Where text in its colours is hard to read, as "text1 on card: 3.2:1".
     pub faint: Vec<String>,
@@ -30,14 +30,18 @@ pub struct ThemeFile {
 }
 
 impl ThemeFile {
+    pub fn stem(&self) -> &str {
+        stem(&self.file)
+    }
+
     pub fn wrong(&self) -> Option<&str> {
         self.palette.as_ref().err().map(String::as_str)
     }
 
-    fn refused(stem: &str, why: String) -> Self {
+    fn refused(file: &str, why: String) -> Self {
         Self {
-            stem: stem.to_owned(),
-            name: stem.to_owned(),
+            file: file.to_owned(),
+            name: stem(file).to_owned(),
             faint: Vec::new(),
             palette: Err(why),
         }
@@ -80,7 +84,7 @@ pub fn theme_files() -> Vec<ThemeFile> {
 
 pub(super) fn find(stem: &str) -> Option<Palette> {
     let themes = THEMES.read().unwrap_or_else(|e| e.into_inner());
-    let file = themes.files.iter().find(|file| file.stem == stem)?;
+    let file = themes.files.iter().find(|file| file.stem() == stem)?;
     file.palette.as_ref().ok().copied()
 }
 
@@ -99,7 +103,16 @@ pub fn read_themes(dir: &Path, all: bool) -> Option<Themes> {
             seen.push((path, meta.modified().ok(), meta.len()));
         }
     }
-    seen.sort_unstable();
+    // Settings keep only the stem. Prefer the original .toml spelling,
+    // with filename order breaking ties between other spellings.
+    seen.sort_unstable_by(|(a, ..), (b, ..)| {
+        let lower = |p: &Path| p.extension().is_some_and(|e| e == "toml");
+        a.file_stem()
+            .cmp(&b.file_stem())
+            .then_with(|| lower(b).cmp(&lower(a)))
+            .then_with(|| a.cmp(b))
+    });
+    seen.dedup_by(|a, b| a.0.file_stem() == b.0.file_stem());
     if !all
         && THEMES
             .read()
@@ -113,10 +126,10 @@ pub fn read_themes(dir: &Path, all: bool) -> Option<Themes> {
     let files = seen
         .iter()
         .filter_map(|(path, _, _)| {
-            let stem = path.file_stem()?.to_string_lossy();
+            let file = path.file_name()?.to_string_lossy();
             Some(match read(path) {
-                Ok(text) => parse(&stem, &text),
-                Err(why) => ThemeFile::refused(&stem, why),
+                Ok(text) => parse(&file, &text),
+                Err(why) => ThemeFile::refused(&file, why),
             })
         })
         .collect();
@@ -177,7 +190,7 @@ pub fn use_themes(themes: Themes) {
 pub(crate) fn use_text(stem: &str, text: &str) {
     use_themes(Themes {
         seen: None,
-        files: vec![parse(stem, text)],
+        files: vec![parse(&format!("{stem}.toml"), text)],
     });
 }
 
@@ -250,14 +263,18 @@ fn shown(value: &toml::Value) -> String {
     }
 }
 
+fn stem(file: &str) -> &str {
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem)
+}
+
 /// Everything that is wrong is said at once, and then the file is not used.
-fn parse(stem: &str, text: &str) -> ThemeFile {
+fn parse(file: &str, text: &str) -> ThemeFile {
     let table: toml::Table = match text.parse() {
         Ok(table) => table,
-        Err(e) => return ThemeFile::refused(stem, tr!("not TOML: {}", e.message())),
+        Err(e) => return ThemeFile::refused(file, tr!("not TOML: {}", e.message())),
     };
     let mut errors = Vec::new();
-    let mut name = stem.to_owned();
+    let mut name = stem(file).to_owned();
     match table.get("name").map(|name| name.as_str().map(str::trim)) {
         None => {}
         Some(Some(given)) if !given.is_empty() => name = clip(given),
@@ -317,7 +334,7 @@ fn parse(stem: &str, text: &str) -> ThemeFile {
         Err(errors.join("; "))
     };
     ThemeFile {
-        stem: stem.to_owned(),
+        file: file.to_owned(),
         name,
         faint: palette.as_ref().map(faint).unwrap_or_default(),
         palette,
@@ -369,14 +386,11 @@ mod tests {
     #[test]
     fn a_file_that_extends_a_theme_changes_only_what_it_names() {
         let file = parse(
-            "pink",
+            "pink.toml",
             "name = '  Pink Mocha '\nextends = 'catppuccin-latte'\non_solid = '#abc'\nmenu = '#fff'",
         );
+        assert_eq!((file.name.as_str(), file.stem()), ("Pink Mocha", "pink"));
         let p = file.palette.unwrap();
-        assert_eq!(
-            (file.name.as_str(), file.stem.as_str()),
-            ("Pink Mocha", "pink")
-        );
         assert_eq!((p.on_solid, p.bg, p.dark), (0xAABBCC, 0xEFF1F5, false));
         assert_eq!((p.own.menu, p.own.toast), (Some(0xFFFFFF), None));
         assert_eq!(file.faint, ["on-solid on solid: 4.0:1"]);
@@ -496,5 +510,15 @@ mod tests {
         file("mine.TOML", "extends = 'dracula'");
         use_themes(read_themes(dir.path(), true).unwrap());
         assert_eq!(find("mine").map(|p| p.bg), Some(0x282A36));
+        file("mine.toml", "extends = 'nord'");
+        use_themes(read_themes(dir.path(), true).unwrap());
+        assert_eq!(
+            theme_files().iter().filter(|f| f.stem() == "mine").count(),
+            1
+        );
+        assert_eq!(
+            find("mine").map(|p| p.bg),
+            Some(parse("x", "extends = 'nord'").palette.unwrap().bg)
+        );
     }
 }

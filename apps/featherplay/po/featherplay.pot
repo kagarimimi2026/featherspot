@@ -8568,7 +8568,7 @@ msgid "{}.toml is gone, so the Default shows."
 msgstr ""
 
 #: src/preferences/window.rs:276
-msgid "{}.toml can't be used, so the Default shows."
+msgid "{} can't be used, so the Default shows."
 msgstr ""
 
 #: src/preferences/window.rs:286
@@ -8584,7 +8584,7 @@ msgid "Drawn a little differently here, so it stays readable."
 msgstr ""
 
 #: src/preferences/window.rs:297
-msgid "{}.toml is hard to read in places."
+msgid "{} is hard to read in places."
 msgstr ""
 
 #: src/preferences/window.rs:348

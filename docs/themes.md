@@ -64,6 +64,7 @@ accent = "#F5C2E7"
   `gruvbox-dark`, `gruvbox-light`, `default-dark`, `default-light`, `high-contrast-dark`
   or `high-contrast-light`.
 - Without `extends`, give every colour below and `dark = true` or `false`.
+- If two files differ only in the case of the extension, Settings prefers the one ending in `.toml`.
 - `name` is what Settings calls the theme. Without it, that is the file name without `.toml`.
 
 With only `extends` and an optional `name`, the file follows the built-in theme,
