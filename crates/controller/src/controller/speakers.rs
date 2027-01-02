@@ -742,8 +742,12 @@ impl Controller {
         }
     }
 
-    fn push_speakers(&mut self) {
-        (self.ui.events)(UiEvent::Speakers(self.speakers.state()));
+    pub(super) fn push_speakers(&self) {
+        let mut state = self.speakers.state();
+        if self.aside.is_some() && self.speakers.active() {
+            state.output = SpeakerOutput::ThisPc;
+        }
+        (self.ui.events)(UiEvent::Speakers(state));
     }
 }
 
@@ -872,6 +876,29 @@ mod tests {
             Some(1.0),
             "a speaker without volume shows full"
         );
+    }
+
+    #[cfg(feature = "test-support")]
+    #[tokio::test]
+    async fn muting_an_import_preview_leaves_the_paused_speaker_alone() {
+        use crate::controller::tests::{offline, track};
+
+        let home = crate::test_home("preview-volume");
+        let mut c = offline(featherplay_store::Paths::from_home(&home)).await;
+        let mut speaker = session();
+        speaker.volume = Some(70);
+        speaker.paused = true;
+        c.speakers.session = Some(speaker);
+        c.volume = Some(0.4);
+        c.listen(track("preview"));
+        let shown = c.shown_state.as_ref().unwrap().volume;
+        c.set_volume(0., true);
+        assert_eq!(c.speakers.slider(), Some(0.7));
+        assert_eq!(shown, 0.4);
+        assert_eq!(c.slider_volume(), 0.);
+        c.listened_enough();
+        assert_eq!(c.shown_state.as_ref().unwrap().volume, 0.7);
+        c.settings_file.flush();
     }
 
     #[test]

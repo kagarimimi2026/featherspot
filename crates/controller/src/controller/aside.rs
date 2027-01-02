@@ -96,7 +96,7 @@ impl Controller {
             asked,
             goes_on,
         });
-        self.show_aside();
+        self.aside_changed();
         if let Some(stream) = here {
             self.aside_plays(stream);
         }
@@ -118,7 +118,15 @@ impl Controller {
     /// Something else plays or pauses now.
     pub(super) fn aside_over(&mut self) {
         if self.aside.take().is_some() {
-            self.show_aside();
+            self.aside_changed();
+        }
+    }
+
+    fn aside_changed(&mut self) {
+        self.show_aside();
+        if self.speakers.active() {
+            self.push_speakers();
+            self.push_state();
         }
     }
 
@@ -134,12 +142,6 @@ impl Controller {
 
     pub(super) fn aside_audio(&self) -> Option<&AudioEngine> {
         self.aside.as_ref()?.audio.as_ref()
-    }
-
-    pub(super) fn aside_volume(&self, value: f32) {
-        if let Some(audio) = self.aside_audio() {
-            audio.set_volume(value);
-        }
     }
 
     fn show_aside(&self) {

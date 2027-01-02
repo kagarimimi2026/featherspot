@@ -11,6 +11,7 @@ Notable changes to featherplay, newest first. The format follows
 - If YouTube asks you to sign in again or blocks your network on an age-restricted song, featherplay tells you which check failed.
 - **Sound path** shows the same music video title as the player bar.
 - On Linux and macOS, a missed reply from the sound system no longer turns off headphone tuning or changes the output name.
+- While you listen to an import match, the volume slider now controls the preview and leaves the paused network speaker at its own volume.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 

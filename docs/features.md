@@ -355,6 +355,8 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
    a match, press `1` to `5`, try your own search or leave the song out. While you
    listen, **Like** is unavailable. Point at a shortened title in the player bar
    to read it in full. Previews don't count towards History, Stats or scrobbles.
+   Previews play on this PC. If your queue is on a network speaker, the volume
+   slider controls the preview until you return to the queue.
    If you pause through the local API or lose the audio output, the preview
    stops and the queue stays paused.
    If YouTube limits requests or your proxy asks for a login during a preview,

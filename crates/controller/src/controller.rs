@@ -906,17 +906,20 @@ impl Controller {
         } else {
             0.0
         };
-        // On a speaker the slider is the speaker's own volume (`speakers.rs`).
-        if self.speakers.active() {
+        if self.speakers.active() && self.aside.is_none() {
             self.set_speaker_volume(value);
             if save {
                 self.push_state();
             }
             return;
         }
-        self.audio.set_volume(value);
-        self.aside_volume(value);
         self.volume = Some(value);
+        if !self.speakers.active() {
+            self.audio.set_volume(value);
+        }
+        if let Some(audio) = self.aside_audio() {
+            audio.set_volume(value);
+        }
         if save {
             // The slider replaces a `--volume` override from here on.
             self.volume = None;
@@ -1473,6 +1476,7 @@ impl Controller {
             volume: self
                 .speakers
                 .slider()
+                .filter(|_| self.aside.is_none())
                 .unwrap_or_else(|| self.slider_volume()),
             volume_asked: self.volume_asked,
             queue: self.queue_info(),
