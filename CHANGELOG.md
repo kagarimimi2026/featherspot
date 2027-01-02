@@ -56,6 +56,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Choose other lyrics** tells you when it can’t search LRCLIB while offline.
 - **Try again** on episode notes reconnects after automatic retries have stopped.
 - Large episode covers keep the same rounded corners as they load.
+- Holding a press while **Songs** refreshes can no longer play or select a different song or open its menu.
 
 ## [0.14.2] - 2027-01-02
 

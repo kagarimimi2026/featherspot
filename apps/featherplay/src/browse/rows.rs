@@ -1236,9 +1236,10 @@ impl Song {
         let key = self.key("menu");
         let menu = tool(&s.theme, &key, label, name, Icon::More)
             .absolute(width - list::ACTION - space::ROW_REACH, 12.)
-            .on_press(crate::menus::opener::button(&key, move |s| {
-                self.activate(s, Action::Menu)
-            }));
+            .on_aimed_press(
+                move |s| self.at(s),
+                crate::menus::opener::button(&key, move |s| self.activate(s, Action::Menu)),
+            );
         parts::revealed(s, menu, &key)
     }
 
@@ -1303,34 +1304,30 @@ impl Song {
             .pl(space::ROW_REACH)
             .role("listitem")
             .label(label)
+            .key(key.clone())
             .hit()
             .press_fill(t.pressed())
             .on_secondary_press(crate::menus::opener::secondary(move |s| {
                 pick.activate(s, Action::Menu)
             }))
             .on_double_press(move |s: &mut State| pick.activate(s, Action::Play));
-        if let Some(pick) = selectable {
-            tile = tile
-                .a11y_selected(selected)
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.browse.current(pick) {
-                        crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
+        tile = self.lifts(s, tile);
+        if let Some(pick) = selectable.or(shelved) {
+            tile = tile.a11y_selected(selected).on_aimed_press(
+                move |s| self.at(s),
+                move |s: &mut State, tx: &mut Tx| {
+                    if !s.browse.current(pick) {
+                        return;
                     }
-                });
-        } else if let Some(pick) = shelved {
-            tile = tile
-                .a11y_selected(selected)
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.browse.current(pick) {
+                    if selectable.is_some() {
+                        crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
+                    } else {
                         super::view::pick_song(s, pick.index, tx);
                     }
-                });
+                },
+            );
         }
-        tile = self.lifts(s, tile);
-        tile = tile
-            .key(key.clone())
-            .focusable(true)
-            .focus_ring(2., 2., s.look.ink);
+        tile = tile.focusable(true).focus_ring(2., 2., s.look.ink);
         tile = self.keys(tile, key, selectable.is_some());
         // A descendant button owns its own press. Keep the whole row lit over
         // the cover and tools, but darken just the cover on a cover press.
@@ -1397,14 +1394,17 @@ fn album_column(
         .role("link")
         .h(32.)
         .max_w(width)
-        .on_press(move |s: &mut State| {
-            if let Some((_, track)) = pick.item(s)
-                && let Some(album) = &track.album
-            {
-                let id = album.id.clone();
-                super::open(s, super::Detail::Album(id));
-            }
-        });
+        .on_aimed_press(
+            move |s| pick.at(s),
+            move |s: &mut State, _| {
+                if let Some((_, track)) = pick.item(s)
+                    && let Some(album) = &track.album
+                {
+                    let id = album.id.clone();
+                    super::open(s, super::Detail::Album(id));
+                }
+            },
+        );
     column.child(parts::button::name(s, link, text, t.text.alpha(alpha)))
 }
 
@@ -1449,7 +1449,10 @@ impl Song {
         .size(width, 40.)
         .radius(4.)
         .press_group()
-        .on_press(move |s: &mut State| pick.activate(s, Action::Cover))
+        .on_aimed_press(
+            move |s| pick.at(s),
+            move |s: &mut State, _| pick.activate(s, Action::Cover),
+        )
         .on_secondary_press(crate::menus::opener::secondary(move |s| {
             pick.activate(s, Action::Menu)
         }))
