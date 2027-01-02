@@ -18,6 +18,8 @@ use crate::head::{self, HeadCache};
 use crate::voice::{self, Controls, DECLICK, Fade, VoiceShared};
 use crate::{AudioEvent, StreamSource};
 
+#[cfg(test)]
+mod output_tests;
 mod wake;
 
 /// How long the ring must stay empty before `Buffering(true)` goes out. Shorter gaps (a seek
@@ -414,19 +416,11 @@ impl Engine {
                     self.output_lost(false);
                 }
             }
-            Msg::SetDevice(name) => match self.open_output(name) {
-                Ok(()) => {}
-                Err(OpenError::NoDevice) => {
-                    self.controls.paused.store(true, Ordering::SeqCst);
-                    if self.sink.is_none() {
-                        self.controls.bus.clear_local_output(false);
-                        self.publish_active_output(crate::ActiveOutput::None);
-                    }
-                    self.emit(AudioEvent::NoDevice);
+            Msg::SetDevice(name) => {
+                if let Err(e) = self.open_output(name) {
+                    self.output_failed(e);
                 }
-                // The old output, if any, is still there; the app pauses and says so.
-                Err(e) => self.emit(AudioEvent::OutputFailed(e.to_string())),
-            },
+            }
             Msg::Remote { out, lost } => {
                 self.remote = out;
                 // The old output's mix is let go of before the new one opens.
@@ -436,13 +430,7 @@ impl Engine {
                     return;
                 }
                 if let Err(e) = self.open_output(self.device.clone()) {
-                    self.controls.paused.store(true, Ordering::SeqCst);
-                    self.controls.bus.clear_local_output(false);
-                    self.publish_active_output(crate::ActiveOutput::None);
-                    self.emit(match e {
-                        OpenError::NoDevice => AudioEvent::NoDevice,
-                        _ => AudioEvent::OutputFailed(e.to_string()),
-                    });
+                    self.output_failed(e);
                 }
             }
             // Not known yet whether the output was unplugged: nothing plays on the new one. The
@@ -462,24 +450,16 @@ impl Engine {
                 if started {
                     return;
                 }
-                match self.open_output(self.device.clone()) {
-                    Ok(()) => {}
-                    Err(OpenError::NoDevice) => {
-                        // Nothing to hear it on, so it doesn't play on silently.
-                        self.controls.paused.store(true, Ordering::SeqCst);
-                        self.emit(AudioEvent::NoDevice);
-                    }
-                    Err(e) => {
-                        // A new one wouldn't open: the old one, late, is better than none.
-                        let resumed = reopen
-                            && self
-                                .sink
-                                .as_mut()
-                                .is_some_and(|s| s.set_playing(true).is_ok());
-                        if !resumed {
-                            self.controls.paused.store(true, Ordering::SeqCst);
-                            self.emit(AudioEvent::OutputFailed(e.to_string()));
-                        }
+                if let Err(e) = self.open_output(self.device.clone()) {
+                    // A new one wouldn't open: the old one, late, is better than none.
+                    let resumed = reopen
+                        && matches!(e, OpenError::Failed(_))
+                        && self
+                            .sink
+                            .as_mut()
+                            .is_some_and(|s| s.set_playing(true).is_ok());
+                    if !resumed {
+                        self.output_failed(e);
                     }
                 }
             }
@@ -646,12 +626,28 @@ impl Engine {
         }
     }
 
+    fn output_failed(&mut self, error: OpenError) {
+        let unavailable = self
+            .sink
+            .as_ref()
+            .is_none_or(|s| s.unavailable(&self.controls));
+        if unavailable || matches!(error, OpenError::NoDevice) {
+            self.controls.paused.store(true, Ordering::SeqCst);
+        }
+        if unavailable {
+            self.sink = None;
+            self.controls.bus.clear_local_output(false);
+            self.publish_active_output(crate::ActiveOutput::None);
+        }
+        self.emit(match error {
+            OpenError::NoDevice => AudioEvent::NoDevice,
+            OpenError::Failed(message) => AudioEvent::OutputFailed(message),
+        });
+    }
+
     fn refresh_output(&mut self) {
         let Some(sink) = &self.sink else { return };
-        let crate::ActiveOutput::Local { fallback, .. } = sink.active_output() else {
-            return;
-        };
-        if self.device.is_some() && !fallback {
+        if !sink.follows_default {
             return;
         }
         #[cfg(any(test, feature = "test-support"))]
