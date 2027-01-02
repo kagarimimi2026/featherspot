@@ -40,9 +40,10 @@ pub(super) fn toggle(s: &mut State, track: &Track) {
         ends(s);
         return;
     }
-    s.imports.listens.asked = Some(track.id.clone());
-    s.imports.page.version += 1;
-    s.send(Action::Listen(track.clone()));
+    if s.send(Action::Listen(track.clone())) {
+        s.imports.listens.asked = Some(track.id.clone());
+        s.imports.page.version += 1;
+    }
 }
 
 /// Back to what was playing.

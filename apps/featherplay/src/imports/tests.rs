@@ -1170,6 +1170,13 @@ fn live_import_results_cannot_leave_a_preview_pending() {
     assert!(!s.imports.listens.is(&station.id));
     assert!(!listen::offered(&s, &station));
     assert!(actions.try_recv().is_err());
+    drop(actions);
+    let song = s.current().unwrap().clone();
+    listen::toggle(&mut s, &song);
+    assert!(
+        !s.imports.listens.is(&song.id),
+        "the player did not receive the request"
+    );
 }
 
 #[test]

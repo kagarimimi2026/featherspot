@@ -83,6 +83,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Newest first** and **Oldest first** stay available when a podcast’s sort menu is in another language.
 - A refused **Liked videos** request no longer says your session has ended.
 - Retrying missing songs after creating a playlist shows progress again. You can stop the search and continue later.
+- A preview refused by the player or the service no longer looks like it’s playing.
 
 ## [0.14.2] - 2027-01-02
 

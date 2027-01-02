@@ -59,6 +59,7 @@ impl Drop for Voice {
 impl Controller {
     pub(super) fn listen(&mut self, track: Track) {
         if track.is_live() || self.together.in_room() {
+            self.show_aside();
             return;
         }
         let now = SystemTime::now();
@@ -206,7 +207,12 @@ impl Controller {
 
     /// The same failure would affect the queue. Leave it paused for Play.
     fn aside_stopped(&mut self, why: &'static str) {
-        self.aside_over();
+        // A refusal before a voice exists still has to answer the pending preview.
+        if self.aside.is_none() {
+            self.show_aside();
+        } else {
+            self.aside_over();
+        }
         (self.ui.events)(UiEvent::ToastError(why));
     }
 
@@ -385,6 +391,15 @@ mod tests {
                 "resumed after 429, preview={on_preview}"
             );
             assert_eq!(c.player.queue().current().unwrap().id, song);
+            let (send, received) = std::sync::mpsc::channel();
+            c.ui.events = Box::new(move |event| send.send(event).unwrap());
+            c.listen(track(if on_preview { "preview" } else { "song" }));
+            assert!(
+                received
+                    .try_iter()
+                    .any(|e| matches!(e, UiEvent::Aside(None))),
+                "the refused preview still looks active"
+            );
             c.session_file.flush();
         }
     }
