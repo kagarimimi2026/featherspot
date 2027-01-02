@@ -49,11 +49,8 @@ fn media_handler(ui: Weak<Dispatch>) -> impl Fn(MediaEvent) + Send + 'static {
     }
 }
 
-fn media_state(now: Option<&NowPlaying>) -> MediaState {
-    now.map_or_else(
-        || MediaState::from(&NowPlaying::default()),
-        MediaState::from,
-    )
+fn media_state(now: Option<&NowPlaying>) -> Option<MediaState> {
+    now.map(MediaState::from)
 }
 
 #[cfg(windows)]
@@ -167,6 +164,23 @@ impl Native {
         if let Some(tray) = &self.tray {
             tray.refresh_icon();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Desktop, menu_player};
+    use super::*;
+
+    #[test]
+    fn clearing_the_queue_removes_the_song_from_system_controls() {
+        let mut d = Desktop::default();
+        let mut player = menu_player();
+        assert!(d.player(&player, false));
+        player.current = None;
+        assert!(d.player(&player, false));
+        let shown = media_state(d.now.as_ref());
+        assert_eq!(shown, None);
     }
 }
 

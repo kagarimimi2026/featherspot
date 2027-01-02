@@ -360,8 +360,23 @@ struct Changes {
 }
 
 /// Shows `np` in `state` as of `now`, and says what changed.
-fn apply(state: &mut State, np: MediaState, now: Instant) -> Changes {
+fn apply(state: &mut State, np: Option<MediaState>, now: Instant) -> Changes {
     let mut changes = Changes::default();
+    let Some(np) = np else {
+        if let Some(old) = state.shown.take() {
+            state.at = None;
+            changes
+                .properties
+                .extend(["CanPlay", "CanPause", "Metadata", "PlaybackStatus"]);
+            if old.duration.is_some() {
+                changes.properties.push("CanSeek");
+            }
+            if old.speed != 1. {
+                changes.properties.push("Rate");
+            }
+        }
+        return changes;
+    };
     let old = state.shown.as_ref();
     let same_track = old.is_some_and(|s| {
         s.title == np.title
@@ -464,7 +479,7 @@ impl MediaControls {
 
     /// Shows `np` over MPRIS: sends `PropertiesChanged` for what changed, and `Seeked` when
     /// the position jumped.
-    pub fn update(&mut self, np: MediaState) {
+    pub fn update(&mut self, np: Option<MediaState>) {
         let (changes, values) = {
             let mut state = lock(&self.state);
             let changes = apply(&mut state, np, Instant::now());

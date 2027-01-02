@@ -103,6 +103,7 @@ Notable changes to featherplay, newest first. The format follows
 - On macOS, built-in shortcut hints show **⌘** for Command in menus, search, Settings and the player.
 - On macOS, **Licences** lists the components used on the Mac.
 - On macOS, featherplay forgets helpers that have finished so it won't try to stop them again when you quit.
+- Clearing the queue clears the system media controls, too.
 
 ## [0.14.2] - 2027-01-02
 

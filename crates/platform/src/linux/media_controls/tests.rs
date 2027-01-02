@@ -21,7 +21,7 @@ fn song(position: u64, playing: bool, speed: f32) -> MediaState {
 fn the_position_moves_on_at_the_rate_while_playing_and_stops_at_the_end() {
     let start = Instant::now();
     let mut state = State::default();
-    apply(&mut state, song(42, true, 1.5), start);
+    apply(&mut state, Some(song(42, true, 1.5)), start);
     let later = start + Duration::from_secs(10);
     assert_eq!(state.position(later), Duration::from_secs(57));
     assert_eq!(state.rate(), 1.5);
@@ -29,7 +29,7 @@ fn the_position_moves_on_at_the_rate_while_playing_and_stops_at_the_end() {
         state.position(start + Duration::from_secs(1000)),
         Duration::from_secs(200)
     );
-    apply(&mut state, song(57, false, 1.5), later);
+    apply(&mut state, Some(song(57, false, 1.5)), later);
     assert_eq!(
         state.position(later + Duration::from_secs(10)),
         Duration::from_secs(57)
@@ -40,30 +40,48 @@ fn the_position_moves_on_at_the_rate_while_playing_and_stops_at_the_end() {
 fn an_update_signals_what_changed_and_a_jump_is_seeked() {
     let start = Instant::now();
     let mut state = State::default();
-    let first = apply(&mut state, song(0, true, 1.0), start);
+    let first = apply(&mut state, Some(song(0, true, 1.0)), start);
     assert!(first.properties.contains(&"Metadata"));
     assert!(first.properties.contains(&"CanSeek"));
     assert!(first.properties.contains(&"PlaybackStatus"));
     assert_eq!(first.seeked, None);
     // Where it was heading: no jump, nothing changed.
     let t = start + Duration::from_secs(5);
-    assert_eq!(apply(&mut state, song(5, true, 1.0), t), Changes::default());
+    assert_eq!(
+        apply(&mut state, Some(song(5, true, 1.0)), t),
+        Changes::default()
+    );
     // Moved to 1:00.
-    let jumped = apply(&mut state, song(60, true, 1.0), t);
+    let jumped = apply(&mut state, Some(song(60, true, 1.0)), t);
     assert_eq!(jumped.seeked, Some(Duration::from_secs(60)));
     assert!(jumped.properties.is_empty());
     // A new track is new metadata, not a jump.
     let next = apply(
         &mut state,
-        MediaState {
+        Some(MediaState {
             title: "Next".into(),
             ..song(0, true, 1.0)
-        },
+        }),
         t,
     );
     assert_eq!(next.seeked, None);
     assert!(next.properties.contains(&"Metadata"));
     assert!(!next.properties.contains(&"CanSeek"));
+
+    let empty = apply(&mut state, None, t);
+    assert_eq!(state.status(), "Stopped");
+    assert_eq!(state.track_id().as_str(), NO_TRACK);
+    assert_eq!(state.metadata().len(), 1);
+    for property in [
+        "CanPlay",
+        "CanPause",
+        "Metadata",
+        "CanSeek",
+        "PlaybackStatus",
+    ] {
+        assert!(empty.properties.contains(&property));
+    }
+    assert_eq!(apply(&mut state, None, t), Changes::default());
 }
 
 #[test]
@@ -78,14 +96,18 @@ fn both_seek_commands_obey_can_seek_and_ignore_stale_positions() {
 
     let mut stream = song(0, true, 1.0);
     stream.duration = None;
-    apply(&mut lock(&player.state), stream, Instant::now());
+    apply(&mut lock(&player.state), Some(stream), Instant::now());
     let stream_id = lock(&player.state).track_id();
     assert!(!player.can_seek());
     player.seek(-10_000_000);
     player.set_position(stream_id.clone(), 42_000_000);
     assert!(rx.try_recv().is_err());
 
-    let changed = apply(&mut lock(&player.state), song(0, true, 1.0), Instant::now());
+    let changed = apply(
+        &mut lock(&player.state),
+        Some(song(0, true, 1.0)),
+        Instant::now(),
+    );
     assert!(changed.properties.contains(&"CanSeek"));
     assert!(player.can_seek());
     let track = lock(&player.state).track_id();
@@ -138,7 +160,7 @@ fn live_mpris_shows_the_track_and_takes_commands() {
         let _ = tx.send(e);
     })
     .unwrap();
-    controls.update(song(42, true, 1.25));
+    controls.update(Some(song(42, true, 1.25)));
     let bus = bus::session().unwrap();
     let root = proxy(bus, "org.mpris.MediaPlayer2");
     let player = proxy(bus, PLAYER);

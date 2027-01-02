@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use souvlaki::{
     MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection,
 };
-use windows::Media::SystemMediaTransportControls;
+use windows::Media::{MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 
 use super::identity::Com;
@@ -139,8 +139,31 @@ impl MediaControls {
         }
     }
 
-    /// Shows `np` on the media card.
-    pub fn update(&mut self, np: MediaState) {
+    fn clear(&mut self) {
+        self.shown = None;
+        self.timeline_at = None;
+        self.playing.store(false, Ordering::Relaxed);
+        self.length_ms.store(0, Ordering::Relaxed);
+        if let Some(smtc) = &self.smtc {
+            if let Err(e) = smtc.SetPlaybackStatus(MediaPlaybackStatus::Closed) {
+                log::warn!("smtc: close: {e:?}");
+            }
+            if let Err(e) = smtc.DisplayUpdater().and_then(|updater| {
+                updater.ClearAll()?;
+                updater.Update()?;
+                // souvlaki sets this only once, at attach.
+                updater.SetType(MediaPlaybackType::Music)
+            }) {
+                log::warn!("smtc: clear metadata: {e:?}");
+            }
+        } else if let Err(e) = self.controls.set_playback(MediaPlayback::Stopped) {
+            log::warn!("smtc: stop: {e:?}");
+        }
+    }
+
+    /// Shows the current song, or closes the media card when the queue is cleared.
+    pub fn update(&mut self, np: Option<MediaState>) {
+        let Some(np) = np else { return self.clear() };
         let same_track = self.shown.as_ref().is_some_and(|s| {
             s.title == np.title
                 && s.artist == np.artist
