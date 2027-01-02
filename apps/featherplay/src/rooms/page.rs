@@ -766,10 +766,11 @@ fn coming(s: &State, name: &str, used: f32) -> Option<El> {
                 .h(52.)
                 .gap(14.)
                 .center_y()
-                .child(
-                    s.image(track.thumbnail.as_deref(), 40.)
-                        .radius(radius::cover(40.)),
-                )
+                .child(s.image_in(
+                    crate::art::track_url(track).as_deref(),
+                    40.,
+                    radius::cover(40.),
+                ))
                 .child(lines)
                 .children(time.map(|t| say(&t, Type::Clock, look.ink2))),
         );

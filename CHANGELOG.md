@@ -46,6 +46,7 @@ Notable changes to featherplay, newest first. The format follows
 - Right-click an untimed line on the song page to copy that line or all the lyrics.
 - Turning off **Show tooltips** hides the tips on the song page, in the lyrics panel and in **Desktop lyrics**.
 - In **Liked songs** and **Liked videos**, the heart appears when you point to a row or focus it.
+- Upcoming songs in a room use the same cover as **Up next** when the host sends no picture.
 
 ## [0.14.2] - 2027-01-02
 
