@@ -90,6 +90,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Closest** appears on the next song even while a manual search is closing.
 - Switching songs during **Search by hand** keeps the keyboard and buttons on the open song.
 - **Saved as a playlist** shows covers from the queue you saved, starting with the playing song.
+- In **Copy to a new playlist**, **Try again** can read the original even while the new name is empty or invalid.
 
 ## [0.14.2] - 2027-01-02
 

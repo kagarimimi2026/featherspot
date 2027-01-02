@@ -446,9 +446,10 @@ pub(crate) fn view(s: &State, window: (f32, f32), bar_top: f32) -> Option<El> {
     let w = dialog::wide(window.0);
     let inside = w - 2. * PAD;
     let mode = s.playlists.dialog.as_ref().map(|d| &d.mode);
+    let copy = copy::asked(s).map(copy::Copy::ready);
     let action = match mode {
         Some(Mode::SaveQueue) => s.tr("Save"),
-        Some(Mode::Copy(copy)) if copy.ready() == Ready::Again => s.tr("Try again"),
+        Some(Mode::Copy(_)) if copy == Some(Ready::Again) => s.tr("Try again"),
         Some(Mode::Copy(_)) => s.tr("Copy"),
         None => sheet.said.borrow().action.clone(),
         Some(Mode::Edit(edit)) => edit.action(s),
@@ -732,8 +733,7 @@ pub(crate) fn view(s: &State, window: (f32, f32), bar_top: f32) -> Option<El> {
 
     let empty = draft.text.trim().is_empty();
     let mut submit_label = Say::new("playlist-submit", &action);
-    let waits =
-        import_wait.is_some() || copy::asked(s).is_some_and(|copy| copy.ready() == Ready::Waits);
+    let waits = import_wait.is_some();
     let why = match (bad, &said_note) {
         _ if empty => s.tr("Enter a playlist name."),
         (Some(bad), _) => bad,
@@ -741,8 +741,11 @@ pub(crate) fn view(s: &State, window: (f32, f32), bar_top: f32) -> Option<El> {
         _ if editor.is_some() => status.unwrap_or_else(|| s.tr("No changes to save.")),
         _ => import_wait.unwrap_or_default(),
     };
-    let stuck =
-        editor.is_some_and(|e| e.disabled(s)) || (!locked && (empty || wrong_name || waits));
+    let stuck = match copy {
+        Some(Ready::Again) => false,
+        Some(Ready::Waits) => true,
+        _ => editor.is_some_and(|e| e.disabled(s)) || (!locked && (empty || wrong_name || waits)),
+    };
     if stuck {
         submit_label = submit_label.can(if editor.is_some_and(editor::Editor::busy) {
             parts::Can::Busy
