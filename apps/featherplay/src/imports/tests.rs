@@ -15,6 +15,8 @@ use crate::playlists::copy::Book;
 
 type Shared = Arc<Mutex<Book>>;
 
+mod retries;
+
 #[test]
 fn a_zoomed_import_shows_the_whole_drop_instruction_in_portuguese() {
     let _scope = HeadlessScopeGuard::enter();

@@ -274,7 +274,10 @@ fn stand(s: &State, job: &Job, at: usize) -> Stand {
         return Stand::Other;
     }
     let counts = wish.counts();
-    if let Some(writing) = &wish.writing {
+    if counts.waits == 0 {
+        let Some(writing) = &wish.writing else {
+            return Stand::Done;
+        };
         let of = counts
             .ready
             .min(featherplay_controller::playlist_write::MOST);
@@ -287,12 +290,7 @@ fn stand(s: &State, job: &Job, at: usize) -> Stand {
         if wish.lacks() != Some(0) {
             return Stand::Half(wish.sent(), of);
         }
-        if counts.waits == 0 {
-            return Stand::Written;
-        }
-    }
-    if counts.waits == 0 {
-        return Stand::Done;
+        return Stand::Written;
     }
     match i.run.as_ref().filter(|run| run.job == job.id) {
         Some(Run {
