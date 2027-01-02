@@ -176,7 +176,7 @@ impl Search {
     }
 
     fn remember(&mut self, query: &str) {
-        self.recent.retain(|q| !q.eq_ignore_ascii_case(query));
+        self.recent.retain(|q| !folded(q).eq(folded(query)));
         self.recent.insert(0, query.to_owned());
         self.recent.truncate(5);
     }
@@ -735,6 +735,9 @@ mod tests {
         search.step(true);
         assert_eq!(search.selected, Some(1));
         assert_eq!(search.shown.queries[0].text, "café music");
+        search.remember("café");
+        search.remember("CAFÉ");
+        assert_eq!(search.recent, ["CAFÉ"]);
         search.step(true);
         assert_eq!(search.selected, Some(0));
     }

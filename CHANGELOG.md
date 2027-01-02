@@ -26,6 +26,7 @@ Notable changes to featherplay, newest first. The format follows
 - Desktop lyrics remember where you dropped them even if you paused partway through the drag.
 - You can type a title such as **Re:Zero** in Search or Quick search. Pasted addresses still stay out of searches and suggestions.
 - **Find podcasts** keeps looking for podcasts when you clear the field, compose text or dismiss suggestions.
+- Recent searches now list **Björk** only once, even if you also searched for **BJÖRK**.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
