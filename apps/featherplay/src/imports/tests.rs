@@ -15,6 +15,7 @@ use crate::playlists::copy::Book;
 
 type Shared = Arc<Mutex<Book>>;
 
+mod cards;
 mod retries;
 
 #[test]

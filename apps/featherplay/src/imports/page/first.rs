@@ -196,7 +196,7 @@ pub(super) fn line(s: &State, width: f32) -> El {
     let copy = col()
         .gap(2.)
         .child(text(&title, Type::RowTitle, look.ink))
-        .children((!detail.is_empty()).then(|| text(&detail, Type::SecondLine, look.ink2)));
+        .children(ask.then(|| text(&detail, Type::SecondLine, look.ink2)));
     let line = if stacked {
         col()
             .gap(8.)
