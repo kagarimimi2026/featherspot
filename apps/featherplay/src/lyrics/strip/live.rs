@@ -27,7 +27,7 @@ pub(crate) struct Host {
     overlay: Option<OverlayHandle<Strip>>,
     shown: Option<Displayed>,
     opening: u64,
-    drag: Arc<Mutex<place::Drag>>,
+    drag: Arc<Mutex<super::drag::Drag>>,
     anchor: Option<place::Anchor>,
     /// How high the window is, as it has told, and where it was put.
     high: Option<f32>,
@@ -130,7 +130,7 @@ struct Strip {
     frame: Option<Arc<Frame>>,
     moves: Moves,
     post: Post,
-    drag: Arc<Mutex<place::Drag>>,
+    drag: Arc<Mutex<super::drag::Drag>>,
     settle: Option<f64>,
     zoom: f32,
     /// How high it was when it last told.
@@ -171,8 +171,12 @@ fn spawn_overlay(s: &State, handle: AppHandle<State>) -> OverlayHandle<Strip> {
                 strip.moves.poll(&frame, !strip.leaves, tx)
             })
             .on_window_pointer(move |event| {
-                if event.kind() == WindowPointerKind::Down && event.role() != "button" {
-                    press.lock_or_recover().armed = true;
+                if event.kind() == WindowPointerKind::Down {
+                    let armed = event.role() != "button";
+                    press.lock_or_recover().armed = armed;
+                    if !armed {
+                        return;
+                    }
                     hint.send(|s| {
                         if std::mem::take(&mut s.lyrics.strip.hint) {
                             super::tick(s);
