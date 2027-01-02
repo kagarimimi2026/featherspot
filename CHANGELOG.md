@@ -81,6 +81,7 @@ Notable changes to featherplay, newest first. The format follows
 - Pasting a playlist link to a show saved only on YouTube works before you open **Library**.
 - An empty podcast can still show its title when the episode list is missing.
 - **Newest first** and **Oldest first** stay available when a podcast’s sort menu is in another language.
+- A refused **Liked videos** request no longer says your session has ended.
 
 ## [0.14.2] - 2027-01-02
 

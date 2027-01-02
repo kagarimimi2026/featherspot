@@ -98,9 +98,7 @@ impl YtMusic {
         at: Option<&PlaylistRest>,
         mut songs: Option<SongIds>,
     ) -> Result<(LikedPage, Option<PlaylistRest>), ApiError> {
-        let raw = self.ask_liked_videos(at.map(PlaylistRest::token)).await?;
-        let mut page = convert::liked_page(&raw)?;
-        drop(raw);
+        let mut page = read_liked_page(self.ask_liked_videos(at.map(PlaylistRest::token)).await)?;
         let mut kept = Vec::new();
         let mut read = false;
         let mut left = std::mem::take(&mut page.videos).into_iter();
@@ -146,6 +144,14 @@ impl YtMusic {
     }
 }
 
+fn read_liked_page(answer: Result<String, ApiError>) -> Result<LikedPage, ApiError> {
+    // A single refusal from the web client cannot establish that Music signed out.
+    match answer.and_then(|raw| convert::liked_page(&raw)) {
+        Err(ApiError::AuthExpired) => Err(super::refusal()),
+        other => other,
+    }
+}
+
 fn keep_liked(videos: Vec<Track>, kinds: Vec<Liked>) -> Vec<Track> {
     let mut kept = Vec::new();
     for (mut video, kind) in videos.into_iter().zip(kinds) {
@@ -173,6 +179,20 @@ mod tests {
     use featherplay_core::model::VideoType;
 
     use super::*;
+
+    #[test]
+    fn a_refused_liked_videos_page_cannot_confirm_session_expiry() {
+        for answer in [
+            Err(ApiError::AuthExpired),
+            Ok(r#"{"error":{"code":403}}"#.into()),
+            Ok(r#"{"responseContext":{"serviceTrackingParams":[{"params":[{"key":"logged_in","value":"0"}]}]}}"#.into()),
+            Ok(r#"{"responseContext":{"mainAppWebResponseContext":{"loggedOut":true}}}"#.into()),
+        ] {
+            assert_eq!(read_liked_page(answer).unwrap_err(), super::super::refusal());
+        }
+        let consent = ApiError::ConsentRequired;
+        assert_eq!(read_liked_page(Err(consent.clone())).unwrap_err(), consent);
+    }
 
     #[test]
     fn liked_podcast_episode_keeps_episode_kind_while_music_video_is_excluded() {

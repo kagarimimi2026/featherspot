@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::playlists::find_first;
 use super::radio::panel_track;
-use super::{best_raw, check_error, json, logged_in_of, parse_duration};
+use super::{best_raw, check_error, json, parse_duration, signed_out_of};
 use crate::{ApiError, Playlist, PlaylistSummary};
 
 /// A page of the liked videos, the last one liked first. It doesn't say which are music.
@@ -63,7 +63,7 @@ fn every<'v>(v: &'v Value, name: &str) -> Vec<&'v Value> {
 pub fn liked_page(raw: &str) -> Result<LikedPage, ApiError> {
     let v = json(raw)?;
     check_error(&v)?;
-    if logged_in_of(&v) == Some(false) {
+    if signed_out_of(&v) {
         return Err(ApiError::AuthExpired);
     }
     let rows = every(&v, "lockupViewModel");
