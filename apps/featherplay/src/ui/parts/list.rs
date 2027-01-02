@@ -572,26 +572,50 @@ pub(crate) fn card(
 /// A quiet button of the tools, with a word where there is room for one.
 pub(crate) fn tool(look: &Look, of: Say<'_>, glyph: Glyph, word: Option<&str>, open: bool) -> El {
     let ink = if open { look.ink } else { look.ink2 };
+    let over = if of.live() { look.ink } else { ink };
     let mut base = target(look, of, false)
         .h(36.)
         .radius(radius::control(36.))
-        .child(glyph.el(20., ink).group_color(look.ink));
+        .child(glyph.el(20., ink).group_color(over));
     base = match word {
         Some(word) => base
             .px(8.)
             .gap(8.)
-            .child(say(word, Type::Button, ink).group_color(look.ink)),
+            .child(say(word, Type::Button, ink).group_color(over)),
         None => base.w(36.),
     };
     if open {
         base = base.fill(look.tone);
     }
-    let base = felt(base, 0.92).hover_fill(look.hover).help(of.name);
-    if of.hint.is_empty() {
-        base
-    } else {
-        super::keys::help(base, of.hint)
+    match of.can {
+        Can::Yes => told(felt(base, 0.92).hover_fill(look.hover), of),
+        Can::No(why) => base.help(why),
+        Can::Busy => base,
     }
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn a_disabled_icon_explains_the_wait_instead_of_offering_delete() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let s = crate::probe::start("library", true).unwrap();
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, _| {
+            let of = Say::new("remove", "Remove")
+                .hint("Del")
+                .can(Can::No("Please wait"));
+            tool(&s.look, of, Glyph::Bin, None, false)
+        },
+        (100., 48.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let (x, y) = rt.find("remove").unwrap();
+    rt.pointer_move(x, y);
+    rt.frame(0.);
+    rt.frame(rt.core().help_delay + 0.01);
+    assert_eq!(rt.help_tooltip().map(|(text, _)| text), Some("Please wait"));
 }
 
 /// Above a shelf or a list, with its buttons right after the words.
