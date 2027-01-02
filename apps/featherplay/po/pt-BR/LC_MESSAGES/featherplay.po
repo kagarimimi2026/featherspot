@@ -8,6 +8,12 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 "X-Language-Name: Português (Brasil)\n"
 
+msgid "{0}. {1}, up"
+msgstr "{0}. {1}, subiu"
+
+msgid "{0}. {1}, down"
+msgstr "{0}. {1}, desceu"
+
 msgid "Review Google's consent options in your browser."
 msgstr "Confira as opções de consentimento do Google no navegador."
 
@@ -11852,9 +11858,6 @@ msgstr "{} sobre {}: {}:1"
 #~ msgid "YouTube won't play this song in featherplay right now"
 #~ msgstr ""
 #~ "O YouTube não permite reproduzir esta música no featherplay no momento"
-
-#~ msgid "{0}. {1}, up"
-#~ msgstr "{0}. {1}, subiu"
 
 #~ msgid "Pick another country, or try again later."
 #~ msgstr "Escolha outro país ou tente novamente mais tarde."

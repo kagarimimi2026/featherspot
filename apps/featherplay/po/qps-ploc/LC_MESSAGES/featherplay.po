@@ -2740,6 +2740,14 @@ msgstr "[Show all {}]"
 msgid "More like this"
 msgstr "[More like this]"
 
+#: src/home/charts.rs:78
+msgid "{0}. {1}, up"
+msgstr "[{0}. {1}, up]"
+
+#: src/home/charts.rs:79
+msgid "{0}. {1}, down"
+msgstr "[{0}. {1}, down]"
+
 #: src/home/charts.rs:34 src/home/shelves.rs:546 src/home/shelves.rs:547 src/stats/tops.rs:391
 msgid "Top artists"
 msgstr "[Top artists]"

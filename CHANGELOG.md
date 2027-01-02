@@ -123,6 +123,7 @@ Notable changes to featherplay, newest first. The format follows
 - Turning off **Download updates automatically** keeps the warning about an unverified update. **Get it** still opens the featherplay website.
 - Album and artist menus in **Shortcuts** and the sidebar offer **Play next**, **Add to queue** and **Copy link** again. Artists also have **Start radio** and **Block artist**.
 - **Cover and words** explains when a song has no lyrics and lets you try again if they failed to load.
+- **Top artists** in **Charts** shows each artist’s place again, with an arrow if they moved up or down.
 
 ## [0.14.2] - 2027-01-02
 

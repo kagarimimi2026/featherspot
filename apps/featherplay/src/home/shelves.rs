@@ -8,7 +8,7 @@ use featherplay_ytm::convert::podcast_playlist;
 use featherplay_ytm::{HomeItem, HomeShelf};
 use rune::{Align, Color, El, GrowthSpec, VirtualFill, col, el, row};
 
-use super::{Tab, origin, rail::Rail};
+use super::{Tab, charts, origin, rail::Rail};
 use crate::State;
 use crate::prepare;
 use crate::ui::parts::list;
@@ -459,6 +459,9 @@ fn shelf(
     } else {
         shape.layout(full, feed, sheet)
     };
+    if !charts::places(s, i).is_empty() {
+        layout.height = layout.art + height::CARD_TEXT;
+    }
     // A short set of picks can use the columns already in view. Decide
     // before counting how many Up next covers, so it never shuffles the songs.
     let rows = if layout.shape == Shape::Songs {
@@ -689,7 +692,10 @@ fn card(s: &State, item: &HomeItem, i: usize, j: usize, layout: Layout, whole: b
     } else {
         name.clone()
     };
-    let mut label = if spoken.is_empty() {
+    let rank = charts::places(s, i).get(j);
+    let mut label = if let Some(rank) = rank {
+        rank.label(&name)
+    } else if spoken.is_empty() {
         label
     } else {
         format!("{label} · {spoken}")
@@ -782,6 +788,8 @@ fn card(s: &State, item: &HomeItem, i: usize, j: usize, layout: Layout, whole: b
             line = line.child(text(time));
         }
         second = Some(line);
+    } else if let Some(rank) = rank {
+        second = Some(rank.line(s));
     } else if layout.shape != Shape::Artists {
         let by = parts::say(&by, Type::SecondLine, t.dim)
             .w_full()

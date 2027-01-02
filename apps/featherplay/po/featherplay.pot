@@ -2739,6 +2739,14 @@ msgstr ""
 msgid "More like this"
 msgstr ""
 
+#: src/home/charts.rs:78
+msgid "{0}. {1}, up"
+msgstr ""
+
+#: src/home/charts.rs:79
+msgid "{0}. {1}, down"
+msgstr ""
+
 #: src/home/charts.rs:34 src/home/shelves.rs:546 src/home/shelves.rs:547 src/stats/tops.rs:391
 msgid "Top artists"
 msgstr ""
