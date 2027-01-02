@@ -390,6 +390,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changing_output_moves_the_import_preview() {
+        use crate::controller::{AccountAction, Action, Change};
+
+        let home = crate::test_home("preview-output");
+        let mut c = preview(&home).await;
+        let audio = c.beside(c.asides).unwrap();
+        audio.set_test_outputs(("desk", "Desk"), vec![("usb", "Headphones")]);
+        audio.prepare_output();
+        c.aside.as_mut().unwrap().audio = Some(audio);
+        c.action(Action::Account(AccountAction::Set(Change::OutputDevice(
+            Some("usb".into()),
+        ))));
+        c.action(Action::Account(AccountAction::Set(Change::PlaybackSpeed(
+            125,
+        ))));
+        assert_eq!(c.aside.as_ref().unwrap().shown.speed, 1.25);
+        let audio = c.aside_audio().unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while audio.active_output().local_key() != Some("usb") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("preview never moved to the headphones");
+    }
+
+    #[tokio::test]
     async fn an_external_pause_during_a_preview_leaves_both_songs_paused() {
         let home = crate::test_home("pause-preview");
         let mut c = preview(&home).await;

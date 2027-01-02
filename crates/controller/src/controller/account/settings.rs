@@ -461,7 +461,12 @@ impl Controller {
                 }
             }
             Change::KeepListeningStats(false) => self.stop_recording(),
-            Change::OutputDevice(name) => self.audio.set_device(name.as_deref()),
+            Change::OutputDevice(name) => {
+                self.audio.set_device(name.as_deref());
+                if let Some(preview) = self.aside_audio() {
+                    preview.set_device(name.as_deref());
+                }
+            }
             Change::KeepPlayingOnOutputDeviceChange(on) => {
                 self.audio.set_keep_playing_on_output_device_change(on)
             }
