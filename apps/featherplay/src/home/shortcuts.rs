@@ -52,7 +52,7 @@ pub(super) struct Entry {
     title: String,
     #[serde(default)]
     subtitle: String,
-    /// Whose playlist it is, for its menu.
+    /// Whose playlist it is.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     by: String,
     #[serde(default)]
@@ -1694,12 +1694,13 @@ fn details(s: &State, i: usize) -> (String, String, bool) {
         Kind::Album => shelves::album_kind(entry.single),
         Kind::Playlist => shelves::playlist_kind(&entry.id),
     };
+    let by = entry.credit();
     let subtitle = if let Some(count) = entry.count {
         format!("{kind} · {}", shelves::playlist_count(podcast, count))
-    } else if entry.subtitle.is_empty() {
+    } else if by.is_empty() {
         kind.to_owned()
     } else {
-        format!("{kind} · {}", plain(&entry.subtitle))
+        format!("{kind} · {}", plain(by))
     };
     (plain(&entry.title).into_owned(), subtitle, *pin)
 }

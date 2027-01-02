@@ -69,6 +69,15 @@ fn personal_mixes_are_named_on_home() {
 }
 
 #[test]
+fn a_playlist_without_a_count_shows_its_author_on_home() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let mut list = Entry::new(Kind::Playlist, "PLheard", "Heard");
+    list.by = "Dana".into();
+    pin_card(&mut s, &list.item(), true);
+    assert_eq!(details(&s, 1).1, "Playlist · Dana");
+}
+
+#[test]
 fn pinning_a_single_card_keeps_the_artist_and_release_type() {
     let mut s = crate::probe::start("still-home", true).unwrap();
     let release = single(&s);

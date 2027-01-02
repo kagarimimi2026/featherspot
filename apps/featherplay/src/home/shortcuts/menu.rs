@@ -11,6 +11,16 @@ use featherplay_controller::controller::{PlayingFrom, QueueAction};
 use featherplay_controller::link::Link;
 use rune::{PointerPress, Tx};
 
+impl Entry {
+    pub(super) fn credit(&self) -> &str {
+        if self.subtitle.is_empty() {
+            &self.by
+        } else {
+            &self.subtitle
+        }
+    }
+}
+
 /// What the menu is of, and where it was asked for.
 #[derive(Clone)]
 pub(super) enum Of {
@@ -337,16 +347,11 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
         let corner = if entry.kind == Kind::Artist { 20. } else { 4. };
         entry_art(s, &entry, 40., corner)
     };
-    let by = if entry.subtitle.is_empty() {
-        &entry.by
-    } else {
-        &entry.subtitle
-    };
     let nameless = entry.title.is_empty();
     let head = if nameless {
         menu::about(s, picture, &label, "")
     } else {
-        menu::about(s, picture, &entry.title, by)
+        menu::about(s, picture, &entry.title, entry.credit())
     };
 
     let action = |pick, key: &str, name: &str, icon: Icon| {
