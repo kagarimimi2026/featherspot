@@ -21,34 +21,20 @@ pub fn no_console_window(_cmd: &mut Command) {}
 /// doc for what ends it.
 pub fn end_with_app(_cmd: &mut Command) {}
 
-/// The processes remembered by [`kill_on_close`] that may still run.
+/// The processes whose jobs are still held by the app.
 static TIED: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
 
-/// Remembers `pid`, to end it with the app.
-fn remember(pid: u32) {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return;
-    };
-    let mut tied = TIED.lock().unwrap_or_else(|e| e.into_inner());
-    // Processes that have ended are dropped as new ones come.
-    // SAFETY: signal 0 only asks whether the process exists.
-    tied.retain(|&p| unsafe { libc::kill(p, 0) } == 0);
-    if tied.is_empty() {
-        static AT_EXIT: Once = Once::new();
-        // SAFETY: registers a plain `extern "C"` function.
-        AT_EXIT.call_once(|| unsafe {
-            libc::atexit(end_tied);
-        });
-    }
-    tied.push(pid);
-}
-
-/// Sends `SIGTERM` to every remembered process.
 extern "C" fn end_tied() {
     let tied = TIED.lock().unwrap_or_else(|e| e.into_inner());
     for &pid in tied.iter() {
-        // SAFETY: plain values; the process is one this process started.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+        // The waiter can reap the child before its job drops. Signal only a
+        // still-running child, even if another process already has that pid.
+        // SAFETY: a positive child pid and no status output. WNOHANG never blocks.
+        unsafe {
+            if libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == 0 {
+                libc::kill(pid, libc::SIGTERM);
+            }
+        }
     }
 }
 
@@ -113,12 +99,44 @@ pub fn spawn_tied<T: Send + 'static>(spawn: impl FnOnce() -> T + Send + 'static)
 /// `tokio::process::Child::id` gives it.
 pub type ChildHandle = u32;
 
-/// What ends the child with the app on Windows (a job object). Holds nothing here: the
-/// child is remembered instead.
-pub struct Job(());
+/// Keep the child's pid registered only for the lifetime of the job.
+pub struct Job(libc::pid_t);
+
+impl Job {
+    fn remember(pid: libc::pid_t) -> Self {
+        TIED.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        Self(pid)
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        let mut tied = TIED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = tied.iter().position(|&pid| pid == self.0) {
+            tied.swap_remove(at);
+        }
+    }
+}
 
 /// Remembers the child, to end it when the app exits.
 pub fn kill_on_close(process: ChildHandle) -> io::Result<Job> {
-    remember(process);
-    Ok(Job(()))
+    let pid = libc::pid_t::try_from(process)
+        .ok()
+        .filter(|&pid| pid > 1)
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    static AT_EXIT: Once = Once::new();
+    // SAFETY: registers a plain extern "C" function.
+    AT_EXIT.call_once(|| unsafe {
+        libc::atexit(end_tied);
+    });
+    Ok(Job::remember(pid))
+}
+
+#[test]
+fn a_finished_child_is_not_signalled_at_exit() {
+    let pid = 12345;
+    let job = Job::remember(pid);
+    assert!(TIED.lock().unwrap().contains(&pid));
+    drop(job);
+    assert!(!TIED.lock().unwrap().contains(&pid));
 }
