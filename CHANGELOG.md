@@ -28,7 +28,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Play on** keeps the playing speaker selected when you turn off network discovery.
 - Episode chapters and notes stay visible in full screen when you had them open in **Up next**.
 - Desktop lyrics remember where you dropped them even if you paused partway through the drag.
-- Search and Quick search accept two words joined by a colon, such as **Re:Zero**, whether typed or pasted. Links and credentials stay out of suggestions and searches.
+- Search and Quick search accept titles with a colon, such as **Re:Zero**, typed or pasted. Links and passwords still stay out of suggestions and searches.
 - **Find podcasts** keeps looking for podcasts when you clear the field, compose text or dismiss suggestions.
 - Recent searches now list **Björk** only once, even if you also searched for **BJÖRK**.
 - **Quick search** no longer says you’re offline when it can’t read a reply from the music service.

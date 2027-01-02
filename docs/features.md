@@ -86,9 +86,9 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   pages. **Move left** and **Move right** in a pin's menu can move it to another page.
 - In Search (`Ctrl+K`), press `Enter` to search for what you typed. Use `↓` to
   choose a result or suggestion and `Ctrl+K` again to return to your query.
-  Both search boxes treat two words joined by a colon, such as **Re:Zero** or
-  **NieR:Automata**, as search terms whether you type or paste them. Links,
-  invitations and credential labels such as **token:** stay out of searches and suggestions.
+  Both search boxes accept titles with a colon, such as **Re:Zero** and
+  **Password: Love**, typed or pasted. Links, invitations and text that looks like a
+  password or key, such as **X-Api-Key:private**, stay out of searches and suggestions.
   They use the app language for labels such as **Song** and **Artist**.
   Press `Ctrl+Enter` to play the top result or click **Play** on the cover of any
   result. With the field empty, select a recent search and press `Delete` to remove it.
