@@ -17,7 +17,7 @@ use featherplay_controller::catalog::Source;
 use featherplay_controller::suggest::{Action, INTERVAL, MAX_IN_FLIGHT, Paced};
 use featherplay_controller::task;
 use featherplay_core::tr;
-use featherplay_ytm::{HomeItem, QuerySuggestion, SearchSuggestions};
+use featherplay_ytm::{ApiError, HomeItem, QuerySuggestion, SearchSuggestions};
 use rune::TextEdit;
 use tokio::task::JoinHandle;
 
@@ -111,6 +111,7 @@ enum Status {
     Results,
     Empty,
     Offline,
+    Failed(&'static str, &'static str),
     Submit,
 }
 
@@ -540,7 +541,7 @@ fn act(s: &mut State, next: Action) {
                     };
                     if session.generation == generation {
                         session.requests.retain(|(id, _)| *id != ask);
-                        let follow_up = answered(s, ask, &query, result.ok());
+                        let follow_up = answered(s, ask, &query, result);
                         act(s, follow_up);
                     }
                 });
@@ -552,23 +553,35 @@ fn act(s: &mut State, next: Action) {
 
 /// An answer has come, or none could. Only that to all the words is shown. The
 /// suggester keeps the others.
-fn answered(s: &mut State, ask: u64, query: &str, music: Option<SearchSuggestions>) -> Action {
+fn answered(
+    s: &mut State,
+    ask: u64,
+    query: &str,
+    music: Result<SearchSuggestions, ApiError>,
+) -> Action {
     let Some(session) = &mut s.quick.session else {
         return Action::None;
     };
     let matching = session.query == query;
     match music {
-        Some(music) => {
+        Ok(music) => {
             let (shown, follow_up) = session.suggester.answered(ask, query, music);
             if matching && let Some(music) = shown {
                 publish(s, Rows::answer(music, query));
             }
             follow_up
         }
-        None => {
+        Err(error) => {
             let (fresh, follow_up) = session.suggester.failed(ask);
             if matching && fresh {
-                publish(s, Rows::only(Status::Offline, query));
+                let trouble = crate::home::Trouble::of(&error);
+                log::warn!("Quick search suggestions: {}", trouble.title);
+                let status = if error.unanswered() {
+                    Status::Offline
+                } else {
+                    Status::Failed(trouble.title, trouble.line.unwrap_or_default())
+                };
+                publish(s, Rows::only(status, query));
             }
             follow_up
         }
@@ -885,7 +898,7 @@ mod tests {
     fn answer(rt: &mut Runtime<State>, words: &str, music: &SearchSuggestions) {
         rt.update(|s, tx| {
             // Longer words were asked for later.
-            answered(s, words.len() as u64, words, Some(music.clone()));
+            answered(s, words.len() as u64, words, Ok(music.clone()));
             tx.request_poll();
         });
         rt.frame(1. / 60.);
@@ -1279,6 +1292,29 @@ mod tests {
             matches!(session.suggester.edited("jos"), Action::Show(_)),
             "in-flight quick search reply should stay cached"
         );
+    }
+
+    #[test]
+    fn a_bad_suggestion_reply_does_not_claim_the_listener_is_offline() {
+        let mut s = crate::probe::start("quick-search", true).unwrap();
+        s.quick.session.as_mut().unwrap().query = "josh".into();
+        answered(
+            &mut s,
+            1,
+            "josh",
+            Err(ApiError::Parse("bad response".into())),
+        );
+        assert!(matches!(
+            s.quick.input.rows.status,
+            Status::Failed("This page didn't load", _)
+        ));
+        answered(
+            &mut s,
+            2,
+            "josh",
+            Err(ApiError::Network("error sending request".into())),
+        );
+        assert!(s.quick.input.rows.status == Status::Offline);
     }
 
     #[test]

@@ -75,8 +75,10 @@ fn places(rows: &Rows) -> Places {
         y += height;
         top
     };
-    let note = (matches!(rows.status, Status::Offline | Status::Empty)
-        || rows.status == Status::Recent && results == 0)
+    let note = (matches!(
+        rows.status,
+        Status::Offline | Status::Failed(..) | Status::Empty
+    ) || rows.status == Status::Recent && results == 0)
         .then(|| take(NOTE));
     let headed = rows.status == Status::Waiting || rows.status == Status::Recent && results > 0;
     let top = headed.then(|| take(head));
@@ -259,6 +261,7 @@ impl Input {
             }
             Status::Empty => tr!("No results for “{}”", self.rows.text),
             Status::Offline => tr!("You're offline").to_owned(),
+            Status::Failed(title, _) => i18n::text("", title).to_owned(),
             Status::Recent | Status::Reading | Status::Waiting | Status::Submit => {
                 self.asked = None;
                 return;
@@ -784,6 +787,9 @@ pub(super) fn render<T: Target>(
     }
     if let Some(y) = places.note {
         let said = match status {
+            Status::Failed(title, line) => {
+                note(look, i18n::text("", title), i18n::text("", line), width)
+            }
             Status::Offline => note(
                 look,
                 tr!("You're offline"),
