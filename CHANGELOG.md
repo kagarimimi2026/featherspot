@@ -72,6 +72,7 @@ Notable changes to featherplay, newest first. The format follows
 - Personal mixes say **Mix** in **Shortcuts**.
 - A playlist without a song count shows its author in **Shortcuts**. The folded sidebar shows the author on hover.
 - Playing a saved playlist keeps its song count in **Shortcuts**.
+- Older album pins pick up a missing artist and **Single** label when the album turns up again.
 
 ## [0.14.2] - 2027-01-02
 

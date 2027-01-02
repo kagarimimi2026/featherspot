@@ -103,12 +103,12 @@ impl Entry {
                 id: AlbumId(self.id.clone()),
                 title,
                 // A sidebar drag carries the printed credit, without artist ids.
-                artists: if self.subtitle.is_empty() {
+                artists: if self.credit().is_empty() {
                     Vec::new()
                 } else {
                     vec![ArtistRef {
                         id: None,
-                        name: self.subtitle.clone(),
+                        name: self.credit().to_owned(),
                     }]
                 },
                 year: None,
@@ -1035,23 +1035,6 @@ pub(crate) fn show_everything(s: &mut State, on: bool) {
     s.settings.sidebar_short = !on;
 }
 
-/// Each pin once, with what is known of it.
-fn pinned_entries<'a>(pins: &[String], known: impl Iterator<Item = &'a Entry>) -> Vec<Entry> {
-    let mut wanted: HashMap<_, Option<&Entry>> = pins
-        .iter()
-        .filter_map(|key| Some((key.split_once(':')?, None)))
-        .collect();
-    for entry in known.filter(|entry| entry.valid()) {
-        if let Some(found) = wanted.get_mut(&(Entry::tag(entry.kind), entry.id.as_str())) {
-            found.get_or_insert(entry);
-        }
-    }
-    let found = pins.iter().filter_map(|key| key.split_once(':'));
-    found
-        .filter_map(|key| wanted.remove(&key)?.cloned())
-        .collect()
-}
-
 impl Shortcuts {
     /// Takes in what was opened or played since. Only when a list is shown, never under
     /// the pointer.
@@ -1079,10 +1062,9 @@ impl Shortcuts {
     }
 
     fn rebuild(&mut self, pins: &[String], suggest: bool) {
+        self.rebuild_pins(pins);
         let library = self.stored.library.iter().flatten();
         let played = self.shown.iter().chain(&self.stored.record.played);
-        let known = self.stored.pinned.iter().chain(library.clone());
-        self.pins = pinned_entries(pins, known.chain(played.clone()));
         // Liked songs is always first.
         const MOST: usize = MAX_TILES - 1;
         let mut tiles: Vec<_> = self
@@ -1483,6 +1465,7 @@ fn same_source(s: &State, source: &Arc<Source>) -> bool {
 mod art;
 mod drops;
 mod menu;
+mod pins;
 mod recent;
 mod said;
 mod sidebar;

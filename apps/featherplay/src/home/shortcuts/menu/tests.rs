@@ -94,6 +94,39 @@ fn a_playlist_without_a_count_shows_its_author_on_home() {
 }
 
 #[test]
+fn an_old_pin_fills_only_missing_details_from_the_library() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let mut release = single(&s);
+    let expected = format!("Single · {}", release.artists[0].name);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = featherplay_store::Paths::from_home(dir.path());
+    let cache = LibraryCache::new(&paths);
+    let old = serde_json::json!([{"kind":"Album","id":release.id.0,"title":"Kept"}]);
+    cache.save("2", LibraryList::Pinned, &old).unwrap();
+    let file = paths.cache.join("library/2/pinned.json");
+    let before = std::fs::read(&file).unwrap();
+    s.home.shortcuts.demo_pins = vec![format!("album:{}", release.id.0)];
+    s.home.shortcuts.stored = Stored::load(&cache, "2");
+    library(
+        &mut s.home,
+        &[HomeItem::Album(release.clone())],
+        LibraryList::Albums,
+    );
+    visit(&mut s);
+    assert_eq!(details(&s, 1), ("Kept".into(), expected.clone(), true));
+    release.artists[0].name = "Another credit".into();
+    release.single = false;
+    library(
+        &mut s.home,
+        &[HomeItem::Album(release)],
+        LibraryList::Albums,
+    );
+    visit(&mut s);
+    assert_eq!(details(&s, 1).1, expected);
+    assert_eq!(std::fs::read(file).unwrap(), before);
+}
+
+#[test]
 fn pinning_a_single_card_keeps_the_artist_and_release_type() {
     let mut s = crate::probe::start("still-home", true).unwrap();
     let release = single(&s);
