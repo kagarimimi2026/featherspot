@@ -168,6 +168,30 @@ fn the_choice_comes_where_the_number_stood_and_only_with_videos() {
 }
 
 #[test]
+fn liked_lists_reveal_the_heart_on_hover() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = home(1100., 3);
+    open_songs(&mut rt);
+    for list in [SONGS, VIDEOS] {
+        if list == VIDEOS {
+            press(&mut rt, VIDEOS);
+        }
+        let heart = |rt: &Runtime<State>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("browse-like-0-0"))
+                .unwrap()
+        };
+        assert_eq!(heart(&rt).opacity, 0., "{list}");
+        let (x, y) = rt.find("browse-row-0-0").unwrap();
+        rt.pointer_move(x, y);
+        rt.step_headless(0.3);
+        assert_eq!(heart(&rt).opacity, 1., "{list}");
+        assert!(heart(&rt).label.unwrap().starts_with("Remove like"));
+    }
+}
+
+#[test]
 fn liked_videos_explain_the_list_once() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = home(812., 3);

@@ -870,7 +870,7 @@ fn page_song(s: &State, track: &Track, width: f32, pick: Pick) -> El {
         playing,
         said: &said,
         chosen: selectable && crate::playlists::selected(s, pick.index),
-        liked: liked && station.is_none(),
+        liked: liked && station.is_none() && !super::showing_liked(s),
         held: song.held(s),
     };
     let mut tile = list::song_with(
@@ -1159,11 +1159,7 @@ impl Song {
         }
         if rate {
             let liked = crate::menus::rating(s, track) == LikeStatus::Like;
-            let liked_list = (s.library() == Page::Library && s.browse.tab == Tab::Liked)
-                || matches!(self, Self::Browse(_))
-                    && s.browse.content.list_id().is_some_and(|id| {
-                        featherplay_ytm::convert::bare_playlist_id(&id.0) == "LM"
-                    });
+            let liked_list = s.library() == Page::Library && s.browse.tab == Tab::Liked;
             let keep = liked && !narrow && !liked_list;
             let (action, glyph) = if liked {
                 ("Remove like", Icon::Unlike)
