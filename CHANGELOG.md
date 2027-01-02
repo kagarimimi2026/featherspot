@@ -22,6 +22,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Play on** calls a device without a name **Unnamed output**, just as Sound settings do.
 - **Settings > Sound** keeps the playing speaker selected even if a search misses it.
 - **Play on** keeps the playing speaker selected when you turn off network discovery.
+- Episode chapters and notes stay visible in full screen when you had them open in **Up next**.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 

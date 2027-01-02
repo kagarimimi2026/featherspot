@@ -119,7 +119,7 @@ pub(crate) fn side_lyrics(s: &State) -> bool {
 }
 
 pub(crate) fn side_notes(s: &State) -> bool {
-    !s.hidden && s.queue_visible() && tab(s) == Tab::Details && crate::browse::listening::episode(s)
+    !s.hidden && there(s) && tab(s) == Tab::Details && crate::browse::listening::episode(s)
 }
 
 /// Whether something is dragged over the list, from there or from a page.

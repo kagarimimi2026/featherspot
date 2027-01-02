@@ -701,6 +701,24 @@ fn the_lyrics_button_and_its_key_bring_the_words_back_from_under_up_next() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn full_screen_moves_episode_chapters_from_up_next_to_the_stage() {
+    let _scope = HeadlessScopeGuard::enter();
+    let s = crate::probe::start("still-listening-now-playing-lyrics", true).unwrap();
+    let mut rt = crate::browse::tests::still(s, (1100., 800.));
+    crate::browse::tests::wait_for(&mut rt, "chapters", |rt| {
+        rt.find("playing-time-1").is_some()
+    });
+    assert!(side_notes(&rt.state));
+    crate::probe::press(&mut rt, rune::Key::Function(11));
+    assert!(crate::lyrics::immersive(&rt.state));
+    assert!(crate::browse::listening::showing(&rt.state));
+    assert!(rt.find("playing-time-1").is_some());
+    crate::probe::press(&mut rt, rune::Key::Function(11));
+    assert!(side_notes(&rt.state));
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn episode_counts_distinguish_mixed_queues_and_the_current_entry() {
     let s = crate::probe::start("still-listening-now-playing", true).unwrap();
     let p = s.player.as_deref().unwrap();
