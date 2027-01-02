@@ -92,6 +92,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Saved as a playlist** shows covers from the queue you saved, starting with the playing song.
 - In **Copy to a new playlist**, **Try again** can read the original even while the new name is empty or invalid.
 - Remove two songs in quick succession and **Undo** keeps the second song’s name, cover and playlist.
+- On macOS, alerts and song notifications show titles that start with a dash.
 
 ## [0.14.2] - 2027-01-02
 
