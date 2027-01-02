@@ -1028,12 +1028,20 @@ enum Pick {
 
 fn block_artist(s: &mut State, artist: ArtistRef, on: bool) {
     if s.filters.blocks(&artist) != on && s.send(Action::BlockArtist(artist.clone(), on)) {
-        let line = if on {
-            "Blocked {}. Their songs are skipped."
+        let message = if on {
+            Message::new(
+                s.tr("Blocked {}. Their songs are skipped.")
+                    .replace("{}", &artist.name),
+            )
         } else {
-            "Unblocked {}."
-        };
-        let message = Message::new(s.tr(line).replace("{}", &artist.name)).glyph(Glyph::Artist);
+            let line = s.tr("Unblocked {}.");
+            Message::line(
+                line.strip_suffix('.')
+                    .unwrap_or(&line)
+                    .replace("{}", &artist.name),
+            )
+        }
+        .glyph(Glyph::Artist);
         s.tell(message.undo(s.tr("Undo"), move |s| {
             s.send(Action::BlockArtist(artist.clone(), !on));
         }));
