@@ -67,6 +67,7 @@ Notable changes to featherplay, newest first. The format follows
 - Album cards keep the artist in **Shortcuts** and **Recent**, and singles say **Single**.
 - Pinning an album or single from its own page keeps the same artist and label on **Home**.
 - Podcast shortcuts on **Home** say **Podcast** and count episodes.
+- Lyrics that differ only in capital letters, like “US” and “us”, can show different translations.
 
 ## [0.14.2] - 2027-01-02
 

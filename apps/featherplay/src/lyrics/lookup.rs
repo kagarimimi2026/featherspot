@@ -868,10 +868,9 @@ impl Decorations {
     }
 }
 
-/// A line as it is matched across versions: in lower case, with single spaces.
+/// Editions can vary in spacing, but case can change the meaning of a line.
 fn same_text(line: &str) -> String {
-    let words: Vec<_> = line.split_whitespace().collect();
-    words.join(" ").to_lowercase()
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(crate) fn language(target: &str) -> &'static str {
@@ -1507,6 +1506,18 @@ mod tests {
         decorate(&mut s);
         assert!(s.lyrics.extra.translated.is_empty());
         assert_eq!(wanted(&s), Some((Some("en"), false)));
+    }
+
+    #[test]
+    fn translations_distinguish_lines_that_differ_only_in_case() {
+        let mut extra = Decorations::default();
+        let song = TrackId("song".into());
+        let target = Some("pt-BR");
+        let lines = ["US", "us"].map(String::from);
+        let answers = vec![Some("EUA".into()), Some("nós".into())];
+        extra.learn(&song, target, &lines, answers.clone(), &[]);
+        extra.lay(&song, &Sheet::default(), &lines, target, false);
+        assert_eq!(&*extra.translated, answers);
     }
 
     #[test]
