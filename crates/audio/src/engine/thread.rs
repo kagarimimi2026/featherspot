@@ -636,13 +636,19 @@ impl Engine {
         }
         if unavailable {
             self.sink = None;
-            self.controls.bus.clear_local_output(false);
-            self.publish_active_output(crate::ActiveOutput::None);
+            self.no_output();
         }
         self.emit(match error {
             OpenError::NoDevice => AudioEvent::NoDevice,
             OpenError::Failed(message) => AudioEvent::OutputFailed(message),
         });
+    }
+
+    // Automatic retries have stopped. The next play or device choice starts fresh.
+    fn no_output(&mut self) {
+        self.quick_losses = 0;
+        self.controls.bus.clear_local_output(false);
+        self.publish_active_output(crate::ActiveOutput::None);
     }
 
     fn refresh_output(&mut self) {
@@ -752,10 +758,7 @@ impl Engine {
             }
         }
         if self.sink.is_none() {
-            // Automatic retries have stopped. The next play or device choice starts fresh.
-            self.quick_losses = 0;
-            self.controls.bus.clear_local_output(false);
-            self.publish_active_output(crate::ActiveOutput::None);
+            self.no_output();
         }
         self.tell_lost(AudioEvent::DeviceLost);
     }

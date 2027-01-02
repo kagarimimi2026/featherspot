@@ -58,6 +58,31 @@ async fn choosing_default_clears_only_a_missing_output() {
 }
 
 #[tokio::test]
+async fn a_failed_device_choice_gives_the_next_play_fresh_retries() {
+    let mut engine = paused_headphones();
+    let plug = engine.null.clone().unwrap();
+    plug.store(true, Ordering::SeqCst);
+    for _ in 1..MAX_QUICK_LOSSES {
+        engine.handle(Msg::SimulateOutputLost);
+        assert!(engine.sink.is_some());
+    }
+    plug.store(false, Ordering::SeqCst);
+    let controls = engine.controls.clone();
+    let devices = &controls.test_outputs;
+    let available = std::mem::take(&mut devices.lock_or_recover().as_mut().unwrap().available);
+    engine.handle(Msg::SetDevice(None));
+    assert!(engine.sink.is_none());
+
+    devices.lock_or_recover().as_mut().unwrap().available = available;
+    plug.store(true, Ordering::SeqCst);
+    engine.controls.paused.store(false, Ordering::SeqCst);
+    engine.handle(Msg::EnsureOutput);
+    assert!(engine.sink.is_some());
+    engine.handle(Msg::SimulateOutputLost);
+    assert!(engine.sink.is_some(), "first loss stopped the new play");
+}
+
+#[tokio::test]
 async fn play_clears_a_dead_stream_when_reopening_fails() {
     let mut engine = paused_headphones();
     let (tx, events) = std::sync::mpsc::channel();
