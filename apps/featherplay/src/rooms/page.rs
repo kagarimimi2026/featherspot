@@ -748,7 +748,8 @@ fn coming(s: &State, name: &str, used: f32) -> Option<El> {
     let count = ((room / 52.) as usize).clamp(3, 9);
     let mut rows = col().w_full().pt(10.).role("list").label(name);
     for (i, track) in next.iter().take(count).enumerate() {
-        let title = plain(&track.title);
+        let title = track.display_title();
+        let title = plain(&title);
         let by = plain(&crate::controls::artists(track)).to_string();
         let lines = col()
             .grow(1.)

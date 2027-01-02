@@ -258,6 +258,21 @@ fn a_seat_goes_with_its_person_when_somebody_before_it_leaves() {
 }
 
 #[test]
+fn the_room_uses_the_same_video_title_as_up_next() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-room", true).unwrap();
+    s.event(UiEvent::Together(Some(room(true, Phase::Open))));
+    let p = s.player.as_mut().unwrap();
+    let mut track = p.upcoming[0].clone();
+    track.title = "Evening (Official Music Video)".into();
+    track.video_type = featherplay_core::model::VideoType::MusicVideo;
+    p.upcoming = vec![track].into();
+    let rt = crate::probe::reduced(s, (1568., 980.));
+    assert!(rt.find("room-next-0").is_some());
+    assert!(shows(&rt, "Evening"));
+}
+
+#[test]
 fn sharing_waits_for_an_open_room_and_keeps_the_hosts_skip_setting() {
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-room", true).unwrap();
