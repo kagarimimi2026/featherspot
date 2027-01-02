@@ -94,6 +94,7 @@ Notable changes to featherplay, newest first. The format follows
 - Remove two songs in quick succession and **Undo** keeps the second song’s name, cover and playlist.
 - On macOS, alerts and song notifications show titles that start with a dash.
 - On Linux, the desktop's **Next** button turns off when you're listening to live radio with nothing queued after it.
+- When sign-in fails, the log says which step failed without including private sign-in details.
 
 ## [0.14.2] - 2027-01-02
 

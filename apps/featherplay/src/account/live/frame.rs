@@ -100,6 +100,7 @@ pub(super) fn open(s: &mut State, tx: &mut Tx) {
         .ok()
         .and_then(|h| Handle::from_raw(h.as_raw()))
     else {
+        featherplay_controller::log!("sign-in window: no native window handle");
         return failed(s);
     };
     let start = if s.signed_in {
@@ -214,7 +215,8 @@ pub(super) fn open(s: &mut State, tx: &mut Tx) {
             }
             if let Some(frame) = &mut s.account.frame {
                 frame.remote = Some(remote);
-                if featherplay_platform::webview::follow(parent, remote).is_err() {
+                if let Err(e) = featherplay_platform::webview::follow(parent, remote) {
+                    featherplay_controller::log!("sign-in window: tracking the frame: {e}");
                     frame.cancel();
                     methods(s);
                     s.account.message = Some(s.tr("The sign-in window didn't open"));

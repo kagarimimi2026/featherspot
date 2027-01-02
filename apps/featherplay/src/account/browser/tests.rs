@@ -7,6 +7,55 @@ use std::sync::Mutex;
 
 const NOW: f64 = 1_800_000_000.0;
 
+#[test]
+fn failed_sign_ins_log_the_cause_but_never_the_session() {
+    use featherplay_controller::diagnostics;
+    let Some(dir) = scratch("log") else { return };
+    diagnostics::init(&dir).unwrap();
+    for result in [
+        Outcome::DidntStart("temporary profile: permission denied".into()),
+        Outcome::Lost("the sign-in thread panicked".into()),
+        Outcome::SignedIn("private-session".into()),
+    ] {
+        let task = spawn(move |_| result, |_| {}).unwrap();
+        assert!(task.wait_ended(Duration::from_secs(5)));
+    }
+    #[cfg(windows)]
+    {
+        use super::super::webview::finished;
+        use featherplay_platform::webview::Outcome;
+        finished(Outcome::Failed("COM didn't start".into()));
+        finished(Outcome::SignedIn("private-session".into()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Reply {
+            id: 1,
+            result: Err("https://example.org/?code=private-session".into()),
+        })
+        .unwrap();
+        let failure = read_and_close(
+            &FakeProcess::default(),
+            &mut Client::new(std::io::sink()),
+            &rx,
+            &AtomicBool::new(false),
+            &patient(),
+        )
+        .unwrap_err();
+        let task = spawn(move |_| failure, |_| {}).unwrap();
+        assert!(task.wait_ended(Duration::from_secs(5)));
+    }
+    diagnostics::flush();
+    let text = std::fs::read_to_string(&diagnostics::log_files(&dir)[0]).unwrap();
+    assert!(!text.contains("private-session"));
+    assert!(text.contains("temporary profile: permission denied"));
+    assert!(text.contains("the sign-in thread panicked"));
+    #[cfg(windows)]
+    {
+        assert!(text.contains("COM didn't start"));
+        assert!(text.contains("the browser refused the cookie request"));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn cookie(name: &str, domain: &str) -> Cookie {
     Cookie {
         name: name.into(),

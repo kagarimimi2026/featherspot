@@ -178,13 +178,17 @@ fn spawn(
             let run = AssertUnwindSafe(|| work(&flag));
             let outcome = std::panic::catch_unwind(run)
                 .unwrap_or_else(|_| Outcome::Lost("the sign-in thread panicked".into()));
+            if let Outcome::DidntStart(reason) | Outcome::Lost(reason) = &outcome {
+                log!("browser sign-in: {reason}");
+            }
             done(outcome);
             let (ended, changed) = &*ended;
             *ended.lock().unwrap_or_else(PoisonError::into_inner) = true;
             changed.notify_all();
         })
         .map(|_| cancel)
-        .map_err(|e| format!("browser sign-in thread: {e}"))
+        .map_err(|e| format!("browser sign-in thread: {}", e.kind()))
+        .inspect_err(|reason| log!("{reason}"))
 }
 
 /// A known browser that's installed on this PC, as the sign-in page offers it.
@@ -638,8 +642,9 @@ fn read_from_disk(browser: &Browser, profile: &Path) -> Result<Vec<Cookie>, Outc
             Outcome::Blocked
         }
         Unreadable::Store(e) => {
-            log!("browser sign-in: reading the profile's cookies failed");
-            Outcome::Lost(e)
+            // SQLite can include a file path in its error after the operation.
+            let stage = e.split_once(": ").map_or(e.as_str(), |(stage, _)| stage);
+            Outcome::Lost(format!("cookie store: {stage}"))
         }
     })
 }
@@ -722,10 +727,8 @@ fn sign_in_window(
         let lock = browsers::ProfileLock::new(profile, browser.kind);
         browsers::launch_plain(exe, &window_args(browser, profile, url), Some(lock))
     };
-    let process = process.map_err(|e| {
-        log!("browser sign-in: {} didn't start: {e}", browser.name);
-        Outcome::DidntStart(e.to_string())
-    })?;
+    let process = process
+        .map_err(|e| Outcome::DidntStart(format!("{} didn't start: {}", browser.name, e.kind())))?;
     log!(
         "browser sign-in: {} started (pid {}), no pipe",
         browser.name,
@@ -769,7 +772,6 @@ fn wait_closed(
                 return Err(Outcome::Cancelled);
             }
             Err(_) if started.elapsed() < limits.early_exit => {
-                log!("browser sign-in: the browser exited at once");
                 return Err(Outcome::DidntStart("the browser exited at once".into()));
             }
             Err(_) => {
@@ -791,11 +793,11 @@ fn read_profile(
     limits: &Limits,
 ) -> Result<Vec<Cookie>, Outcome> {
     let (process, pipes) = browsers::launch(exe, &read_args(browser, profile)).map_err(|e| {
-        log!(
-            "browser sign-in: {} didn't start headless: {e}",
-            browser.name
-        );
-        Outcome::DidntStart(e.to_string())
+        Outcome::DidntStart(format!(
+            "{} didn't start headless: {}",
+            browser.name,
+            e.kind()
+        ))
     })?;
     log!(
         "browser sign-in: {} started headless to read the profile (pid {})",
@@ -806,7 +808,7 @@ fn read_profile(
         Ok(rx) => rx,
         Err(e) => {
             process.kill();
-            return Err(Outcome::DidntStart(format!("pipe reader: {e}")));
+            return Err(Outcome::DidntStart(format!("pipe reader: {}", e.kind())));
         }
     };
     let mut client = Client::new(pipes.to_browser);
@@ -829,10 +831,11 @@ fn read_and_close<W: Write>(
 ) -> Result<Vec<Cookie>, Outcome> {
     let resend = Some(limits.resend);
     let read = match ask(client, replies, process, cancel, limits.first_reply, resend) {
-        Ok(result) => result.and_then(cdp::cookies).map_err(|e| {
-            log!("browser sign-in: reading the cookies failed");
-            Outcome::Lost(e)
-        }),
+        // Browser errors can quote the page address or a cookie value.
+        Ok(result) => result
+            .map_err(|_| "the browser refused the cookie request".to_owned())
+            .and_then(cdp::cookies)
+            .map_err(Outcome::Lost),
         Err(Stop::Cancelled) => {
             log!("browser sign-in: cancelled");
             Err(Outcome::Cancelled)
@@ -841,12 +844,9 @@ fn read_and_close<W: Write>(
             log!("browser sign-in: no answer on the pipe; a policy may block it");
             Err(Outcome::Blocked)
         }
-        Err(Stop::Exited | Stop::PipeClosed) => {
-            log!("browser sign-in: the headless browser exited before it answered");
-            Err(Outcome::DidntStart(
-                "the browser exited before it answered".into(),
-            ))
-        }
+        Err(Stop::Exited | Stop::PipeClosed) => Err(Outcome::DidntStart(
+            "the browser exited before it answered".into(),
+        )),
     };
     if read.is_ok() && client.send(Method::CloseBrowser).is_ok() && process.wait(limits.close) {
         log!("browser sign-in: the browser closed");
