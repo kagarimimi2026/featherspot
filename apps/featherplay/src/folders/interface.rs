@@ -369,6 +369,7 @@ pub(crate) fn arrow(
         return false;
     }
     let down = match event.key {
+        Key::Left | Key::Right if !manual(s, place) => return false,
         Key::Up | Key::Left => false,
         Key::Down | Key::Right => true,
         _ => return false,

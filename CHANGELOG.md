@@ -113,6 +113,7 @@ Notable changes to featherplay, newest first. The format follows
 - Custom themes load with `.TOML` or mixed-case extensions, too.
 - Log cleanup leaves unrelated temporary files alone, even when their names start with a log filename.
 - After you import older listens, **Top songs** keeps each song’s latest cover and links to its artist and album.
+- In **Playlists**, **Alt+Left** and **Alt+Right** go back and forward from folders while sorting by title or using **Find**.
 
 ## [0.14.2] - 2027-01-02
 
