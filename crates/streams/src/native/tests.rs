@@ -1190,6 +1190,14 @@ async fn a_url_refused_partway_drops_its_visitor_and_checks_the_next_one() {
     );
     assert!(r.clients().on(VISIONOS) && r.clients().on_probation(VISIONOS));
     *r.inner.check_as.lock().unwrap() = Some(Check::Plays);
+    r.inner
+        .checked(&clients::VISIONOS, &mut pending, &ready)
+        .await;
+    assert!(
+        r.clients().on_probation(VISIONOS),
+        "a late success cleared probation"
+    );
+    *r.inner.check_as.lock().unwrap() = Some(Check::Plays);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!(client(&s), "VISIONOS");
     assert_eq!(s.itag, 251, "a refusal must not lower the next song");

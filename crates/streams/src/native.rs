@@ -965,7 +965,8 @@ impl Inner {
         if probed.check == Check::Refused && self.clients.dropped(ready.page) {
             return stream.use_hls();
         }
-        self.clients.checked(client.name, &stream.url, probed, true);
+        self.clients
+            .checked(client.name, &stream.url, probed, Some(ready.page));
         if probed.check != Check::Refused {
             return true;
         }

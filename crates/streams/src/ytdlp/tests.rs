@@ -785,6 +785,18 @@ fn a_refusal_from_a_visitor_dropped_already_counts_once() {
     };
     live.checked(playing, refused(Reach::Far));
     assert!(r.clients.on("VISIONOS") && r.clients.on_probation("VISIONOS"));
+    live.checked(
+        playing,
+        Probed {
+            check: Check::Plays,
+            reach: Reach::Far,
+        },
+    );
+    assert!(!r.usable(playing));
+    assert!(
+        r.clients.on_probation("VISIONOS"),
+        "a late success cleared probation"
+    );
     r.refused(&id, playing, 262_144);
     assert!(r.usable(fresh), "on probation, not off");
     assert_eq!(r.health_epoch(), epoch, "nothing new");

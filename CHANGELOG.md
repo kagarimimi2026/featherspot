@@ -65,6 +65,7 @@ Notable changes to featherplay, newest first. The format follows
 - In a short window, **Back to Up next** returns to the divider even with **Earlier** expanded.
 - A song that needs your account can still start when YouTube Music takes more than ten seconds to reply.
 - If YouTube refuses two songs prepared together for the same visitor, featherplay no longer turns off that playback source for several minutes.
+- After a song stops partway through, a late reply about the old stream can no longer make featherplay skip checking the next one.
 - While waiting for a song to start, featherplay can use a fresh HLS stream even if YouTube refuses the file.
 - A background update can no longer restore outdated playback details after a refusal or a change to proxy or DNS settings.
 - Going back to a video with **Prefer song versions** on uses the song’s alternative title and artist for scrobbles and leaves out the video’s SponsorBlock skips.

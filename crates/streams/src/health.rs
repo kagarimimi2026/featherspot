@@ -496,18 +496,23 @@ impl Clients {
     /// What the far check (`far_check`) of `url`, from `name`, said, once per URL. One that
     /// plays makes that URL usable until it expires (`usable`), whatever its client; and
     /// ends the client's probation when it read past the first MiB (`Reach::Far`) of a URL
-    /// the native step gave (`native`). It never turns URLs that are off back on: their
+    /// the native step gave (`page`). It never turns URLs that are off back on: their
     /// time off runs out. A refused one turns its URLs off (for `REFUSED_FOR` if a refusal
     /// past the first byte or a time off put it on probation, else as one at its first
     /// byte); no answer leaves it as it was.
-    pub(crate) fn checked(&self, name: &str, url: &str, probed: Probed, native: bool) {
+    pub(crate) fn checked(&self, name: &str, url: &str, probed: Probed, page: Option<u64>) {
         if name == SIGNED {
             return;
         }
         match probed.check {
             Check::Plays => {
+                // Keep a sibling's drop from racing the end of probation.
+                let issued = self.issued.lock_or_recover();
+                if page.is_some_and(|p| issued.dropped.contains(&p)) {
+                    return;
+                }
                 self.verify(url);
-                if native && probed.reach == Reach::Far {
+                if page.is_some() && probed.reach == Reach::Far {
                     self.with(name, |c| {
                         c.probation = false;
                         c.refused_again = false;
