@@ -51,8 +51,8 @@ pub(crate) struct Presses {
     run: Cell<u64>,
     /// The run that brought what a menu shows now. A key has none.
     brought: Cell<Option<u64>>,
-    /// What the button was for that the last one went down on.
-    aimed: Cell<Option<u64>>,
+    /// Targets at the start of the previous and current presses.
+    aimed: Cell<[Option<u64>; 2]>,
     /// Input waits for the news of this frame to be taken.
     waits: Cell<bool>,
     /// The buttons as that news found them. It is for the input of this frame only.
@@ -222,7 +222,7 @@ pub(crate) trait Aimed: Sized {
     ) -> El {
         let (el, aimed) = self.aim(what);
         el.on_press(move |s: &mut State, tx: &mut Tx| {
-            if aimed(s, tx) {
+            if aimed(s, tx, false) {
                 act(s, tx);
             }
         })
@@ -232,14 +232,14 @@ pub(crate) trait Aimed: Sized {
     fn aim<T: Hash>(
         self,
         what: impl Fn(&State) -> T + 'static,
-    ) -> (El, impl Fn(&State, &Tx) -> bool + Clone + 'static);
+    ) -> (El, impl Fn(&State, &Tx, bool) -> bool + Clone + 'static);
 }
 
 impl Aimed for El {
     fn aim<T: Hash>(
         self,
         what: impl Fn(&State) -> T + 'static,
-    ) -> (El, impl Fn(&State, &Tx) -> bool + Clone + 'static) {
+    ) -> (El, impl Fn(&State, &Tx, bool) -> bool + Clone + 'static) {
         let what: Rc<What> = Rc::new(move |s| {
             let mut hash = DefaultHasher::new();
             what(s).hash(&mut hash);
@@ -265,12 +265,15 @@ impl Aimed for El {
                     let before = s.presses.before.borrow();
                     let before = key.as_ref().and_then(|key| before.get(key));
                     let aimed = before.map_or(now, |button| button.pressed(s, now));
-                    s.presses.aimed.set(Some(aimed));
+                    let targets = &s.presses.aimed;
+                    targets.set([targets.get()[1], Some(aimed)]);
                 }
             },
         ));
-        (el, move |s: &State, tx: &Tx| {
-            tx.press_point().is_none() || s.presses.aimed.get() == Some(what(s))
+        (el, move |s: &State, tx: &Tx, double: bool| {
+            let [previous, current] = s.presses.aimed.get();
+            tx.press_point().is_none()
+                || current == Some(what(s)) && (!double || previous == current)
         })
     }
 }
