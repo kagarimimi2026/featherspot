@@ -61,6 +61,7 @@ Notable changes to featherplay, newest first. The format follows
 - A song that needs your account can still start when YouTube Music takes more than ten seconds to reply.
 - If YouTube refuses two songs prepared together for the same visitor, featherplay no longer turns off that playback source for several minutes.
 - While waiting for a song to start, featherplay can use a fresh HLS stream even if YouTube refuses the file.
+- A background update can no longer restore outdated playback details after a refusal or a change to proxy or DNS settings.
 
 ## [0.14.2] - 2027-01-02
 

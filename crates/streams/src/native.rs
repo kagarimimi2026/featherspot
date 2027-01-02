@@ -235,8 +235,7 @@ struct Inner {
     /// background waits for that install instead of making it again.
     install: tokio::sync::Mutex<()>,
     state: tokio::sync::Mutex<Option<Ready>>,
-    /// The page to drop from `state` before the next resolve (a URL was refused, or the
-    /// request failed).
+    /// Serializes invalidation with publishing the kept page in memory and on disk.
     forget: Mutex<Option<Forget>>,
     /// The last page number given (`Ready::page`).
     pages: AtomicU64,
@@ -251,15 +250,18 @@ struct Inner {
     check_as: Mutex<Option<Check>>,
 }
 
-/// Which kept page the next resolve drops.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Forget {
-    /// Whichever is kept: a URL it gave was refused.
-    Any,
-    /// This page (`Ready::page`) or an older one: an answer from it failed. Resolves at
-    /// once from one page fail one after the other, and the first may have kept a fresh
-    /// page meanwhile.
-    Page(u64),
+/// Page numbers are reserved before fetching. Keep the cutoff even after a new
+/// page wins, as an older refresh may still be in flight.
+#[derive(Default)]
+struct Forget {
+    invalidated_through: u64,
+    failed_through: u64,
+}
+
+impl Forget {
+    fn stale(&self, page: u64, newer: bool) -> bool {
+        page <= self.invalidated_through || (!newer && page <= self.failed_through)
+    }
 }
 
 /// Transient install-failure backoff for one player key (`Health::install_failures`).
@@ -584,8 +586,7 @@ impl NativeResolver {
                     started.elapsed().as_secs_f64(),
                     ready.config.player
                 );
-                inner.save(&ready);
-                *st = Some(ready);
+                inner.keep(&mut st, ready);
             }
             Err(e) => log::warn!("no player yet, the first song's resolve tries again: {e}"),
         }
@@ -721,8 +722,7 @@ impl NativeResolver {
                 if let Some(own) = installed(&inner.dir.join("players"), &ready.config.player) {
                     ready.player = Some(own);
                 }
-                inner.save(&ready);
-                *st = Some(ready);
+                inner.keep(&mut st, ready);
             }
             inner.refreshing.store(false, Ordering::Release);
         });
@@ -735,15 +735,26 @@ impl Inner {
     /// new visitors get answers without URLs every time (2026-11-09), and a session that
     /// ends before its next resolve would load it again at the next start.
     fn drop_page(&self, page: Option<&Ready>) {
+        let mut guard = self.forget.lock_or_recover();
+        let forget = guard.get_or_insert_default();
+        match page {
+            Some(r) => forget.failed_through = forget.failed_through.max(r.page),
+            None => forget.invalidated_through = self.pages.load(Ordering::Relaxed),
+        }
         if page.is_none_or(|r| self.saved().is_some_and(|(c, _)| c == r.config)) {
             let _ = std::fs::remove_file(self.dir.join("state.json"));
         }
-        let mut forget = self.forget.lock_or_recover();
-        *forget = Some(match (*forget, page) {
-            (Some(Forget::Any), _) | (_, None) => Forget::Any,
-            (Some(Forget::Page(old)), Some(r)) => Forget::Page(old.max(r.page)),
-            (None, Some(r)) => Forget::Page(r.page),
-        });
+    }
+
+    fn keep(&self, st: &mut Option<Ready>, ready: Ready) {
+        let forget = self.forget.lock_or_recover();
+        if forget.as_ref().is_some_and(|f| f.stale(ready.page, false))
+            || st.as_ref().is_some_and(|r| r.page > ready.page)
+        {
+            return;
+        }
+        self.save(&ready);
+        *st = Some(ready);
     }
 
     fn can_ask(&self, client: &Client, refused: Option<&str>) -> bool {
@@ -1151,24 +1162,21 @@ impl Inner {
     ) -> Result<Ready, NativeError> {
         let mut st = self.state.lock().await;
         let newer = after.is_some_and(|p| st.as_ref().is_some_and(|r| r.page > p));
-        // `drop_page` took it off the disk already.
-        let stale = !newer
-            && match self.forget.lock_or_recover().take() {
-                Some(Forget::Any) => true,
-                Some(Forget::Page(page)) => st.as_ref().is_some_and(|r| r.page <= page),
-                None => false,
-            };
-        if stale {
-            *st = None;
-        }
-        if st.is_none() {
-            *st = self.load();
-            // Saved while its page's player was still being installed: once more, once.
-            if let Some(r) = st
-                .as_ref()
-                .filter(|r| r.player.as_ref().is_none_or(|p| p.key != r.config.player))
-            {
-                self.install_behind(&r.config.player);
+        {
+            let forget = self.forget.lock_or_recover();
+            if let Some(f) = forget.as_ref() {
+                if st.as_ref().is_some_and(|r| f.stale(r.page, newer)) {
+                    *st = None;
+                }
+            } else if st.is_none() {
+                *st = self.load();
+                // Saved while its page's player was still being installed: once more, once.
+                if let Some(r) = st
+                    .as_ref()
+                    .filter(|r| r.player.as_ref().is_none_or(|p| p.key != r.config.player))
+                {
+                    self.install_behind(&r.config.player);
+                }
             }
         }
         // A player whose challenges couldn't be solved gives way: the state that names it
@@ -1189,8 +1197,7 @@ impl Inner {
             Some(ready) => ready.clone(),
             None => {
                 let ready = self.fetch_ready(video, None).await?;
-                self.save(&ready);
-                *st = Some(ready.clone());
+                self.keep(&mut st, ready.clone());
                 ready
             }
         };
@@ -1208,6 +1215,7 @@ impl Inner {
         video: &str,
         fallback: Option<Player>,
     ) -> Result<Ready, NativeError> {
+        let number = self.next_page();
         let page = self
             .get_text(
                 &format!("{}/embed/{video}?html5=1", self.base),
@@ -1235,7 +1243,7 @@ impl Inner {
             config,
             player,
             fetched: SystemTime::now(),
-            page: self.next_page(),
+            page: number,
         })
     }
 
@@ -1274,11 +1282,12 @@ impl Inner {
     async fn adopt(&self, player: &Player) {
         let mut st = self.state.lock().await;
         if let Some(r) = st
-            .as_mut()
+            .as_ref()
             .filter(|r| r.config.player == player.key && r.player.as_ref() != Some(player))
         {
-            r.player = Some(player.clone());
-            self.save(r);
+            let mut ready = r.clone();
+            ready.player = Some(player.clone());
+            self.keep(&mut st, ready);
         }
     }
 

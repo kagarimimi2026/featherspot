@@ -1,3 +1,4 @@
+mod pages;
 mod premium;
 
 use super::*;
