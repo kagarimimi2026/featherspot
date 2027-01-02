@@ -240,9 +240,17 @@ pub(crate) fn danger(s: &State, key: &str, label: &str) -> El {
 }
 
 fn warning_colours(theme: &Theme, look: &Look) -> (Color, Color) {
-    let (ink, strength) = if look.edge.is_some() {
-        (look.ink, 0.)
-    } else if theme.dark {
+    use crate::ui::{contrast, look::laid, theme::readable_at};
+    if look.edge.is_some() {
+        return (look.ink, theme.danger.alpha(0.));
+    }
+    let custom = theme.themed && !theme.named;
+    let dark = if custom {
+        crate::ui::theme::end(look.ground) == Color::WHITE
+    } else {
+        theme.dark
+    };
+    let (ink, strength) = if dark {
         (
             Color::srgb(if theme.named { 0xffd4ce } else { 0xffb0a8 }),
             0.17,
@@ -253,7 +261,36 @@ fn warning_colours(theme: &Theme, look: &Look) -> (Color, Color) {
             0.11,
         )
     };
-    (ink, theme.danger.alpha(strength))
+    let mut fill = theme.danger.alpha(strength);
+    if !custom {
+        return (ink, fill);
+    }
+    let end = if dark { Color::WHITE } else { Color::BLACK };
+    let surfaces = [
+        look.dialog,
+        look.ground,
+        look.raised,
+        look.bar,
+        theme.sidebar(),
+    ];
+    let grounds = |fill| {
+        surfaces.map(|s| {
+            let rest = laid(s, fill);
+            [rest, laid(rest, look.hover)]
+        })
+    };
+    // A middle grey may have no contrast left for a tinted background.
+    if grounds(fill)
+        .into_iter()
+        .flatten()
+        .any(|bg| contrast(end, bg) < 4.5)
+    {
+        fill = fill.alpha(0.);
+    }
+    (
+        readable_at(4.5, ink, dark, grounds(fill).as_flattened()),
+        fill,
+    )
 }
 
 /// A final, irreversible answer. Its size belongs to the question around it.
@@ -297,15 +334,7 @@ fn delete_stays_readable_under_the_pointer() {
     use crate::ui::{contrast, look::laid};
     use featherplay_store::{ColourTheme, Settings};
 
-    for colour_theme in ColourTheme::ALL {
-        let settings = Settings {
-            colour_theme,
-            ..Settings::default()
-        };
-        let theme = Theme::new(&settings, true);
-        if !theme.named {
-            continue;
-        }
+    let check = |theme: Theme, name: &str| {
         let look = Look::new(&theme);
         let (ink, fill) = warning_colours(&theme, &look);
         for surface in [
@@ -319,9 +348,34 @@ fn delete_stays_readable_under_the_pointer() {
             let rest = laid(surface, fill);
             for ground in [rest, laid(rest, look.hover)] {
                 let ratio = contrast(ink, ground);
-                assert!(ratio >= 4.5, "{colour_theme:?}: {ratio}");
+                assert!(ratio >= 4.5, "{name}: {ratio}");
             }
         }
+    };
+    for colour_theme in ColourTheme::ALL {
+        let settings = Settings {
+            colour_theme,
+            ..Settings::default()
+        };
+        let theme = Theme::new(&settings, true);
+        if theme.named {
+            check(theme, &format!("{colour_theme:?}"));
+        }
+    }
+    for file in [
+        "extends = 'nord'\naccent = '#88C0D0'",
+        "extends = 'default-light'\ndark = true",
+        "extends = 'nord'\nground = '#767676'",
+    ] {
+        crate::ui::theme::use_text("warning", file);
+        let settings = Settings {
+            colour_theme: ColourTheme::Custom,
+            custom_theme: Some("warning".into()),
+            ..Settings::default()
+        };
+        let theme = Theme::new(&settings, true);
+        assert!(theme.themed && !theme.named);
+        check(theme, file);
     }
 }
 

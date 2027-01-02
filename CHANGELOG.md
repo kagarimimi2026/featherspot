@@ -34,6 +34,7 @@ Notable changes to featherplay, newest first. The format follows
 - If you choose **Start radio** on two artist cards, the last one wins even if the first loads later.
 - Hover over a disabled **Create** or **Save** button to see what’s missing.
 - In a narrow Library window, a disabled **Remove** icon stays dim and explains the wait on hover.
+- Warning buttons stay readable in custom themes, including under the pointer.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
