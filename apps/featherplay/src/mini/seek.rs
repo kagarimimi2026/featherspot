@@ -99,7 +99,7 @@ impl Frame {
         };
         let can = match &self.why {
             Some(why) => Can::No(why),
-            None if end == 0 => Can::No(tr("Nothing playing")),
+            None if end == 0 => Can::Busy,
             None => Can::Yes,
         };
         // To a screen reader it is as long as the song that a seek lands in,
@@ -119,13 +119,13 @@ impl Frame {
             wide,
             Range {
                 now: there.min(reach) as f64 / 1000.,
-                end: reach as f64 / 1000.,
+                end: (reach as f64 / 1000.).max(1.),
                 step: 1.,
                 said: &told,
             },
             &moves.seek,
             Shown {
-                still: self.reduced,
+                still: self.reduced || end == 0,
                 ..Shown::default()
             },
             |m| &mut m.moves().seek,

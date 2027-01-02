@@ -1005,6 +1005,13 @@ mod tests {
             let start = s.position_ms;
             let mut rt = runtime(s);
             let mut actions = rt.state.transport.capture_actions();
+            let tree = rt.accessibility_tree();
+            let (_, seek) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.author_id() == Some("mini-seek"))
+                .unwrap();
+            assert!(seek.is_busy(), "unknown length: {:?}", seek.description());
             for (key, ms) in [
                 ("mini-back-15", start - 15_000),
                 ("mini-forward-30", start + 15_000),
