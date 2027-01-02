@@ -119,6 +119,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **Playlists**, **Alt+Left** and **Alt+Right** go back and forward from folders while sorting by title or using **Find**.
 - Deleting the last folder by keyboard in the collapsed sidebar moves focus to **New** when no playlists remain.
 - On Linux, **Install update** shows the command to copy when the desktop opens `.deb` or `.rpm` files in an archive manager.
+- After an update fails to start, **About** shows the next download and warns you if it can't be verified.
 
 ## [0.14.2] - 2027-01-02
 

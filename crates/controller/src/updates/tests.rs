@@ -217,6 +217,66 @@ fn downloaded(kind: Kind) -> Stamp {
     stamp
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+async fn resume_after_failed_launch(latest: &str) -> Found {
+    let cache = crate::test_home("updates-after-launch");
+    let kind = Kind::Installed;
+    let now = SystemTime::now();
+    let mut stamp = downloaded(kind);
+    stamp.fetch_tried("9.0.0", kind, now - Duration::from_secs(CHECK_EVERY), false);
+    edit_status(|s| {
+        s.kind = kind;
+        s.stamp = stamp.clone();
+        s.launch_failed = true;
+    });
+    assert_eq!(status().banner(true), Banner::CannotInstall);
+
+    // The check just answered. With no signature, fetch refuses before any request.
+    let reply = String::from_utf8(reply(false))
+        .unwrap()
+        .replace("9.0.0", latest);
+    stamp.record(Ok(parse_release(&reply)), now);
+    stamp.save(&stamp_path(&cache)).unwrap();
+    run(
+        Running::begin(false).unwrap(),
+        cache.to_path_buf(),
+        Trigger::Resume,
+        true,
+        true,
+        Remote::local("", kind),
+    )
+    .await
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_missing_setup_shows_its_replacement_download_after_launch_failed() {
+    static AT_DOWNLOAD: OnceLock<Status> = OnceLock::new();
+    on_change(|| {
+        let s = status();
+        if s.downloading {
+            let _ = AT_DOWNLOAD.set(s);
+        }
+    });
+    resume_after_failed_launch("9.0.0").await;
+    let about = AT_DOWNLOAD.get().expect("download redraw");
+    assert_eq!(about.banner(true), Banner::Downloading);
+    assert!(about.stamp.ready.is_none());
+    assert!(!about.launch_failed);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_failed_launch_does_not_hide_a_newer_unverified_release() {
+    let found = resume_after_failed_launch("9.1.0").await;
+    assert!(found.unverified);
+    assert!(found.ready.is_none());
+    let about = status();
+    assert_eq!(about.banner(true), Banner::Unverified);
+    assert!(about.ready(true).is_none());
+    assert!(!about.launch_failed);
+}
+
 #[test]
 fn a_pending_update_belongs_only_to_its_kind_of_install() {
     let kinds = [

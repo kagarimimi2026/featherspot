@@ -601,6 +601,15 @@ pub enum Banner {
 }
 
 impl Status {
+    fn set_stamp(&mut self, stamp: Stamp) {
+        // Both outcomes belong only to the file the listener tried to install.
+        if self.stamp.ready != stamp.ready || stamp.pending(CURRENT).is_none() {
+            self.handed = false;
+            self.launch_failed = false;
+        }
+        self.stamp = stamp;
+    }
+
     /// The setup "Restart to update" starts (the package "Install update" opens):
     /// downloaded and checked for the newer release, on a copy that downloads it, with
     /// "Download updates automatically" on.
@@ -818,10 +827,7 @@ async fn run_here(
     {
         let mut s = lock();
         s.checking = false;
-        if s.stamp.ready != stamp.ready {
-            s.handed = false;
-        }
-        s.stamp = stamp.clone();
+        s.set_stamp(stamp.clone());
     }
     let mut announce = None;
     if let Some(r) = stamp.to_announce(CURRENT) {
@@ -849,6 +855,7 @@ async fn run_here(
                     r.version
                 );
                 stamp.ready = None;
+                lock().set_stamp(stamp.clone());
                 changed = true;
             }
         }
@@ -936,15 +943,7 @@ async fn run_here(
         failed_install,
         next_due,
     };
-    {
-        let mut s = lock();
-        if s.stamp.ready != stamp.ready {
-            s.handed = false;
-        }
-        s.stamp = stamp;
-        // A setup downloaded since one wouldn't start is offered again.
-        s.launch_failed &= !downloaded;
-    }
+    lock().set_stamp(stamp);
     drop(running);
     found
 }
