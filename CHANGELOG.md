@@ -24,6 +24,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Play on** keeps the playing speaker selected when you turn off network discovery.
 - Episode chapters and notes stay visible in full screen when you had them open in **Up next**.
 - Desktop lyrics remember where you dropped them even if you paused partway through the drag.
+- You can type a title such as **Re:Zero** in Search or Quick search. Pasted addresses still stay out of searches and suggestions.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 

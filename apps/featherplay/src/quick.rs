@@ -21,7 +21,7 @@ use featherplay_ytm::{HomeItem, QuerySuggestion, SearchSuggestions};
 use rune::TextEdit;
 use tokio::task::JoinHandle;
 
-use crate::search::query::{Query, classify};
+use crate::search::query::{self, Query};
 use crate::ui::small::{Kind, Tone, Toned};
 use crate::{State, account, browse, menus, rooms, search};
 #[cfg(not(feature = "probe"))]
@@ -169,6 +169,7 @@ impl Rows {
 #[derive(Default)]
 struct Input {
     edit: TextEdit,
+    pasted: bool,
     rows: Arc<Rows>,
     revision: u64,
     selected: Option<usize>,
@@ -273,7 +274,7 @@ enum How {
 }
 
 enum Command {
-    Edit(String),
+    Edit(String, bool),
     Dismiss,
     Pick(Arc<Rows>, usize, How),
 }
@@ -403,7 +404,7 @@ fn apply(s: &mut State, opening: u64, command: Command) {
     }
     match command {
         Command::Dismiss => close(s, true),
-        Command::Edit(text) => edited(s, text),
+        Command::Edit(text, pasted) => edited(s, text, pasted),
         Command::Pick(rows, i, how) => {
             let session = s.quick.session.as_ref();
             if session.is_some_and(|session| Arc::ptr_eq(&rows, &session.rows)) {
@@ -446,17 +447,17 @@ fn show(s: &mut State, mut rows: Rows) {
     }
 }
 
-fn edited(s: &mut State, text: String) {
+fn edited(s: &mut State, text: String, pasted: bool) {
     let Some(session) = &mut s.quick.session else {
         return;
     };
     let query = text.trim();
-    if query == session.query {
+    if query == session.query && (!pasted || query::classify(query) == Query::Music) {
         return;
     }
     let retain = session.rows.status == Status::Results && query.starts_with(&session.rows.text);
     query.clone_into(&mut session.query);
-    if query.is_empty() || classify(query) != Query::Music {
+    if query.is_empty() || query::field(query, pasted) != Query::Music {
         session.cancel();
         session.suggester.close();
         let rows = if query.is_empty() {
@@ -587,7 +588,13 @@ fn pick(s: &mut State, rows: Arc<Rows>, index: usize, how: How) {
     let Some(result) = music.results.get(index) else {
         if let Some(query) = music.queries.get(index - music.results.len()) {
             show_main(s);
-            search::search(s, query.text.clone());
+            // Only an empty answer offers the already checked words from the field.
+            search::submit_field(
+                s,
+                query.text.clone(),
+                featherplay_ytm::SearchFilter::All,
+                rows.status != Status::Empty,
+            );
         }
         return;
     };
@@ -812,7 +819,7 @@ mod tests {
         // Back to a cached answer in one change, without a waiting list.
         rt.update(|s, _| {
             s.quick.input.edit.clear();
-            edited(s, String::new());
+            edited(s, String::new(), false);
         });
         let revision = rt.state.quick.input.revision;
         press(&mut rt, Key::Text("josh".into()), Mods::NONE);
@@ -867,7 +874,7 @@ mod tests {
                 s.quick.input.edit.paste(&letter.to_string());
                 s.quick.input.ask(tx.clock());
                 let words = s.quick.input.edit.text.clone();
-                edited(s, words);
+                edited(s, words, false);
                 late(s);
                 tx.request_poll();
             });
@@ -1214,7 +1221,7 @@ mod tests {
         let reopened = s.quick.opening;
         apply(&mut s, reopened, Command::Pick(rows, 0, How::Open));
         assert!(s.quick.session.is_some());
-        edited(&mut s, "token=private".into());
+        edited(&mut s, "token=private".into(), false);
         let session = s.quick.session.as_ref().unwrap();
         assert!(session.timer.is_none() && session.requests.is_empty());
         assert!(session.rows.status == Status::Submit);
@@ -1224,14 +1231,34 @@ mod tests {
     }
 
     #[test]
+    fn quick_search_suggests_for_a_typed_colon_title_but_never_for_a_pasted_address() {
+        let _scope = HeadlessScopeGuard::enter();
+        let s = crate::probe::start("quick-search", true).unwrap();
+        let mut rt = crate::probe::reduced(s, (1100., 700.));
+        rt.paste("Vault:Private");
+        rt.frame(0.);
+        assert!(rt.state.quick.input.rows.status == Status::Submit);
+        assert!(rt.state.quick.session.as_ref().unwrap().requests.is_empty());
+        press(&mut rt, Key::Escape, Mods::NONE);
+        rt.update(|s, _| start_preview(s));
+        rt.frame(0.);
+        press(&mut rt, Key::Text("Re:Zero".into()), Mods::NONE);
+        assert!(rt.state.quick.input.rows.status != Status::Submit);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        crate::browse::tests::wait_for(&mut rt, "title", |rt| {
+            browse::query(&rt.state) == Some("Re:Zero")
+        });
+    }
+
+    #[test]
     fn slow_quick_search_suggestions_wait_for_the_inflight_request() {
         let mut s = crate::probe::start("quick-search", true).unwrap();
         let opening = s.quick.opening;
-        let replies = s.capture_replies(|s| edited(s, "jos".into()));
+        let replies = s.capture_replies(|s| edited(s, "jos".into(), false));
         let generation = s.quick.session.as_ref().unwrap().generation;
         let timer_id = s.quick.session.as_ref().unwrap().timer_id;
         assert_eq!(s.quick.session.as_ref().unwrap().requests.len(), 1);
-        edited(&mut s, "josh".into());
+        edited(&mut s, "josh".into(), false);
         timer_due(&mut s, opening, generation, timer_id);
         assert_eq!(
             s.quick.session.as_ref().unwrap().generation,
@@ -1258,10 +1285,10 @@ mod tests {
     fn stalled_quick_search_suggestions_ask_newer_text_and_ignore_late_replies() {
         let mut s = crate::probe::start("quick-search", true).unwrap();
         let opening = s.quick.opening;
-        let first_replies = s.capture_replies(|s| edited(s, "jos".into()));
+        let first_replies = s.capture_replies(|s| edited(s, "jos".into(), false));
         let generation = s.quick.session.as_ref().unwrap().generation;
         let timer_id = s.quick.session.as_ref().unwrap().timer_id;
-        edited(&mut s, "josh".into());
+        edited(&mut s, "josh".into(), false);
         timer_due(&mut s, opening, generation, timer_id);
         assert!(
             s.quick.session.as_ref().unwrap().timer.is_some(),
@@ -1270,7 +1297,7 @@ mod tests {
         let stall_timer = s.quick.session.as_ref().unwrap().timer_id;
         let second_replies = s.capture_replies(|s| timer_due(s, opening, generation, stall_timer));
         assert_eq!(s.quick.session.as_ref().unwrap().requests.len(), 2);
-        edited(&mut s, "josh w".into());
+        edited(&mut s, "josh w".into(), false);
         let t2 = s.quick.session.as_ref().unwrap().timer_id;
         timer_due(&mut s, opening, generation, t2);
         let t2_stall = s.quick.session.as_ref().unwrap().timer_id;

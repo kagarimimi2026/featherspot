@@ -16,6 +16,10 @@ pub(crate) enum Query {
 }
 
 pub(crate) fn classify(text: &str) -> Query {
+    field(text, true)
+}
+
+pub(crate) fn field(text: &str, pasted: bool) -> Query {
     if RoomCode::parse(text).is_some()
         || text
             .as_bytes()
@@ -48,20 +52,25 @@ pub(crate) fn classify(text: &str) -> Query {
         }
         previous = word;
     }
-    if text.split_whitespace().any(private_or_link) {
+    if text
+        .split_whitespace()
+        .any(|word| private_or_link(word, pasted))
+    {
         return Query::Unsupported;
     }
     Query::Music
 }
 
-fn private_or_link(word: &str) -> bool {
+fn private_or_link(word: &str, pasted: bool) -> bool {
     let word = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', ',', ';', '.']);
     if word.contains("//")
         || (word != "=" && word.contains('='))
         || word.eq_ignore_ascii_case("bearer")
-        || ["authorization:", "cookie:", "token:"]
-            .iter()
-            .any(|key| word.eq_ignore_ascii_case(key))
+        || word.split_once(':').is_some_and(|(key, _)| {
+            ["authorization", "cookie", "token"]
+                .iter()
+                .any(|name| key.eq_ignore_ascii_case(name))
+        })
     {
         return true;
     }
@@ -81,7 +90,11 @@ fn private_or_link(word: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
     {
-        return true;
+        // A typed title like Re:Zero and a pasted opaque URI can look identical.
+        let title = |part: &str| {
+            part.starts_with(char::is_uppercase) && part.chars().all(char::is_alphabetic)
+        };
+        return pasted || !title(scheme) || !title(rest);
     }
     let host = word.split(['/', '?', '#', ':']).next().unwrap_or_default();
     host.rsplit_once('.').is_some_and(|(name, suffix)| {
@@ -127,6 +140,8 @@ mod tests {
             "Listen at example.org/song",
             "Authorization: Bearer discard",
             "token=discard",
+            "Vault:Private",
+            "Token:Private",
             "https://youtube.com.example.org/watch?v=UjiL0RxrDAI",
         ] {
             assert_eq!(classify(text), Query::Unsupported);

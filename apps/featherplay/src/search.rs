@@ -20,7 +20,7 @@ use rune::{RetainedRegion, TextEdit, Tx};
 use tokio::task::JoinHandle;
 
 use crate::{Page, State, browse, preferences};
-use query::{Query, classify};
+use query::Query;
 #[cfg(test)]
 pub(crate) use view::field_colors;
 pub(crate) use view::{
@@ -34,6 +34,8 @@ pub(crate) const TOP: f32 = 6.;
 #[derive(Default)]
 pub(crate) struct Search {
     edit: TextEdit,
+    // Keep this through undo and redo until the edit history is cleared.
+    pasted: bool,
     source: Option<Arc<Source>>,
     // Only submitted queries in this session. Never persist them or record links.
     recent: Vec<String>,
@@ -284,6 +286,7 @@ pub(crate) fn reset(s: &mut State) {
 /// Back restores the submitted query. A different page releases the draft.
 pub(crate) fn page_changed(s: &mut State) {
     dismiss(s);
+    s.search.pasted = false;
     s.search.edit = match s.page {
         Page::Search => TextEdit::new(browse::query(s).unwrap_or_default()),
         _ => TextEdit::default(),
@@ -330,7 +333,7 @@ fn edited(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
-    if s.search.edit.is_composing() || classify(text) != Query::Music {
+    if s.search.edit.is_composing() || query::field(text, s.search.pasted) != Query::Music {
         dismiss(s);
         return;
     }
@@ -529,7 +532,7 @@ fn play_first(s: &mut State, tx: &mut Tx) {
 
 fn request_first(s: &mut State, tx: &mut Tx) {
     let text = s.search.edit.text.trim();
-    if text.is_empty() || classify(text) != Query::Music {
+    if text.is_empty() || query::field(text, s.search.pasted) != Query::Music {
         submit(s, tx);
         return;
     }
@@ -642,7 +645,7 @@ fn typed(s: &mut State, query: String) {
     } else {
         SearchFilter::All
     };
-    submit_query(s, query, filter);
+    submit_field(s, query, filter, s.search.pasted);
 }
 
 pub(crate) fn search(s: &mut State, query: String) {
@@ -650,12 +653,17 @@ pub(crate) fn search(s: &mut State, query: String) {
 }
 
 pub(crate) fn submit_query(s: &mut State, query: String, filter: SearchFilter) {
+    submit_field(s, query, filter, true);
+}
+
+pub(crate) fn submit_field(s: &mut State, query: String, filter: SearchFilter, pasted: bool) {
     if query.is_empty() {
         return;
     }
     dismiss(s);
     s.search.edit.clear();
-    match classify(&query) {
+    s.search.pasted = false;
+    match query::field(&query, pasted) {
         Query::Destination(Link::Episode(id)) => browse::open_episode(s, id),
         Query::Destination(Link::Album(id)) => browse::open_place(s, Place::Album(id)),
         Query::Destination(Link::Artist(id)) => browse::open_place(s, Place::Artist(id)),
@@ -679,6 +687,29 @@ pub(crate) fn submit_query(s: &mut State, query: String, filter: SearchFilter) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "probe")]
+    #[test]
+    fn a_typed_colon_title_can_be_searched_but_a_pasted_address_stays_private() {
+        use rune::{Key, tooling::HeadlessScopeGuard};
+        let _scope = HeadlessScopeGuard::enter();
+        let s = crate::probe::start("home", true).unwrap();
+        let mut rt = crate::probe::reduced(s, (1100., 760.));
+        rt.update(focus);
+        rt.frame(0.);
+        rt.paste("Vault:Private");
+        rt.frame(0.);
+        assert!(rt.state.search.requests.is_empty());
+        crate::probe::press(&mut rt, Key::Enter);
+        assert_ne!(rt.state.page, Page::Search);
+        rt.update(focus);
+        rt.frame(0.);
+        for ch in "Re:Zero".chars() {
+            crate::probe::press(&mut rt, Key::Text(ch.to_string()));
+        }
+        crate::probe::press(&mut rt, Key::Enter);
+        assert_eq!(browse::query(&rt.state), Some("Re:Zero"));
+    }
 
     #[test]
     fn the_typed_query_comes_first_and_only_once() {

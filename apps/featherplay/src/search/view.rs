@@ -124,6 +124,7 @@ pub(super) fn tell(s: &mut State, tx: &mut Tx) {
 pub(crate) fn clear(s: &mut State, tx: &mut Tx) {
     dismiss(s);
     s.search.edit.clear();
+    s.search.pasted = false;
     tx.focus("search", false);
 }
 
@@ -232,6 +233,7 @@ fn field(s: &State, width: f32) -> El {
             .on_edit(|s: &mut State| &mut s.search.edit)
             .on_input_paste(|s: &mut State, paste, _| {
                 let text = paste.text();
+                s.search.pasted |= text.contains(':');
                 if !text.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
                 {
                     return false;
