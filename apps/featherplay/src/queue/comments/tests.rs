@@ -546,6 +546,12 @@ fn a_full_window_keeps_the_new_post_and_the_parent_of_a_new_reply() {
         id: i.to_string(),
         ..Default::default()
     }));
+    let replies = s.hold_reply(|s| request(s, Read::Replies("one".into())));
+    replies(&mut s);
+    let t = s.queue.comments.thread.as_mut().unwrap();
+    assert!(t.failed.is_none(), "full thread blocked votes and posts");
+    assert!(t.row("reply").is_none());
+    assert!(t.cursor(&Read::Replies("one".into())).is_none());
     assert!(t.insert_created(Comment {
         id: "reply-at-end".into(),
         parent: Some("499".into()),

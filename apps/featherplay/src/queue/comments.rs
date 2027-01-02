@@ -286,7 +286,9 @@ impl Thread {
                     .find(|r| &r.id == id)
                     .ok_or(Failure::Invalid)?;
                 if full {
-                    return Err(Failure::Unavailable);
+                    // End this branch at the window limit. The discussion is still usable.
+                    parent.more = None;
+                    return Ok(Rows::Extended);
                 }
                 parent.more = page.more.take();
                 if children {
