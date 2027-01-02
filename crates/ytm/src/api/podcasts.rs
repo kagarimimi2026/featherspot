@@ -146,17 +146,19 @@ pub(super) async fn open<F: Future<Output = Result<String, ApiError>>>(
         card
     } else {
         saved = lookup.await;
-        saved
-            .shows
-            .iter()
-            .find(|card| card.id == *id)
-            .ok_or(ApiError::NotFound)?
+        let Some(card) = saved.shows.iter().find(|card| card.id == *id) else {
+            return answer.map_err(|_| ApiError::NotFound);
+        };
+        card
     };
     let backing = match rows {
         Some(raw) => Ok(raw),
         None => read(PlaylistId(convert::saved_playlist_id(&id.0).into())).await,
     };
-    backing.and_then(|raw| convert::saved_show(&raw, card))
+    match backing.and_then(|raw| convert::saved_show(&raw, card)) {
+        Err(ApiError::NotFound) if answer.is_ok() => answer,
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -211,6 +213,30 @@ mod tests {
             .await
             .expect("Music waited for the web list");
         assert_eq!(music.rows[0].id.0, "MPSPPLSoundings123");
+    }
+
+    #[tokio::test]
+    async fn an_empty_show_keeps_its_header_when_the_backing_list_is_missing() {
+        let card = music(&["MPSPPLSoundings123"]).rows.pop().unwrap();
+        let raw = json!({"contents":{"twoColumnBrowseResultsRenderer":{
+            "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+                {"musicResponsiveHeaderRenderer":{"title":{"simpleText":"Soundings"}}}
+            ]}}}}]
+        }}})
+        .to_string();
+        for header in [None, Some(&card)] {
+            let (page, rest) = open(&card.id, header, Some(ready(WebLists::default())), |id| {
+                ready(Ok(if id == card.id {
+                    raw.clone()
+                } else {
+                    "{}".into()
+                }))
+            })
+            .await
+            .unwrap();
+            assert_eq!(page.summary.title, "Soundings");
+            assert!(page.tracks.is_empty() && page.missing_shelf && rest.is_none());
+        }
     }
 
     #[tokio::test]

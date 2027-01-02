@@ -79,6 +79,7 @@ Notable changes to featherplay, newest first. The format follows
 - An explicit single no longer jumps ahead of an album with the same title and artist.
 - Live broadcasts appear under **Videos** in **All**.
 - Pasting a playlist link to a show saved only on YouTube works before you open **Library**.
+- An empty podcast can still show its title when the episode list is missing.
 
 ## [0.14.2] - 2027-01-02
 
