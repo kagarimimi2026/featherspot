@@ -603,10 +603,15 @@ async fn session_check_keeps_the_old_login_on_consent_and_local_data_through_exp
 async fn login_replacement_keeps_local_files_until_sign_out() {
     let mut r = Rig::new("replace").await;
     let song = TrackId("refused".into());
+    r.c.room_songs.miss(&song, Instant::now());
     r.c.refused(&song, "This video is not available");
     r.c.streams
         .unavailable(&song, "This video is not available");
     r.sign_in("SAPISID=A").await;
+    assert!(
+        !r.c.room_songs.missed(&song),
+        "room songs can be retried now"
+    );
     assert!(
         r.c.streams
             .known_unavailable(&song, Instant::now())
