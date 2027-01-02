@@ -4,7 +4,7 @@
 file 1599 apps/featherplay/src/art.rs
 file 1528 apps/featherplay/src/art/tests.rs
 file 2254 apps/featherplay/src/browse.rs
-file 2034 apps/featherplay/src/browse/rows.rs
+file 2031 apps/featherplay/src/browse/rows.rs
 file 5863 apps/featherplay/src/browse/tests.rs
 file 2789 apps/featherplay/src/browse/view/library.rs
 file 2202 apps/featherplay/src/controls/parity.rs
@@ -26,12 +26,12 @@ file 2235 apps/featherplay/src/state.rs
 file 1620 apps/featherplay/src/ui/motion.rs
 file 1648 crates/audio/src/dsp/mod.rs
 file 1655 crates/audio/src/engine/thread.rs
-file 2516 crates/controller/src/controller.rs
+file 2512 crates/controller/src/controller.rs
 file 2093 crates/controller/src/controller/late_answers.rs
 file 1722 crates/controller/src/controller/streams.rs
-file 3111 crates/controller/src/controller/together.rs
+file 3087 crates/controller/src/controller/together.rs
 file 3347 crates/controller/src/presence.rs
-file 2343 crates/controller/src/scrobbler.rs
+file 2342 crates/controller/src/scrobbler.rs
 file 1694 crates/controller/src/updates/install.rs
 file 2231 crates/controller/tests/it/together.rs
 file 2799 crates/core/src/player.rs
@@ -39,11 +39,11 @@ file 3246 crates/core/tests/it/player.rs
 file 1820 crates/proxy/src/lib.rs
 file 1745 crates/store/src/settings.rs
 file 2214 crates/store/tests/it/store.rs
-file 1802 crates/streams/src/chain/tests.rs
+file 1739 crates/streams/src/chain/tests.rs
 file 1729 crates/streams/src/native/request.rs
-file 1638 crates/ytm/src/api.rs
+file 1621 crates/ytm/src/api.rs
 file 2240 crates/ytm/src/convert/playlists.rs
-file 2807 crates/ytm/tests/it/convert.rs
+file 2791 crates/ytm/tests/it/convert.rs
 fn 107 apps/featherplay/src/account/live.rs follow
 fn 138 apps/featherplay/src/account/live/frame.rs open
 fn 103 apps/featherplay/src/account/live/frame.rs window
@@ -56,8 +56,8 @@ fn 135 apps/featherplay/src/browse/listening.rs view
 fn 382 apps/featherplay/src/browse/podcasts.rs hidden_show_pages_continue_up_to_five_in_a_row
 fn 160 apps/featherplay/src/browse/podcasts.rs read_page
 fn 107 apps/featherplay/src/browse/rows.rs card
-fn 240 apps/featherplay/src/browse/rows.rs impl Song::view
-fn 120 apps/featherplay/src/browse/rows.rs list
+fn 236 apps/featherplay/src/browse/rows.rs impl Song::view
+fn 107 apps/featherplay/src/browse/rows.rs list
 fn 217 apps/featherplay/src/browse/rows.rs page_song
 fn 137 apps/featherplay/src/browse/rows.rs shelf
 fn 126 apps/featherplay/src/browse/rows.rs tests::playlist_hover_reveals_tools_and_only_a_cover_hover_veils_the_art
@@ -104,7 +104,7 @@ fn 106 apps/featherplay/src/home/shelves.rs heading
 fn 113 apps/featherplay/src/home/shelves.rs shelf
 fn 110 apps/featherplay/src/home/shortcuts.rs change_all
 fn 115 apps/featherplay/src/home/shortcuts/menu.rs playlist_action
-fn 251 apps/featherplay/src/home/shortcuts/menu.rs view
+fn 238 apps/featherplay/src/home/shortcuts/menu.rs view
 fn 106 apps/featherplay/src/home/shortcuts/recent/tests.rs told
 fn 104 apps/featherplay/src/home/shortcuts/sidebar.rs folder_row
 fn 252 apps/featherplay/src/home/shortcuts/sidebar.rs sidebar
@@ -115,7 +115,7 @@ fn 110 apps/featherplay/src/imports/guide.rs steps
 fn 249 apps/featherplay/src/imports/page.rs now
 fn 101 apps/featherplay/src/imports/page.rs others
 fn 290 apps/featherplay/src/imports/preview.rs preview
-fn 115 apps/featherplay/src/imports/row.rs answer
+fn 112 apps/featherplay/src/imports/row.rs answer
 fn 117 apps/featherplay/src/imports/row.rs view
 fn 134 apps/featherplay/src/imports/start.rs place
 fn 122 apps/featherplay/src/imports/write.rs ended
@@ -140,15 +140,15 @@ fn 140 apps/featherplay/src/lyrics/regressions.rs only_the_same_sheet_can_carry_
 fn 112 apps/featherplay/src/lyrics/regressions.rs what_was_opened_for_a_line_acts_on_no_other_song
 fn 144 apps/featherplay/src/lyrics/sweep.rs impl Sweep::highlight
 fn 107 apps/featherplay/src/lyrics/view.rs content
-fn 146 apps/featherplay/src/menus/card.rs panel
+fn 119 apps/featherplay/src/menus/card.rs panel
 fn 111 apps/featherplay/src/menus/popup.rs panel
 fn 195 apps/featherplay/src/menus/song.rs actions
 fn 124 apps/featherplay/src/menus/tests.rs a_double_click_out_of_a_song_menu_or_back_into_it_acts_once
 fn 140 apps/featherplay/src/messages/card.rs impl Lay::new
-fn 112 apps/featherplay/src/mini/live.rs tick
-fn 149 apps/featherplay/src/mini/view.rs impl Frame::buttons
+fn 110 apps/featherplay/src/mini/live.rs tick
+fn 141 apps/featherplay/src/mini/view.rs impl Frame::buttons
 fn 104 apps/featherplay/src/mini/view.rs impl Frame::tools
-fn 132 apps/featherplay/src/mini/volume.rs impl Frame::volume
+fn 127 apps/featherplay/src/mini/volume.rs impl Frame::volume
 fn 101 apps/featherplay/src/playlists/copy.rs ended
 fn 193 apps/featherplay/src/playlists/dialog.rs destinations
 fn 460 apps/featherplay/src/playlists/sheet.rs view
@@ -220,7 +220,7 @@ fn 130 crates/audio/src/decoder.rs impl Decoder::open
 fn 189 crates/audio/src/download.rs run
 fn 111 crates/audio/src/download.rs tests::a_stream_must_deliver_more_than_the_first_byte_in_time
 fn 118 crates/audio/src/dsp/mod.rs tests::bass_switch_compare_to_on_and_off_to_on_stay_under_minus_50_db_error
-fn 344 crates/audio/src/engine/thread.rs impl Engine::handle
+fn 320 crates/audio/src/engine/thread.rs impl Engine::handle
 fn 120 crates/audio/src/engine/thread.rs seek_before_end
 fn 105 crates/audio/src/scope.rs tests::a_bar_rises_at_once_and_falls_at_its_pace_to_rest
 fn 107 crates/audio/src/silence.rs tests::scan_matches_reference_across_partial_feeds_and_rates
@@ -253,7 +253,7 @@ fn 151 crates/controller/src/playlist_import/matching.rs judge
 fn 170 crates/controller/src/presence.rs impl < C : Connect > Worker < C >::handle
 fn 290 crates/controller/src/presence.rs impl < C : Connect > Worker < C >::sync_once
 fn 115 crates/controller/src/scrobbler.rs tests::waiting_scrobbles_go_to_the_account_that_heard_them
-fn 194 crates/controller/src/updates.rs run_here
+fn 184 crates/controller/src/updates.rs run_here
 fn 143 crates/controller/src/updates/tests.rs the_banner_says_where_the_update_is
 fn 129 crates/controller/tests/it/headphones.rs audio_engine_applies_right_curve_immediately_on_device_change_unplug_and_remote
 fn 275 crates/controller/tests/it/headphones.rs per_output_choices_survive_switching_fallback_restart_and_detect_removed_curve
@@ -320,13 +320,13 @@ repeat 20 crates/controller/src/lib.rs
 repeat 30 crates/platform/src/linux/browsers.rs
 repeat 38 crates/platform/src/linux/clipboard.rs
 repeat 103 crates/platform/src/linux/installer.rs
-repeat 49 crates/platform/src/linux/process.rs
+repeat 48 crates/platform/src/linux/process.rs
 repeat 55 crates/platform/src/linux/system.rs
 repeat 44 crates/platform/src/linux/window.rs
 repeat 30 crates/platform/src/macos/browsers.rs
 repeat 38 crates/platform/src/macos/clipboard.rs
 repeat 98 crates/platform/src/macos/installer.rs
-repeat 49 crates/platform/src/macos/process.rs
+repeat 48 crates/platform/src/macos/process.rs
 repeat 55 crates/platform/src/macos/system.rs
 repeat 44 crates/platform/src/macos/window.rs
 repeat 22 crates/store/src/settings.rs
