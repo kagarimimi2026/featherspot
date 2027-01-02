@@ -65,3 +65,23 @@ fn the_next_card_shows_closest_while_a_manual_search_closes() {
         })
     );
 }
+
+#[test]
+fn overlapping_searches_have_separate_fields_and_actions() {
+    let _scope = HeadlessScopeGuard::enter();
+    let folder = tempfile::tempdir().unwrap();
+    let mut rt = manual_search(folder.path());
+    rt.update(|s, tx| {
+        page::show(s, 1, tx);
+        page::by_hand(s, 1, true, tx);
+    });
+    rt.frame(0.02);
+    assert_eq!(rt.state.imports.page.cards.len(), 2);
+    let mut keys = HashSet::new();
+    for e in rt.elements() {
+        if let Some(key) = e.key.as_deref().filter(|key| key.starts_with("import-")) {
+            assert!(keys.insert(key.to_owned()), "duplicate key {key}");
+        }
+    }
+    assert_eq!(rt.presented_focus_key(), Some("import-hand-1"));
+}

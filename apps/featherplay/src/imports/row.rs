@@ -488,7 +488,7 @@ fn answers(
     let asks = question(s, at);
     let asks = motion::answers(
         text(&asks, Type::Text, look.ink)
-            .key(format!("import-asks-{asks}"))
+            .key(format!("import-asks-{at}-{asks}"))
             .role("status"),
         still,
     );
@@ -501,7 +501,7 @@ fn answers(
     // The chosen answer goes over its place.
     let asks = asks.live_opacity(opens);
     let hand = card.hand.open.then(|| hand(s, at, card, missing));
-    let place = col().key(format!("import-by-hand-{at}")).w_full();
+    let place = col().key(format!("import-hand-place-{at}")).w_full();
     let hand = motion::opens(place.children(hand), card.hand.open, still);
     let mut list = col().gap(APART).mx(-OUT);
     for one in 0..shown.len() {
@@ -510,7 +510,10 @@ fn answers(
     }
     // Another set of answers comes in its place.
     let set = card.hand.found.is_some();
-    let list = motion::answers(list.key(format!("import-set-{set}-{}", shown.len())), still);
+    let list = motion::answers(
+        list.key(format!("import-set-{at}-{set}-{}", shown.len())),
+        still,
+    );
 
     let mut foot = row().gap(8.).flex_wrap();
     if !shown.is_empty() {
@@ -520,36 +523,44 @@ fn answers(
         let status = page::item(s, at).map(|item| words::state(s, at, item));
         (aim(s, at, 0), status)
     };
+    let pill = |key: &str, name: &str| {
+        button::pill(
+            look,
+            Say::new(&format!("import-{key}-{at}"), name),
+            false,
+            None,
+        )
+    };
     if item.state == Answer::Failed {
         let name = s.tr("Try again");
-        foot = foot.child(
-            button::pill(look, Say::new("import-retry", &name), false, None)
-                .on_aimed_press(what, move |s, tx| page::again(s, at, tx)),
-        );
+        foot = foot
+            .child(pill("retry", &name).on_aimed_press(what, move |s, tx| page::again(s, at, tx)));
     }
     if !missing && !card.hand.open {
         let name = s.tr("Search by hand");
         foot = foot.child(
-            button::pill(look, Say::new("import-by-hand", &name), false, None)
-                .on_aimed_press(what, move |s, tx| by_hand(s, at, true, tx)),
+            pill("by-hand", &name).on_aimed_press(what, move |s, tx| by_hand(s, at, true, tx)),
         );
     }
     foot = foot.child(if matches!(item.state, Answer::LeftOut(_)) {
         let name = s.tr("Put it back");
-        button::pill(look, Say::new("import-back", &name), false, None)
-            .on_aimed_press(what, move |s, _| put_back(s, at))
+        pill("back", &name).on_aimed_press(what, move |s, _| put_back(s, at))
     } else {
         let name = s.tr("Leave it out");
-        button::pill(look, Say::new("import-out", &name), false, None)
-            .on_aimed_press(what, move |s, tx| choose(s, at, Pick::Out, tx))
+        pill("out", &name).on_aimed_press(what, move |s, tx| choose(s, at, Pick::Out, tx))
     });
-    col()
+    let answers = col()
         .w_full()
         .pb(12.)
         .child(asks)
         .child(hand)
         .children((!shown.is_empty()).then_some(list))
-        .child(foot)
+        .child(foot);
+    if card.open {
+        answers
+    } else {
+        answers.inert().a11y_hidden()
+    }
 }
 
 /// The place for a person's own words.
@@ -560,7 +571,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
     let (label, search) = (s.tr("Search for this song"), s.tr("Search"));
     let field = field(
         look,
-        Say::new("import-hand", &label),
+        Say::new(&format!("import-hand-{at}"), &label),
         &card.hand.edit,
         "",
         None,
@@ -585,7 +596,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
     let can = if busy { Can::Busy } else { Can::Yes };
     let go = button::pill(
         look,
-        Say::new("import-hand-go", &search).can(can),
+        Say::new(&format!("import-hand-go-{at}"), &search).can(can),
         false,
         None,
     )
@@ -602,7 +613,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
         .children((!missing).then(|| {
             crate::ui::parts::list::tool(
                 look,
-                Say::new("import-hand-close", &close),
+                Say::new(&format!("import-hand-close-{at}"), &close),
                 Glyph::Close,
                 None,
                 false,

@@ -405,7 +405,7 @@ pub(super) fn by_hand(s: &mut State, at: usize, on: bool, tx: &mut Tx) {
         reveal(at, tx);
     }
     let to = if on { "import-hand" } else { "import-by-hand" };
-    tx.focus_when_shown(to, false);
+    tx.focus_when_shown(format!("{to}-{at}"), false);
 }
 
 /// Looks for a person's own words, beside the search of the import.

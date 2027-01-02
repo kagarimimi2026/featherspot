@@ -507,7 +507,7 @@ fn opening_a_song_near_the_bar_shows_its_matches() {
                 y + h
             );
         } else {
-            let [_, y, _, h] = rt.presented("import-out").unwrap().0;
+            let [_, y, _, h] = rt.presented(&format!("import-out-{at}")).unwrap().0;
             let bar = rt.presented("player-bar").unwrap().0[1];
             assert!(y + h <= bar, "row {at} ends at {}, bar at {bar}", y + h);
         }
@@ -927,7 +927,7 @@ fn only_what_is_in_the_playlist_is_added_and_only_what_is_kept_is_written() {
     rt.update(|s, tx| page::show(s, 0, tx));
     assert_eq!(rt.state.imports.page.open(), None);
     press(&mut rt, &format!("import-song-{row}"));
-    rt.click("import-out");
+    rt.click(&format!("import-out-{row}"));
     until(&mut rt, |s| stands(s) == Some(Stand::Written));
 }
 
