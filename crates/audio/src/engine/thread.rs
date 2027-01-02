@@ -405,9 +405,7 @@ impl Engine {
             Msg::DefaultChecked(generation, identity) => {
                 self.checking_default = false;
                 if generation == self.sink_gen {
-                    let (key, name) = identity
-                        .unwrap_or_else(|| (String::new(), "Default Audio Device".to_owned()));
-                    self.default_changed(key, name);
+                    self.default_changed(identity);
                 }
             }
             #[cfg(any(test, feature = "test-support"))]
@@ -664,9 +662,7 @@ impl Engine {
                 .lock_or_recover()
                 .as_ref()
                 .map(|outputs| outputs.default.clone());
-            if let Some((key, name)) = identity {
-                self.default_changed(key, name);
-            }
+            self.default_changed(identity);
             return;
         }
         #[cfg(target_os = "linux")]
@@ -683,9 +679,7 @@ impl Engine {
         }
         #[cfg(not(target_os = "linux"))]
         if cfg!(target_os = "macos") {
-            let (key, name) = devices::current_default_identity()
-                .unwrap_or_else(|| (String::new(), "Default Audio Device".to_owned()));
-            self.default_changed(key, name);
+            self.default_changed(devices::current_default_identity());
         } else if let Some((key, _)) = devices::current_default_identity()
             && sink.active_output().local_key() != Some(key.as_str())
         {
@@ -693,8 +687,10 @@ impl Engine {
         }
     }
 
-    fn default_changed(&mut self, key: String, name: String) {
-        let Some(sink) = &mut self.sink else { return };
+    fn default_changed(&mut self, identity: Option<(String, String)>) {
+        let (Some(sink), Some((key, name))) = (&mut self.sink, identity) else {
+            return;
+        };
         if sink.update_local_identity(key.clone(), name) {
             let active = sink.active_output().clone();
             if let crate::ActiveOutput::Local { sample_rate, .. } = active {
@@ -1590,6 +1586,21 @@ mod carries_on_tests {
             next.position() > at,
             "the second song stayed silent at {at:?}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missing_default_reply_keeps_the_last_known_output() {
+        let mut engine = test_engine(Arc::new(Controls::new()));
+        engine.open_output(None).unwrap();
+        let generation = engine.sink_gen;
+        let headphones = ("usb".into(), "Headphones".into());
+        engine.handle(Msg::DefaultChecked(generation, Some(headphones)));
+        engine.checking_default = true;
+        engine.handle(Msg::DefaultChecked(generation, None));
+        let output = engine.sink.as_ref().unwrap().active_output();
+        assert_eq!(output.local_key(), Some("usb"));
+        assert!(!engine.checking_default);
     }
 
     #[cfg(target_os = "linux")]
