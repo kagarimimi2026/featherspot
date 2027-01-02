@@ -307,6 +307,18 @@ fn query_suggestion(r: &Value, history: bool) -> Option<QuerySuggestion> {
     })
 }
 
+// Search puts a localized kind before the byline, including when the artist has no link.
+fn split_kind(runs: &[Value]) -> (Option<&str>, &[Value]) {
+    match runs {
+        [kind, dot, rest @ ..]
+            if kind.get("navigationEndpoint").is_none() && run_text(dot).trim() == "•" =>
+        {
+            (Some(run_text(kind)), rest)
+        }
+        _ => (None, runs),
+    }
+}
+
 /// A direct result row: a song or video (a watch endpoint), or an album, artist or
 /// playlist page. Its second column starts with the kind (`Song • Daft Punk • 111M
 /// plays`), but for an artist (`68.2M monthly audience`).
@@ -314,12 +326,6 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
     let title = text(flex_column(r, 0)).unwrap_or_default();
     let subtitle = text(flex_column(r, 1)).unwrap_or_default();
     let runs = runs_of(flex_column(r, 1));
-    // The byline past the kind word and its separator.
-    let byline_runs = if runs.len() >= 3 && runs[0].get("navigationEndpoint").is_none() {
-        &runs[2..]
-    } else {
-        runs
-    };
     let thumbnail = best_raw(r.pointer(ROW_THUMBNAILS));
     let item = if let Some(track) = episode_result(r) {
         HomeItem::Track(track)
@@ -327,7 +333,7 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
         .pointer("/navigationEndpoint/watchEndpoint")
         .or_else(|| r.pointer(PLAY_WATCH_ENDPOINT))
     {
-        let (artists, mut album) = byline(byline_runs);
+        let (artists, mut album) = byline(split_kind(runs).1);
         if album.is_none() {
             album = byline(runs_of(flex_column(r, 2))).1;
         }
@@ -338,7 +344,7 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
         HomeItem::Track(track)
     } else {
         let (id, page) = browse_target(r)?;
-        browse_result(id, page, title, byline_runs, thumbnail)?
+        browse_result(id, page, title, runs, thumbnail)?
     };
     Some(SuggestedResult { item, subtitle })
 }
@@ -401,9 +407,10 @@ fn browse_result(
     id: &str,
     page: &str,
     title: String,
-    byline_runs: &[Value],
+    runs: &[Value],
     thumbnail: Option<String>,
 ) -> Option<HomeItem> {
+    let (_, byline_runs) = split_kind(runs);
     if id.starts_with("MPSP") && !public_show(id) {
         return None;
     }
@@ -527,8 +534,8 @@ fn read_shelf(out: &mut crate::SearchResults, section: &Value) -> bool {
 fn search_card(card: &Value) -> Option<HomeItem> {
     let title = non_empty(text(card.get("title"))?)?;
     let run = card.pointer("/title/runs/0")?;
-    let by = runs_of(card.get("subtitle"));
-    let by = by.get(2..).unwrap_or_default();
+    let runs = runs_of(card.get("subtitle"));
+    let (_, by) = split_kind(runs);
     let art = best_raw(card.pointer(ROW_THUMBNAILS));
     if let Some((id, _)) = browse_target(run)
         && let Some(video) = id.strip_prefix("MPED")
@@ -546,7 +553,7 @@ fn search_card(card: &Value) -> Option<HomeItem> {
     }
     if let Some((id, page)) = browse_target(run) {
         return (!id.trim().is_empty())
-            .then(|| browse_result(id, page, title, by, art))
+            .then(|| browse_result(id, page, title, runs, art))
             .flatten();
     }
     let watch = run

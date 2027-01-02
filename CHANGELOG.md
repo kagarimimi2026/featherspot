@@ -74,6 +74,7 @@ Notable changes to featherplay, newest first. The format follows
 - Playing a saved playlist keeps its song count in **Shortcuts**.
 - Older album pins pick up a missing artist and **Single** label when the album turns up again.
 - **Skip explicit songs** now catches marked tracks from **Home**, search suggestions, top results, podcast pages and **Liked videos**.
+- In **All**, albums and singles show their artists even when the names have no link.
 
 ## [0.14.2] - 2027-01-02
 

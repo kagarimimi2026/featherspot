@@ -227,6 +227,27 @@ fn a_reply_without_sections_has_no_suggestions() {
     assert_eq!(got, Ok(SearchSuggestions::default()));
 }
 
+const SECTIONS: &str =
+    "/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
+
+#[test]
+fn all_keeps_album_artists_with_or_without_a_link() {
+    let mut page = crate::convert::fixture_json("search_all_sections");
+    for linked in [true, false] {
+        if !linked {
+            let album = &mut page.pointer_mut(SECTIONS).unwrap()[5]["itemSectionRenderer"]["contents"]
+                [0]["musicResponsiveListItemRenderer"];
+            album["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
+                [2] = json!({"text":"LOVE NECT"});
+        }
+        let found = search(&page.to_string(), SearchFilter::All).unwrap();
+        let artists = &found.albums[0].artists;
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "LOVE NECT");
+        assert_eq!(artists[0].id.is_some(), linked);
+    }
+}
+
 #[test]
 fn unfiltered_search_takes_the_top_target_from_its_endpoint() {
     let mixed = search(&fixture("search_all_sections"), SearchFilter::All).unwrap();
