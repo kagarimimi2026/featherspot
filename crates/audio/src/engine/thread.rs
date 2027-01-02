@@ -756,6 +756,8 @@ impl Engine {
             }
         }
         if self.sink.is_none() {
+            // Automatic retries have stopped. The next play or device choice starts fresh.
+            self.quick_losses = 0;
             self.controls.bus.clear_local_output(false);
             self.publish_active_output(crate::ActiveOutput::None);
         }
@@ -1080,8 +1082,6 @@ impl Engine {
     /// current voice onto it.
     fn open_output(&mut self, name: Option<String>) -> Result<(), OpenError> {
         self.replace_output(name, &|_| true)?;
-        // After giving up, the next Play gets fresh attempts. Automatic retries
-        // go straight to replace_output and keep the count.
         #[cfg(target_os = "linux")]
         {
             self.quick_losses = 0;

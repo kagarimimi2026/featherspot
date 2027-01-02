@@ -8,6 +8,7 @@ Notable changes to featherplay, newest first. The format follows
 
 ### Fixed
 
+- On Windows and macOS, if the sound output fails several times in a row, **Play** gives it a fresh set of tries.
 - If YouTube asks you to sign in again or blocks your network on an age-restricted song, featherplay tells you which check failed.
 - **Sound path** shows the same music video title as the player bar.
 - On Linux and macOS, a missed reply from the sound system no longer turns off headphone tuning or changes the output name.

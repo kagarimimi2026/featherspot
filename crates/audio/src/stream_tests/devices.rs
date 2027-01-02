@@ -228,21 +228,26 @@ fn engine_reopens_an_output_after_any_stream_error_but_an_xrun() {
 
 #[test]
 fn engine_pauses_instead_of_reopening_an_output_lost_each_time_it_opens() {
-    let (engine, _plugged, events, _server) = playing_on_a_device(true);
-    for _ in 0..3 {
-        engine.fail_output(rodio::cpal::ErrorKind::DeviceBusy);
+    use crate::AudioEvent::DeviceLost;
+    use rodio::cpal::ErrorKind::DeviceBusy;
+
+    for pick_device in [false, true] {
+        let (engine, _plugged, events, _server) = playing_on_a_device(true);
+        for _ in 0..3 {
+            engine.fail_output(DeviceBusy);
+        }
+        wait_event(&events, Duration::from_secs(2), DeviceLost);
+        assert_eq!(engine.active_output(), crate::ActiveOutput::None);
+        let starts = engine.output_starts();
+        if pick_device {
+            engine.set_device(Some("Headphones"));
+        }
+        engine.play();
+        engine.fail_output(DeviceBusy);
+        assert!(plays_on(&engine), "first loss stopped the new play");
+        assert_eq!(engine.output_starts(), starts + 2);
+        assert!(!events.try_iter().any(|e| e == DeviceLost));
     }
-    wait_event(
-        &events,
-        Duration::from_secs(2),
-        crate::AudioEvent::DeviceLost,
-    );
-    // The next play opens one again.
-    engine.play();
-    // A fresh start gets its own attempts, even if the first stream fails again.
-    #[cfg(target_os = "linux")]
-    engine.fail_output(rodio::cpal::ErrorKind::DeviceBusy);
-    assert!(plays_on(&engine), "play didn't open a new output");
 }
 
 #[test]
