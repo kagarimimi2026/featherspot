@@ -1408,9 +1408,8 @@ fn like(s: &State, say: Option<Say<'_>>, on: On, count: &str) -> El {
     let counted = !matches!(count, "" | "0");
     let live = say.is_some_and(|say| say.live());
     let mut base = if let Some(say) = say {
-        let base = parts::target(&s.look, say, true)
-            .checked(lit)
-            .help(say.name);
+        let base = parts::target(&s.look, say, true).checked(lit);
+        let base = parts::told(&s.look, base, say);
         match say.can {
             Can::Yes if !counted => parts::felt(base, 0.96).no_focus_ring().child(
                 rune::el()
@@ -1421,7 +1420,7 @@ fn like(s: &State, say: Option<Say<'_>>, on: On, count: &str) -> El {
                     .focus_ring_for(say.key, 2., -2., s.look.ink),
             ),
             Can::Yes => parts::felt(base, 0.96).hover_fill(s.look.hover),
-            Can::No(why) => base.help_row(why).opacity(0.42),
+            Can::No(_) => base.opacity(0.42),
             Can::Busy => base,
         }
     } else {

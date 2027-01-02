@@ -2,6 +2,25 @@ use super::*;
 use crate::ui::light::{Cells, SIDE};
 use crate::ui::look::Look as Colours;
 
+#[cfg(feature = "probe")]
+#[test]
+fn the_song_header_respects_show_tooltips() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-lyrics", true).unwrap();
+    s.settings.tooltips = false;
+    s.update_theme();
+    let rt = crate::probe::reduced(s, (1100., 760.));
+    for key in ["song-back", "song-lyrics", "lyrics-menu"] {
+        let item = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap();
+        assert!(item.help.is_none(), "{key}");
+        assert!(item.label.is_some());
+    }
+}
+
 #[test]
 fn the_cover_keeps_moving_when_up_next_crosses_halfway() {
     for w in [800., 1100., 1568., 2560.] {

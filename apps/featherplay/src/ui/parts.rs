@@ -161,7 +161,10 @@ pub(crate) fn target(look: &Look, say: Say<'_>, inside: bool) -> El {
 }
 
 /// The name in a tip, with its keys or the reason it cannot be used.
-fn told(base: El, say: Say<'_>) -> El {
+pub(crate) fn told(look: &Look, base: El, say: Say<'_>) -> El {
+    if !look.tooltips {
+        return base;
+    }
     let base = base.help(say.name);
     match say.can {
         Can::No(why) if why == say.name => base,

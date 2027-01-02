@@ -96,7 +96,6 @@ impl Drop for Host {
 struct Displayed {
     frame: Arc<Frame>,
     place: Option<StripPlace>,
-    tooltips: bool,
     language: &'static str,
     zoom: f32,
     /// When the frame's position was read.
@@ -121,7 +120,8 @@ impl Displayed {
             && old.look.ink == new.look.ink
             && old.look.edge == new.look.edge
             && (self.language, self.zoom) == (other.language, other.zoom)
-            && (self.place, self.tooltips) == (other.place, other.tooltips)
+            && self.place == other.place
+            && old.look.tooltips == new.look.tooltips
     }
 }
 
@@ -315,7 +315,6 @@ pub(crate) fn tick(s: &mut State) {
     let shown = Displayed {
         frame: Frame::new(s, old.map(|old| &*old.frame), room).into(),
         place: s.settings.desktop_lyrics.place,
-        tooltips: s.settings.tooltips,
         language: featherplay_core::i18n::selected(),
         zoom,
         at: Instant::now(),

@@ -588,7 +588,7 @@ pub(crate) fn tool(look: &Look, of: Say<'_>, glyph: Glyph, word: Option<&str>, o
         base = base.fill(look.tone);
     }
     match of.can {
-        Can::Yes => told(felt(base, 0.92).hover_fill(look.hover), of),
+        Can::Yes => told(look, felt(base, 0.92).hover_fill(look.hover), of),
         Can::No(why) => base.help(why),
         Can::Busy => base,
     }

@@ -917,6 +917,25 @@ mod tests {
         rt.pointer_move(one[0] + one[2] / 2., one[1] + 20.);
         rest(&mut rt);
         assert_eq!(rt.presented("desktop-strip").unwrap().0, one);
+        rt.update(|s, _| {
+            s.settings.tooltips = false;
+            s.update_theme();
+        });
+        rest(&mut rt);
+        for key in [
+            "strip-smaller",
+            "strip-larger",
+            "strip-lock",
+            "strip-open",
+            "strip-close",
+        ] {
+            let item = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap();
+            assert!(item.help.is_none(), "{key}");
+        }
         rt.click("strip-lock");
         rest(&mut rt);
         assert!(rt.state.settings.desktop_lyrics.locked);

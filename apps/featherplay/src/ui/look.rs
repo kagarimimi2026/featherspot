@@ -71,6 +71,7 @@ pub(crate) struct Look {
     pub edge: Option<Color>,
 
     pub light: OnLight,
+    pub tooltips: bool,
 }
 
 /// Lighting belongs to the surface. The two shadows sit outside its own shape,
@@ -724,6 +725,7 @@ impl Look {
             }
         };
         Self {
+            tooltips: t.tooltips,
             ground: base.ground,
             raised: base.raised,
             field: base.field,

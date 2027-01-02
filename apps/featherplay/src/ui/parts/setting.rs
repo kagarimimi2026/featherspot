@@ -186,7 +186,7 @@ pub(crate) fn dot(look: &Look, say: Say<'_>, hue: Hue, chosen: bool) -> El {
             base = base.hover_fill(look.hover);
         }
     }
-    told(base, say)
+    told(look, base, say)
 }
 
 pub(crate) const TILE: f32 = 54.;

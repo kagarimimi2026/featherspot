@@ -422,7 +422,7 @@ fn sizes(s: &State) -> El {
             .size(32., 28.)
             .radius(14.)
             .hover(look.hover)
-            .help(&*label);
+            .help(s.theme.tooltip(&label));
         let base = if on { base.fill(look.solid) } else { base };
         base.child(parts::say(short, Type::Button, ink))
             .on_press(move |s: &mut State| change(s, Change::LyricsSize(size)))
