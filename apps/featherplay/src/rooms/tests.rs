@@ -413,6 +413,13 @@ fn blocked_song_stays_in_the_playlist_until_details_are_requested() {
     rt.update(refused);
     rt.frame(0.);
     blocked(&rt, "room change");
+    rt.update(|s, _| {
+        let mut update = s.rooms.view.clone().unwrap();
+        update.settings.locked = !update.settings.locked;
+        s.event(UiEvent::Together(Some(update)));
+    });
+    rt.frame(0.);
+    blocked(&rt, "settings update");
     rt.click("room-details");
     rt.frame(0.25);
     assert_eq!(rt.state.page, Page::Room);

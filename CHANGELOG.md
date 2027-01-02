@@ -49,6 +49,7 @@ Notable changes to featherplay, newest first. The format follows
 - Upcoming songs in a room use the same cover as **Up next** when the host sends no picture.
 - **Ctrl+C** copies the focused lyric line again.
 - After comments or replies fail to load, the vote and send buttons stay visible and tell you why they’re unavailable.
+- **Room details** still opens from the leave reminder after the host changes a setting or another listener joins.
 
 ## [0.14.2] - 2027-01-02
 

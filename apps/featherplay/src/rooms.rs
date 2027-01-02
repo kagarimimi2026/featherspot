@@ -308,16 +308,10 @@ pub(crate) fn details(s: &mut State) {
 pub(crate) fn blocked_pick(s: &mut State) {
     if following(s) {
         let message = said(tr!("Leave the room to play your own music.")).topic(Topic::Room);
-        let revision = s.rooms.revision;
-        let open = move |s: &mut State| {
-            if s.rooms.revision == revision && following(s) {
-                details(s);
-            }
-        };
         s.tell(if s.page == Page::Room {
             message
         } else {
-            message.button("room-details", s.tr("Room details"), false, open)
+            message.button("room-details", s.tr("Room details"), false, details)
         });
     }
 }
