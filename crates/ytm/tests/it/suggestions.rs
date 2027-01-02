@@ -249,6 +249,23 @@ fn all_keeps_album_artists_with_or_without_a_link() {
 }
 
 #[test]
+fn translated_kinds_never_replace_the_main_artist_in_all() {
+    for (name, artist) in [
+        ("search_all_sections", "Nat King Cole"),
+        ("search_all", "Daft Punk"),
+    ] {
+        let raw = fixture(name)
+            .replace("\"Song\"", "\"Brano\"")
+            .replace("\"Video\"", "\"Vídeo\"");
+        let found = search(&raw, SearchFilter::All).unwrap();
+        assert_eq!(found.songs[0].artists[0].name, artist);
+        if let Some(video) = found.videos.first() {
+            assert_eq!(video.artists[0].name, "SXYBIT");
+        }
+    }
+}
+
+#[test]
 fn unfiltered_search_takes_the_top_target_from_its_endpoint() {
     let mixed = search(&fixture("search_all_sections"), SearchFilter::All).unwrap();
     assert!(

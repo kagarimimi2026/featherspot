@@ -586,8 +586,7 @@ fn add_result(out: &mut crate::SearchResults, row: &Value, inside_top: bool) {
         } else {
             search_song_row(row).map(|mut track| {
                 // An artist card omits the artist from its songs' bylines.
-                if matches!(runs.first().map(run_text), Some("Song" | "Video")) {
-                    let by = runs.get(2..).unwrap_or_default();
+                if let (Some(_), by) = split_kind(runs) {
                     track.artists = if by
                         .first()
                         .is_some_and(|run| parse_duration(run_text(run)).is_some())

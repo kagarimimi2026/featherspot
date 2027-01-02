@@ -75,6 +75,7 @@ Notable changes to featherplay, newest first. The format follows
 - Older album pins pick up a missing artist and **Single** label when the album turns up again.
 - **Skip explicit songs** now catches marked tracks from **Home**, search suggestions, top results, podcast pages and **Liked videos**.
 - In **All**, albums and singles show their artists even when the names have no link.
+- In **All**, songs and videos keep the right artist when the account language changes.
 
 ## [0.14.2] - 2027-01-02
 
