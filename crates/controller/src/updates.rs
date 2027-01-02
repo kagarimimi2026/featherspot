@@ -36,7 +36,6 @@ use std::pin::Pin;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use featherplay_core::tr;
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -121,15 +120,11 @@ pub struct Asset {
     pub url: String,
 }
 
-/// A link the "can't play" toast offers: the newer release, or the open issue.
+/// Playback help remembers the lookup, leaving update actions to the live status.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Help {
-    /// The toast's button: "Get it", "Restart to update" or "Details".
-    pub label: &'static str,
-    pub url: String,
-    /// The button starts the downloaded setup ("Restart to update"), or opens the package
-    /// ("Install update"), instead of opening `url`.
-    pub restart: bool,
+pub enum Help {
+    Update,
+    Issue(String),
 }
 
 /// `x.y.z`, `v` in front or not; `-…` marks a pre-release; `+…` (build data) is ignored.
@@ -619,6 +614,16 @@ impl Status {
             .filter(|r| install_on && !self.launch_failed && self.kind.accepts(r))
     }
 
+    pub fn release_url(&self, install_on: bool, notes: bool) -> Option<&str> {
+        let release = self.stamp.newer(CURRENT)?;
+        let url = match (self.banner(install_on), notes) {
+            (Banner::Unverified, _) => SITE,
+            (Banner::Get, false) => release.get_it(self.kind),
+            _ => &release.url,
+        };
+        (ours(url) || url == SITE).then_some(url)
+    }
+
     pub fn banner(&self, install_on: bool) -> Banner {
         let Some(newer) = self.stamp.newer(CURRENT) else {
             return Banner::None;
@@ -648,11 +653,11 @@ impl Status {
             return Banner::CannotInstall;
         }
         let automatic = self.kind.downloads() && install_on;
-        if automatic && self.downloading {
-            return Banner::Downloading;
-        }
         if self.stamp.unverified(CURRENT) {
             return Banner::Unverified;
+        }
+        if automatic && self.downloading {
+            return Banner::Downloading;
         }
         if !automatic {
             return Banner::Get;
@@ -719,7 +724,7 @@ pub struct Found {
     pub ready: Option<Ready>,
     /// `ready` was downloaded by this run (not at an earlier one).
     pub downloaded: bool,
-    /// This run refused the newer release's setup: its checksums weren't signed for it.
+    /// The newer release still has a verification warning.
     pub unverified: bool,
     pub failed_install: Option<String>,
     /// Seconds since 1970; 0 for at once.
@@ -772,6 +777,7 @@ async fn run_here(
     install_on: bool,
     remote: Remote,
 ) -> Found {
+    lock().kind = remote.kind;
     let path = stamp_path(&cache);
     let now = SystemTime::now();
     let mut stamp = Stamp::load(&path);
@@ -786,17 +792,22 @@ async fn run_here(
         stamp.launched = None;
         changed = true;
     }
-    // A refusal can be the only trace of a missing package. Older stamps
-    // without an asset name get a fresh attempt with all checks in place.
+    // Older stamps didn't name the file. Keep their signature warning and
+    // cooldown, but let a different package have its own attempt.
     if remote.kind.downloads()
-        && let Some(fetch) = &stamp.fetch
-        && fetch.file
-            != remote
-                .kind
-                .update_name(&fetch.version, std::env::consts::ARCH)
+        && let Some(fetch) = &mut stamp.fetch
     {
-        stamp.fetch = None;
-        changed = true;
+        let file = remote
+            .kind
+            .update_name(&fetch.version, std::env::consts::ARCH);
+        if fetch.file != file {
+            if fetch.file.is_none() && fetch.unverified {
+                fetch.file = file;
+            } else {
+                stamp.fetch = None;
+            }
+            changed = true;
+        }
     }
     // The last "Restart to update": installed (this is that version or newer) or not.
     if let Some(v) = stamp.launched.clone() {
@@ -838,19 +849,16 @@ async fn run_here(
             announce = Some(r);
         }
     }
-    let mut ready = None;
+    let mut verified = false;
     let mut downloaded = false;
-    let mut unverified = false;
     if install_on && remote.kind.downloads() && (check_on || trigger.clicked()) {
         if let Some(r) = stamp.pending(CURRENT).cloned() {
             // Hashing up to 256 MB: off the async threads.
             let (check, dir) = (r.clone(), cache.clone());
-            let verified = crate::task::blocking(move || check.verified(&dir))
+            verified = crate::task::blocking(move || check.verified(&dir))
                 .await
                 .unwrap_or(false);
-            if verified {
-                ready = Some(r);
-            } else {
+            if !verified {
                 log!(
                     "update: the downloaded setup for {} is gone or changed",
                     r.version
@@ -861,7 +869,7 @@ async fn run_here(
             }
         }
         let due = stamp.to_fetch(CURRENT, now, trigger.clicked()).cloned();
-        if let (None, Some(release)) = (&ready, due) {
+        if !verified && let Some(release) = due {
             changed = true;
             let name = remote
                 .kind
@@ -888,9 +896,11 @@ async fn run_here(
                                 r.version,
                                 began.elapsed().as_secs_f32()
                             );
-                            stamp.fetch_tried(&release.version, remote.kind, now, false);
-                            stamp.ready = Some(r.clone());
-                            ready = Some(r);
+                            stamp
+                                .fetch_tried(&release.version, remote.kind, now, false)
+                                .previously_unverified = false;
+                            stamp.ready = Some(r);
+                            verified = true;
                             downloaded = true;
                         }
                         Err(FetchError::Unverified(e)) => {
@@ -899,7 +909,6 @@ async fn run_here(
                                 release.version
                             );
                             stamp.fetch_unverified(&release.version, remote.kind, now);
-                            unverified = true;
                         }
                         Err(e) => {
                             log!("update download: {e}");
@@ -911,7 +920,7 @@ async fn run_here(
             }
         }
     }
-    if ready.is_some() {
+    if verified {
         announce = None;
     }
     // Nothing waits to install: the folder keeps no setup, whatever the switches say.
@@ -924,10 +933,6 @@ async fn run_here(
     if changed && let Err(e) = stamp.save(&path) {
         log!("saving the update check: {}", e.kind());
     }
-    let failed_install = stamp
-        .failed_install(CURRENT)
-        .filter(|v| ready.as_ref().is_some_and(|r| r.version == *v))
-        .map(str::to_string);
     let mut next_due = stamp.check_due_at();
     if install_on
         && remote.kind.downloads()
@@ -935,16 +940,23 @@ async fn run_here(
     {
         next_due = next_due.min(at);
     }
-    let found = Found {
-        newer: stamp.newer(CURRENT).cloned(),
-        announce,
-        ready,
-        downloaded,
-        unverified,
-        failed_install,
-        next_due,
-    };
-    lock().set_stamp(stamp);
+    let found = edit_status(|s| {
+        s.set_stamp(stamp);
+        let ready = s.ready(install_on).filter(|_| verified);
+        Found {
+            newer: s.stamp.newer(CURRENT).cloned(),
+            announce,
+            ready: ready.cloned(),
+            downloaded,
+            unverified: s.stamp.unverified(CURRENT),
+            failed_install: s
+                .stamp
+                .failed_install(CURRENT)
+                .filter(|v| ready.is_some_and(|r| r.version == *v))
+                .map(str::to_string),
+            next_due,
+        }
+    });
     drop(running);
     found
 }
@@ -953,7 +965,7 @@ async fn run_here(
 /// unless one was made within a minute; on the installed copy, its setup downloaded as at
 /// startup), else the open "Playback broken" issue. If a run is going, it waits for that
 /// run's answer, which then needs no request of its own (`COOLDOWN`).
-pub async fn help(cache: PathBuf, install_on: bool) -> (Option<Help>, Option<Release>) {
+pub async fn help(cache: PathBuf, install_on: bool) -> Option<Help> {
     let running = loop {
         if let Some(running) = Running::begin(false) {
             break running;
@@ -963,41 +975,14 @@ pub async fn help(cache: PathBuf, install_on: bool) -> (Option<Help>, Option<Rel
     let kind = Kind::detect();
     let remote = Remote::github(kind);
     let found = run_here(running, cache, Trigger::Help, true, install_on, remote).await;
-    if let Some(r) = found.newer {
-        // A setup downloaded and checked: the banner's "Restart to update" (a package's:
-        // "Install update"). One that couldn't be verified: the website, not the release
-        // page.
-        let restart = found.ready.is_some();
-        let unverified = status().stamp.unverified(CURRENT);
-        let help = Help {
-            label: if restart && matches!(kind, Kind::Package(_)) {
-                tr!("Install update")
-            } else if restart {
-                tr!("Restart to update")
-            } else {
-                tr!("Get it")
-            },
-            url: if unverified {
-                SITE.into()
-            } else {
-                r.get_it(status().kind).to_string()
-            },
-            restart,
-        };
-        return (Some(help), Some(r));
+    if found.newer.is_some() {
+        return Some(Help::Update);
     }
     match find_issue().await {
-        Ok(issue) => (
-            issue.map(|url| Help {
-                label: tr!("Details"),
-                url,
-                restart: false,
-            }),
-            None,
-        ),
+        Ok(issue) => issue.map(Help::Issue),
         Err(e) => {
             log!("issue search: {e}");
-            (None, None)
+            None
         }
     }
 }

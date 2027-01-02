@@ -132,32 +132,43 @@ fn press(s: &mut State, release: &Release, banner: Banner, notes: bool) {
     if !news.visible || news.release.as_ref() != Some(release) || action(s, release) != banner {
         return;
     }
-    #[cfg(not(feature = "probe"))]
-    {
-        if notes {
-            super::update::open_release(s, true);
-            return;
+    if notes {
+        #[cfg(not(feature = "probe"))]
+        super::update::open_release(s, true);
+        return;
+    }
+    act(s, banner);
+    defer(s);
+}
+
+pub(super) fn act(s: &mut State, banner: Banner) {
+    match banner {
+        Banner::Get | Banner::CannotInstall | Banner::Unverified => {
+            if let Some(url) = updates::status().release_url(s.settings.install_updates, false) {
+                super::services::open(s, url);
+            }
         }
-        let about = match banner {
-            Banner::Ready | Banner::Install | Banner::InstallFailed | Banner::Handed => {
-                !super::update::restart(s)
-            }
-            Banner::Get | Banner::CannotInstall | Banner::Unverified => {
-                super::update::open_release(s, false);
-                false
-            }
-            _ => true,
-        };
-        if about {
+        #[cfg(not(feature = "probe"))]
+        Banner::Ready | Banner::Install | Banner::InstallFailed | Banner::Handed
+            if super::update::restart(s) => {}
+        #[cfg(not(feature = "probe"))]
+        _ => {
             super::search(s, s.tr("Check for updates"));
             s.navigate(Page::Settings);
         }
+        #[cfg(feature = "probe")]
+        _ => {}
     }
-    #[cfg(feature = "probe")]
-    if notes {
-        return;
+}
+
+pub(super) fn label(banner: Banner) -> &'static str {
+    match banner {
+        Banner::Ready => tr!("Restart to update"),
+        Banner::Install | Banner::Handed => tr!("Install update"),
+        Banner::InstallFailed => tr!("Try again"),
+        Banner::Get | Banner::CannotInstall | Banner::Unverified => tr!("Get it"),
+        _ => tr!("View"),
     }
-    defer(s);
 }
 
 pub(crate) fn message(s: &State) -> Option<Message> {
@@ -165,22 +176,13 @@ pub(crate) fn message(s: &State) -> Option<Message> {
     let release = news.release.as_ref()?;
     let banner = action(s, release);
     let version = &release.version;
-    let (heading, label) = match banner {
-        Banner::Ready | Banner::Install | Banner::Handed => (
-            tr!("featherplay {} is ready to install", version),
-            if banner == Banner::Ready {
-                "Restart to update"
-            } else {
-                "Install update"
-            },
-        ),
-        Banner::Get | Banner::CannotInstall => (tr!("featherplay {} is out", version), "Get it"),
-        Banner::InstallFailed => (tr!("The update to {} didn't install", version), "Try again"),
-        Banner::Unverified => (
-            tr!("The update to {} couldn't be verified", version),
-            "Get it",
-        ),
-        _ => (tr!("featherplay {} is out", version), /* tr */ "View"),
+    let heading = match banner {
+        Banner::Ready | Banner::Install | Banner::Handed => {
+            tr!("featherplay {} is ready to install", version)
+        }
+        Banner::InstallFailed => tr!("The update to {} didn't install", version),
+        Banner::Unverified => tr!("The update to {} couldn't be verified", version),
+        _ => tr!("featherplay {} is out", version),
     };
     let message = match &release.highlight {
         Some(line) => Message::of(heading, tr!("New: {}", line)),
@@ -195,7 +197,7 @@ pub(crate) fn message(s: &State) -> Option<Message> {
     }
     let release = release.clone();
     let act = move |s: &mut State| press(s, &release, banner, false);
-    Some(message.button("notice-update", s.tr(label), true, act))
+    Some(message.button("notice-update", label(banner), true, act))
 }
 
 #[cfg(all(test, feature = "probe"))]

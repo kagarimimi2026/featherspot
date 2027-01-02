@@ -71,7 +71,6 @@ fn resume(s: &mut State) {
 
 pub(super) fn event(s: &mut State, event: &UiEvent) {
     match event {
-        UiEvent::Release(r) => updates::edit_status(|state| state.stamp.latest = Some(r.clone())),
         UiEvent::Player(p) => {
             let previous = std::mem::replace(&mut s.preferences.update.playing, p.playing);
             if p.playing && !previous {
@@ -108,7 +107,6 @@ fn kind() -> Kind {
     *KIND.get_or_init(|| {
         let kind = Kind::detect();
         log!("updates: this copy is {kind:?}");
-        updates::edit_status(|state| state.kind = kind);
         kind
     })
 }
@@ -281,19 +279,9 @@ fn finish(s: &mut State, result: Result<Outcome, String>) {
 }
 
 pub(super) fn open_release(s: &mut State, notes: bool) {
-    if let Some(url) = release_url(&updates::status(), s.settings.install_updates, notes) {
+    if let Some(url) = updates::status().release_url(s.settings.install_updates, notes) {
         super::services::open(s, url);
     }
-}
-
-fn release_url(status: &Status, install_on: bool, notes: bool) -> Option<&str> {
-    let release = status.stamp.newer(updates::CURRENT)?;
-    let url = match (status.banner(install_on), notes) {
-        (Banner::Unverified, _) => updates::SITE,
-        (Banner::Get, false) => release.get_it(status.kind),
-        _ => &release.url,
-    };
-    (updates::ours(url) || url == updates::SITE).then_some(url)
 }
 
 fn checked(status: &Status, now: u64) -> String {
@@ -413,12 +401,7 @@ pub(super) fn row(f: &Form<'_>) -> Row {
                 row = row.under([show_command(f, &line)]);
             }
             if !status.running && !status.restarting {
-                let label = match banner {
-                    Banner::Ready => "Restart to update",
-                    Banner::InstallFailed => "Try again",
-                    _ => "Install update",
-                };
-                let install = f.pill("pref-restart", &f.tr(label), |s| {
+                let install = f.pill("pref-restart", super::announcement::label(banner), |s| {
                     restart(s);
                 });
                 row.controls.push(install);
@@ -432,8 +415,11 @@ pub(super) fn row(f: &Form<'_>) -> Row {
         }
         Banner::Scoop => row = row.under([show_command(f, "scoop update featherplay")]),
         Banner::Get | Banner::CannotInstall | Banner::Unverified => {
-            row.controls
-                .push(f.pill("pref-release", &f.tr("Get it"), |s| open_release(s, false)));
+            row.controls.push(
+                f.pill("pref-release", super::announcement::label(banner), |s| {
+                    open_release(s, false)
+                }),
+            );
         }
         _ => {}
     }
@@ -650,11 +636,17 @@ mod tests {
         let now = std::time::SystemTime::now();
         for kind in [Kind::Installed, deb] {
             status.kind = kind;
-            status.stamp.fetch_unverified(version, kind, now);
-            for enabled in [true, false] {
-                let link = release_url(&status, enabled, false);
-                assert_eq!(link, Some(updates::SITE), "{kind:?} {enabled}");
-                assert_eq!(status.banner(enabled), Banner::Unverified);
+            let yesterday = now - Duration::from_secs(86_400);
+            status.stamp.fetch_unverified(version, kind, yesterday);
+            for retry in [false, true] {
+                if retry {
+                    status.stamp.fetch_tried(version, kind, now, false);
+                }
+                for enabled in [true, false] {
+                    let link = status.release_url(enabled, false);
+                    assert_eq!(link, Some(updates::SITE), "{kind:?} {enabled}");
+                    assert_eq!(status.banner(enabled), Banner::Unverified);
+                }
             }
         }
     }

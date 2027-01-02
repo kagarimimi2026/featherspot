@@ -6,7 +6,7 @@ use featherplay_controller::task;
 use featherplay_controller::{
     catalog::Source,
     controller::{AccountAction, AccountEvent, Action, Change, FileProblem, UiEvent},
-    updates::Help,
+    updates::{self, Banner, Help},
 };
 use featherplay_core::{failure, model::TrackId, tr};
 
@@ -182,11 +182,22 @@ fn same_account(s: &State, source: &Arc<Source>) -> bool {
 }
 
 impl Problem {
-    fn card(&self) -> (Message, &'static str) {
+    fn banner(&self, s: &State) -> Banner {
+        if matches!(self, Self::Stopped(_, Help::Update)) {
+            updates::status().banner(s.settings.install_updates)
+        } else {
+            Banner::None
+        }
+    }
+
+    fn card(&self, banner: Banner) -> (Message, &'static str) {
         match self {
             Self::Dns(text) => (Message::new(*text), failure::look_up_directly()),
             Self::Helpers(text) => (Message::new(*text), tr!("Copy diagnostics")),
-            Self::Stopped(text, help) => (Message::new(*text), help.label),
+            Self::Stopped(text, Help::Issue(_)) => (Message::new(*text), tr!("Details")),
+            Self::Stopped(text, Help::Update) => {
+                (Message::new(*text), super::announcement::label(banner))
+            }
             Self::Files(FileProblem::DamagedSettings(old)) => {
                 let name = old.file_name().unwrap_or_default().to_string_lossy();
                 let detail = tr!(
@@ -265,21 +276,14 @@ impl Problem {
         }
     }
 
-    fn act(&self, s: &mut State) {
+    fn act(&self, s: &mut State, banner: Banner) {
         match self {
             Self::Dns(_) if !s.settings.dns_over_https => {
                 super::save(s, Change::DnsOverHttps(true));
             }
             Self::Helpers(_) if !cfg!(feature = "probe") => super::services::copy_diagnostics(s),
-            #[cfg(not(feature = "probe"))]
-            Self::Stopped(_, help) if help.restart => {
-                if !super::update::restart(s) {
-                    setting(s, "Check for updates");
-                }
-            }
-            Self::Stopped(_, help) if !cfg!(feature = "probe") => {
-                super::services::open(s, &help.url)
-            }
+            Self::Stopped(_, Help::Update) => super::announcement::act(s, banner),
+            Self::Stopped(_, Help::Issue(url)) => super::services::open(s, url),
             Self::Age(true) if !cfg!(feature = "probe") => {
                 super::services::open(s, "https://myaccount.google.com/age-verification");
             }
@@ -313,9 +317,9 @@ impl Problem {
     }
 }
 
-/// The problem that waits for the card, as a number that no other has.
-pub(crate) fn waits(s: &State) -> Option<usize> {
-    visible(s).map(|problem| Arc::as_ptr(problem) as usize)
+/// Rebuild the card if the action changes while playback help is visible.
+pub(crate) fn waits(s: &State) -> Option<(usize, u8)> {
+    visible(s).map(|problem| (Arc::as_ptr(problem) as usize, problem.banner(s) as u8))
 }
 
 /// It is on the card now.
@@ -331,7 +335,8 @@ pub(crate) fn shown(s: &mut State) {
 
 pub(crate) fn message(s: &State) -> Option<Message> {
     let problem = visible(s)?;
-    let (card, action) = problem.card();
+    let banner = problem.banner(s);
+    let (card, action) = problem.card(banner);
     let (primary, close) = (problem.clone(), problem.clone());
     let source = s.source();
     let mut message = card.failed().whole();
@@ -350,8 +355,11 @@ pub(crate) fn message(s: &State) -> Option<Message> {
                 primary.as_ref(),
                 Problem::Lastfm | Problem::Files(_) | Problem::LoginLeft(..)
             );
-            if (any || same_account(s, &source)) && primary.dismiss(s) {
-                primary.act(s);
+            if (any || same_account(s, &source))
+                && primary.banner(s) == banner
+                && primary.dismiss(s)
+            {
+                primary.act(s, banner);
             }
         });
     }
@@ -388,6 +396,50 @@ mod tests {
     }
 
     #[test]
+    fn playback_help_refreshes_after_a_verification_warning() {
+        use featherplay_controller::updates::{Kind, install::Package};
+        let mut s = crate::probe::start("still-home", true).unwrap();
+        s.settings.install_updates = false;
+        let kind = Kind::Package(Package::Deb);
+        let version = "99.1.0";
+        let name = kind.update_name(version, std::env::consts::ARCH).unwrap();
+        let url = format!("{}v{version}/{name}", updates::install::DOWNLOADS);
+        updates::edit_status(|status| {
+            status.kind = kind;
+            status.stamp.latest = Some(updates::Release {
+                version: version.into(),
+                url: format!("https://github.com/candygoogy/featherplay/releases/tag/v{version}"),
+                highlight: None,
+                assets: vec![updates::Asset {
+                    name,
+                    url: url.clone(),
+                }],
+            });
+        });
+        s.event(UiEvent::Stopped {
+            text: "stopped",
+            help: Some(Help::Update),
+            network_song: None,
+        });
+        let before = waits(&s).unwrap();
+        let held = visible(&s).unwrap().clone();
+        held.act(&mut s, Banner::Get);
+        assert_eq!(super::super::take_opened_link(), Some(url));
+        s.settings.install_updates = true;
+        updates::edit_status(|status| {
+            status
+                .stamp
+                .fetch_unverified(version, kind, std::time::SystemTime::now());
+        });
+        assert_ne!(waits(&s).unwrap(), before);
+        held.act(&mut s, Banner::Get);
+        assert_eq!(
+            super::super::take_opened_link().as_deref(),
+            Some(updates::SITE)
+        );
+    }
+
+    #[test]
     fn helper_and_update_actions_survive_ordinary_notices() {
         let mut s = crate::probe::start("settings", true).unwrap();
         s.event(UiEvent::HelpersFailed("helpers"));
@@ -397,17 +449,11 @@ mod tests {
         s.dismiss_notice();
         let helper = visible(&s).unwrap();
         assert!(matches!(helper.as_ref(), Problem::Helpers("helpers")));
-        assert_eq!(helper.card().1, tr!("Copy diagnostics"));
-        for restart in [false, true] {
-            let help = Help {
-                label: if restart {
-                    "Restart to update"
-                } else {
-                    "Details"
-                },
-                url: "https://example.invalid/details".into(),
-                restart,
-            };
+        assert_eq!(helper.card(Banner::None).1, tr!("Copy diagnostics"));
+        for help in [
+            Help::Issue("https://example.invalid/details".into()),
+            Help::Update,
+        ] {
             s.event(UiEvent::Stopped {
                 text: "stopped",
                 help: Some(help.clone()),
@@ -489,7 +535,10 @@ mod tests {
             let (body, [x, y, w, h]) = warning(&mut rt, file);
             privacy(&body);
             assert!(!body.contains("config"));
-            assert_eq!(visible(&rt.state).unwrap().card().1, tr!("Open folder"));
+            assert_eq!(
+                visible(&rt.state).unwrap().card(Banner::None).1,
+                tr!("Open folder")
+            );
             let [left, top, ..] = rt.presented("recovery-action").unwrap().0;
             assert!(x + w > left && y + h <= top, "narrow or beside the action");
             rt.click("recovery-action");

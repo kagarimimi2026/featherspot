@@ -521,6 +521,76 @@ mod packages {
     }
 
     #[tokio::test]
+    async fn a_failed_retry_keeps_the_verification_warning() {
+        let cache = crate::test_home("updates-package-retry");
+        let deb = |base: &str| remote(base, Package::Deb);
+        let unsigned = github(Package::Deb, UNKNOWN, SETUP);
+        assert!(manual_run(&cache, deb(&unsigned)).await.unverified);
+        let path = stamp_path(&cache);
+        let mut stamp = Stamp::load(&path);
+        stamp.fetch.as_mut().unwrap().file = None;
+        stamp.save(&path).unwrap();
+        let held = manual_run(&cache, deb(&unsigned)).await;
+        assert!(held.unverified);
+        let mut stamp = Stamp::load(&path);
+        let fetch = stamp.fetch.as_mut().unwrap();
+        assert_eq!(fetch.attempts, 1);
+        assert!(fetch.file.is_some());
+        fetch.last -= CHECK_EVERY;
+        stamp.save(&path).unwrap();
+
+        let offline = serve(|_| (503, Vec::new()));
+        manual_run(&cache, deb(&offline)).await;
+        let about = Status {
+            stamp: Stamp::load(&path),
+            kind: Kind::Package(Package::Deb),
+            ..Status::default()
+        };
+        assert_eq!(about.stamp.fetch.as_ref().unwrap().attempts, 2);
+        for enabled in [true, false] {
+            assert_eq!(about.banner(enabled), Banner::Unverified);
+            assert_eq!(about.release_url(enabled, false), Some(SITE));
+        }
+        let mut refused = about.stamp.clone();
+        let now = SystemTime::now();
+        refused.fetch_tried("9.0.0", about.kind, now, true);
+        assert!(refused.unverified(CURRENT));
+        assert!(
+            refused
+                .to_fetch(CURRENT, now + Duration::from_secs(CHECK_EVERY), true)
+                .is_none()
+        );
+        let signed = github(Package::Deb, SIG, SETUP);
+        assert!(manual_run(&cache, deb(&signed)).await.ready.is_some());
+        assert!(!Stamp::load(&path).unverified(CURRENT));
+    }
+
+    #[tokio::test]
+    async fn playback_help_does_not_offer_a_setup_that_failed_to_start() {
+        let cache = crate::test_home("updates-launch-help");
+        let base = super::github(true);
+        let kind = Kind::Installed;
+        let remote = || Remote::local(&base, kind);
+        let first = manual_run(&cache, remote()).await;
+        assert!(first.ready.is_some());
+        edit_status(|s| {
+            s.kind = kind;
+            s.launch_failed = true;
+        });
+        let help = run(
+            Running::begin(false).unwrap(),
+            cache.to_path_buf(),
+            Trigger::Help,
+            true,
+            true,
+            remote(),
+        )
+        .await;
+        assert_eq!(status().banner(true), Banner::CannotInstall);
+        assert_eq!(help.ready.as_ref(), status().ready(true));
+    }
+
+    #[tokio::test]
     async fn a_missing_rpm_does_not_block_the_deb_of_the_same_version() {
         let cache = crate::test_home("updates-shared-packages");
         let base = github(Package::Deb, SIG, SETUP);

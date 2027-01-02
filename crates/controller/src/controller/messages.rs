@@ -77,8 +77,8 @@ pub(super) enum Msg {
     Reconnected(super::reconnect::Reply),
     /// The sign-in behind a resumed start (`YtMusic::refresh`): the fresh client version.
     Refreshed(Result<Option<String>, ApiError>),
-    /// The link for the "may need an update" toast, and a newer release if one is out.
-    Help(Option<updates::Help>, Option<updates::Release>),
+    /// The lookup for the "may need an update" toast.
+    Help(Option<updates::Help>),
     /// Bringing the ListenBrainz listens in (`plays.rs`).
     PastListens(super::PastListens),
     StatsCleared {
@@ -408,8 +408,8 @@ impl Controller {
                 }
                 return;
             }
-            Msg::Help(help, release) => {
-                self.helped(help, release);
+            Msg::Help(help) => {
+                self.helped(help);
                 return;
             }
             Msg::Discord(status) => {

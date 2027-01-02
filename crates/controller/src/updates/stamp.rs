@@ -28,6 +28,9 @@ pub struct Fetch {
     pub refused: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unverified: bool,
+    /// A later failure changes the retry schedule, but leaves the warning in place.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub previously_unverified: bool,
 }
 
 /// The last check, kept in the cache.
@@ -185,30 +188,34 @@ impl Stamp {
 
     /// A download of `version`'s setup at `now`, counted whatever came of it; `refused`: it
     /// can never work.
-    pub fn fetch_tried(&mut self, version: &str, kind: Kind, now: SystemTime, refused: bool) {
+    pub fn fetch_tried(
+        &mut self,
+        version: &str,
+        kind: Kind,
+        now: SystemTime,
+        refused: bool,
+    ) -> &mut Fetch {
         let file = kind.update_name(version, std::env::consts::ARCH);
-        let attempts = self
+        let previous = self
             .fetch
             .as_ref()
-            .filter(|f| f.version == version && f.file == file)
-            .map_or(0, |f| f.attempts);
-        self.fetch = Some(Fetch {
+            .filter(|f| f.version == version && f.file == file);
+        self.fetch.insert(Fetch {
             version: version.to_string(),
             file,
-            attempts: attempts + 1,
+            attempts: previous.map_or(1, |f| f.attempts.saturating_add(1)),
             last: unix(now),
             refused,
             unverified: false,
-        });
+            previously_unverified: previous
+                .is_some_and(|f| f.unverified || f.previously_unverified),
+        })
     }
 
     /// A download of `version`'s setup at `now` that its checksums' signature refused. It's
     /// looked at again only a day later (`to_fetch`), and About says why.
     pub fn fetch_unverified(&mut self, version: &str, kind: Kind, now: SystemTime) {
-        self.fetch_tried(version, kind, now, true);
-        if let Some(f) = &mut self.fetch {
-            f.unverified = true;
-        }
+        self.fetch_tried(version, kind, now, true).unverified = true;
     }
 
     /// When a failed download of the newer release is to be tried again, if it is.
@@ -224,9 +231,9 @@ impl Stamp {
         let Some(newer) = self.newer(current) else {
             return false;
         };
-        self.fetch
-            .as_ref()
-            .is_some_and(|f| f.version == newer.version && f.unverified)
+        self.fetch.as_ref().is_some_and(|f| {
+            f.version == newer.version && (f.unverified || f.previously_unverified)
+        })
     }
 
     /// The version "Restart to update" started whose update didn't install: the setup ran,

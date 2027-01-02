@@ -19,7 +19,7 @@ use featherplay_streams::ResolveError;
 use featherplay_streams::SidecarError;
 
 use super::{Controller, Msg, UiEvent};
-use crate::updates::{self, Help, Release};
+use crate::updates::{self, Help};
 
 /// The once-a-session lookup for the "may need an update" toast.
 #[derive(Debug, Default)]
@@ -107,8 +107,8 @@ impl Controller {
                     let (cache, tx) = (self.paths.cache.clone(), self.tx.clone());
                     let install = self.settings.install_updates;
                     crate::task::spawn_detached(async move {
-                        let (help, release) = updates::help(cache, install).await;
-                        let _ = tx.send(Msg::Help(help, release));
+                        let help = updates::help(cache, install).await;
+                        let _ = tx.send(Msg::Help(help));
                     });
                 }
             },
@@ -127,10 +127,7 @@ impl Controller {
     }
 
     /// The lookup for the "may need an update" toast answered.
-    pub(super) fn helped(&mut self, help: Option<Help>, release: Option<Release>) {
-        if let Some(r) = release {
-            (self.ui.events)(UiEvent::Release(r));
-        }
+    pub(super) fn helped(&mut self, help: Option<Help>) {
         self.lookup = Lookup::Done(help.clone());
         self.tell(Notice::UpdateNeeded, help);
     }

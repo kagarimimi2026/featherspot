@@ -467,8 +467,6 @@ pub enum UiEvent {
     HelpersFailed(&'static str),
     /// Keep each file warning until it's dismissed.
     FilesHeld(FileProblem),
-    /// A fresh update check found a newer release (About's banner).
-    Release(updates::Release),
     /// A plain toast: a song waits for the helpers' first download.
     Toast(&'static str),
     /// An age-restricted song that was to play was passed over; `signed_in`: the account's

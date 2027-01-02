@@ -123,7 +123,7 @@ Notable changes to featherplay, newest first. The format follows
 - Deleting the last folder by keyboard in the collapsed sidebar moves focus to **New** when no playlists remain.
 - On Linux, **Install update** shows the command to copy when the desktop opens `.deb` or `.rpm` files in an archive manager.
 - After an update fails to start, **About** shows the next download and warns you if it can't be verified.
-- Turning off **Download updates automatically** keeps the warning about an unverified update. **Get it** still opens the featherplay website.
+- The verification warning stays after a failed retry or a change to **Download updates automatically**. Playback help now offers the same update as **About**.
 - Album and artist menus in **Shortcuts** and the sidebar offer **Play next**, **Add to queue** and **Copy link** again. Artists also have **Start radio** and **Block artist**.
 - **Cover and words** explains when a song has no lyrics and lets you try again if they failed to load.
 - **Top artists** in **Charts** shows each artist’s place again, with an arrow if they moved up or down.
