@@ -107,6 +107,7 @@ pub(super) enum Msg {
         Box<Source>,
         String,
         Vec<TrackId>,
+        super::SharedTracks,
         Result<PlaylistId, ApiError>,
     ),
 }
@@ -393,9 +394,9 @@ impl Controller {
                 self.playlist_removed(held, result);
                 return;
             }
-            Msg::QueueSaved(source, title, tracks, result) => {
+            Msg::QueueSaved(source, title, tracks, queue, result) => {
                 if self.ui.catalog.accepts_write(&source) {
-                    self.queue_saved(title, tracks, result);
+                    self.queue_saved(title, tracks, queue, result);
                 }
                 return;
             }

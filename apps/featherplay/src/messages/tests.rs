@@ -26,6 +26,39 @@ fn place(rt: &Runtime<State>, key: &str) -> [f32; 4] {
 }
 
 #[test]
+fn a_saved_queue_keeps_the_playing_cover_when_the_song_changes() {
+    use featherplay_controller::controller::{PlaylistEvent, UiEvent};
+    use featherplay_core::model::PlaylistId;
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-queue", true).unwrap();
+    let _actions = s.transport.capture_actions();
+    let player = s.player.as_mut().unwrap();
+    player.queue.playing_from.label = "First".into();
+    let next = player.upcoming[0].clone();
+    player.upcoming = Default::default();
+    let song = s.current().unwrap().clone();
+    let url = art::track_url(&song).unwrap().into_owned();
+    let mut rt = crate::browse::tests::still(s, (1280., 800.));
+    crate::browse::tests::wait_for(&mut rt, "cover", |rt| {
+        art::held(&rt.state, &url, card::COVER).is_some()
+    });
+    rt.click("save-queue");
+    rt.frame(0.3);
+    rt.click("playlist-submit");
+    rt.update(|s, _| {
+        s.player.as_mut().unwrap().current = Some(next);
+        s.event(UiEvent::Playlist(PlaylistEvent::QueueSaved {
+            title: "First".into(),
+            tracks: vec![song.id.clone()],
+            queue: vec![song].into(),
+            result: Ok(PlaylistId("PLone".into())),
+        }));
+    });
+    let message = &rt.state.messages.short.as_ref().unwrap().message;
+    assert_eq!(message.covers.first().map(|c| &c.url), Some(&url));
+}
+
+#[test]
 fn deleting_a_playlist_keeps_its_picture_on_the_message() {
     let _scope = HeadlessScopeGuard::enter();
     let s = crate::probe::start("playlist", true).unwrap();

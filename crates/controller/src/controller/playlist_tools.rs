@@ -17,7 +17,7 @@ use featherplay_core::queue::Queue;
 use featherplay_core::tr;
 use featherplay_ytm::{ApiError, PlaylistPrivacy, PlaylistRemove};
 
-use super::{Controller, Msg, PlayingFrom, UiEvent};
+use super::{Controller, Msg, PlayingFrom, SharedTracks, UiEvent};
 use crate::catalog::Source;
 
 /// The longest a playlist removal waits before it is sent to YouTube Music: a backstop, as
@@ -91,6 +91,8 @@ pub enum PlaylistEvent {
         title: String,
         /// The songs in it, in its order.
         tracks: Vec<TrackId>,
+        /// The queue starting at the playing song, for covers after playback moves on.
+        queue: SharedTracks,
         result: Result<PlaylistId, ApiError>,
     },
 }
@@ -401,19 +403,27 @@ impl Controller {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| default_queue_playlist_name(&self.playing_from));
-        let tracks = queue_track_ids(self.player.queue());
+        let queue = self.player.queue();
+        let tracks = queue_track_ids(queue);
         let count = tracks.len();
         // The button is off then (`PlayerState::queue_savable`).
         if count == 0 {
             log!("save queue as playlist: the queue is empty");
             return;
         }
+        let queue = SharedTracks::of(queue.shared().0, queue.entry_ids(), queue.all().1);
         let source = self.playlist_source(origin);
         let tx = self.tx.clone();
         log!("save queue as playlist ({count} track(s), {privacy:?})");
         crate::task::spawn_detached(async move {
             let result = source.create_playlist(&title, &tracks, privacy).await;
-            let _ = tx.send(Msg::QueueSaved(Box::new(source), title, tracks, result));
+            let _ = tx.send(Msg::QueueSaved(
+                Box::new(source),
+                title,
+                tracks,
+                queue,
+                result,
+            ));
         });
     }
 
@@ -421,6 +431,7 @@ impl Controller {
         &mut self,
         title: String,
         tracks: Vec<TrackId>,
+        queue: SharedTracks,
         result: Result<PlaylistId, ApiError>,
     ) {
         match &result {
@@ -435,6 +446,7 @@ impl Controller {
         (self.ui.events)(UiEvent::Playlist(PlaylistEvent::QueueSaved {
             title,
             tracks,
+            queue,
             result,
         }));
     }
@@ -522,7 +534,7 @@ mod tests {
         c.tx = original;
         let reply = replies.recv().await.expect("current save");
         assert!(
-            matches!(&reply, Msg::QueueSaved(source, title, tracks, Ok(_))
+            matches!(&reply, Msg::QueueSaved(source, title, tracks, _, Ok(_))
             if catalog.accepts_write(source) && title == "current" && tracks.len() == 1)
         );
         assert!(replies.recv().await.is_none());
