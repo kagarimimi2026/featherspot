@@ -749,6 +749,27 @@ fn episode_counts_distinguish_mixed_queues_and_the_current_entry() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn up_next_recounts_in_the_new_language_without_a_queue_change() {
+    use featherplay_controller::controller::Change;
+    let _scope = HeadlessScopeGuard::enter();
+    let s = crate::probe::start("still-queue", true).unwrap();
+    let mut rt = crate::probe::reduced(s, (1280., 800.));
+    let _actions = rt.state.transport.capture_actions();
+    for lang in ["en", "pt-BR"] {
+        rt.update(|s, _| assert!(crate::preferences::save(s, Change::Language(lang.into()))));
+        rt.step_headless(0.2);
+        let count = super::track_count(panel::own(rt.state.player.as_deref().unwrap()), false);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.starts_with(&count))),
+            "{count}"
+        );
+    }
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn disabled_queue_header_buttons_are_not_marked_busy() {
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-queue", true).unwrap();

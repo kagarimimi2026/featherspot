@@ -50,7 +50,7 @@ const LIMIT: usize = 50;
 pub(crate) struct Queue {
     pub(crate) revision: u64,
     /// How much the list of this revision has.
-    counted: RefCell<Option<(u64, Option<String>)>>,
+    counted: RefCell<Option<(u64, &'static str, Option<String>)>>,
     previous: Previous,
     login: Option<u64>,
     /// The number of the last edit that was asked for.
