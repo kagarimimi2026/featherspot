@@ -13,6 +13,8 @@ use tokio::task::JoinHandle;
 
 use crate::{State, account, menus};
 
+pub(super) const LOAD_FAILED: &str = /* tr */ "Couldn't load the songs.";
+
 pub(super) fn page(item: &HomeItem) -> Option<Place> {
     Some(match item {
         HomeItem::Track(t) => Place::Album(t.album.as_ref()?.id.clone()),
@@ -349,8 +351,7 @@ impl Order {
             let next = pick.tracks.unwrap();
             if let Some(rows) = pick.rows.upgrade() {
                 let text = if next.is_empty() {
-                    /* tr */
-                    "Couldn't load the songs."
+                    LOAD_FAILED
                 } else if self.after.is_some() || !tracks.is_empty() {
                     /* tr */
                     "Plays after it"

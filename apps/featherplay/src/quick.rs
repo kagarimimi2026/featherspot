@@ -1017,33 +1017,36 @@ mod tests {
         let mut rt = crate::probe::reduced(s, (480., 600.));
         for lang in std::iter::once("en").chain(i18n::languages().iter().map(|l| l.code)) {
             assert!(i18n::select(lang));
-            for width in [480., 528., 760.] {
-                rt.set_viewport((width, 600.), 1.);
-                rt.update(|_, _| {});
-                rt.frame(0.);
-                let [left, _, panel, _] = rt.presented("quick-search").unwrap().0;
-                let [x, _, w, _] = rt.presented("quick-does").unwrap().0;
-                let tag = rt
-                    .elements()
-                    .into_iter()
-                    .find(|e| e.path.contains("quick-tag") && e.text.is_some())
-                    .unwrap();
-                assert_eq!(
-                    tag.text.as_deref(),
-                    Some(i18n::text("", "Couldn't load the songs."))
-                );
-                assert!(
-                    !tag.text_cut && tag.rect[0] + tag.rect[2] <= x,
-                    "{lang} {width}"
-                );
-                assert!(
-                    x + w <= left + panel,
-                    "{lang} {width}: {} past {}",
-                    x + w,
-                    left + panel
-                );
-                if panel == WIDTH {
-                    assert!(offers(&rt));
+            let error = i18n::text("", "Couldn't load the songs.");
+            for scale in [1., 1.5] {
+                for width in 320..=WIDTH as u32 {
+                    // The preview has a 24-point margin on both sides.
+                    rt.set_viewport((width as f32 + 48., 600.), scale);
+                    rt.step_headless(0.);
+                    let [left, _, panel, _] = rt.presented("quick-search").unwrap().0;
+                    assert_eq!(panel, width as f32, "{lang} {scale}");
+                    let [x, _, w, _] = rt.presented("quick-does").unwrap().0;
+                    let all = rt.elements();
+                    let line = |text| {
+                        all.iter()
+                            .find(|e| e.text.as_deref() == Some(text))
+                            .unwrap()
+                            .rect
+                    };
+                    let [tx, ty, tw, _] = line(tr!("Liked videos"));
+                    let [ex, ey, ew, _] = line(error);
+                    assert!(
+                        tw >= 48. && tx + tw <= x,
+                        "{lang} {scale} {width}: title {tw}"
+                    );
+                    assert!(
+                        ex == tx && ey > ty && ew > 0. && ex + ew <= x,
+                        "{lang} {scale} {width}: error"
+                    );
+                    assert!(x + w <= left + panel, "{lang} {scale} {width}: commands");
+                    if panel == WIDTH {
+                        assert!(offers(&rt));
+                    }
                 }
             }
         }

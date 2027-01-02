@@ -508,21 +508,6 @@ fn option<T: Target>(input: &Input, look: &Look, i: usize, name: &str, height: f
     }
 }
 
-/// Keep the queue message whole. On a tight row the extra actions still have their shortcuts.
-fn full_actions(width: f32, gap: f32, tag: Option<&str>, verb: Option<&str>) -> bool {
-    if width < 392. {
-        return false;
-    }
-    let (Some(tag), Some(verb)) = (tag, verb) else {
-        return true;
-    };
-    let label = rune::text::measure(tag, &[], Type::Label.style(), None).0;
-    let action = rune::text::measure(verb, &[], Type::Button.style(), None).0;
-    // Two row buttons, divider, gap and Return key.
-    let tools = 2. * 32. + 21. + 9. + 30.;
-    TEXT + 2. * gap + label + tools + action + PAD + INSET <= width
-}
-
 /// What Enter does with the choice, and its other two buttons.
 fn actions<T: Target>(
     look: &Look,
@@ -835,7 +820,7 @@ pub(super) fn render<T: Target>(
         let first = i == 0 && *status == Status::Results;
         let side = if first { 48. } else { 40. };
         let name = name(&result.item);
-        let subtitle = crate::search::result_subtitle(result);
+        let mut subtitle = crate::search::result_subtitle(result);
         let style = if first {
             manrope(18., 700., 23., -0.01)
         } else {
@@ -850,19 +835,24 @@ pub(super) fn render<T: Target>(
         } else {
             None
         };
-        let tag = input.tags[i].map(|tag| i18n::text("", tag));
+        let mut tag = None;
         let mut says = match does {
             Some(does) => format!("{name}, {subtitle}, {does}"),
             None => format!("{name}, {subtitle}"),
         };
-        if let Some(tag) = tag {
-            says = format!("{says}, {tag}");
+        if let Some(status) = input.tags[i] {
+            let text = i18n::text("", status);
+            says = format!("{says}, {text}");
+            if status == super::picks::LOAD_FAILED {
+                subtitle = text.into();
+            } else {
+                tag = Some(text);
+            }
         }
-        let gap = TEXT - MARK - side * 0.5;
         let mut item = option::<T>(input, look, i, &says, h)
             .description(shown.guest.unwrap_or_default())
             .pl(MARK - INSET - side * 0.5)
-            .gap(gap)
+            .gap(TEXT - MARK - side * 0.5)
             .child(cover(look, i, &result.item, side))
             .child(
                 col()
@@ -880,15 +870,8 @@ pub(super) fn render<T: Target>(
             item = item.child(tag.shrink_by(0.));
         }
         if selected {
-            let guest = shown.guest.is_some();
-            let verb = if !guest {
-                Some(tr!("Play"))
-            } else if opens {
-                Some(tr!("Open"))
-            } else {
-                None
-            };
-            let wide = full_actions(width, gap, tag, verb);
+            let (wide, guest) = (width >= 392., shown.guest.is_some());
+            let verb = if guest { does } else { Some(tr!("Play")) };
             let next = wide && !guest;
             let open = wide && !opens;
             if verb.is_some() || next || open {
