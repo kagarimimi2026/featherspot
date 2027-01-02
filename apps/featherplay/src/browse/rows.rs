@@ -126,6 +126,17 @@ pub(crate) enum Song {
     Stats(u64, usize),
 }
 
+pub(super) fn slot_key(s: &State, generation: u64, group: usize, index: usize) -> String {
+    // Load more changes the generation but keeps the episodes mounted.
+    // Reversing the order can put a different episode at the same index.
+    if s.browse.content.podcast
+        && let Some(track) = s.browse_song(group, index)
+    {
+        return format!("show-{}-{group}-{index}-{}", s.browse.visit, track.id.0);
+    }
+    format!("{generation}-{group}-{index}")
+}
+
 impl Song {
     fn playing<'a>(self, s: &'a State, track: &Track) -> Option<&'a crate::playing::Seen> {
         crate::playing::song(s, track).filter(|_| match self {
@@ -134,9 +145,9 @@ impl Song {
         })
     }
 
-    fn slot(self) -> String {
+    fn slot(self, s: &State) -> String {
         match self {
-            Self::Browse(p) => format!("{}-{}-{}", p.generation, p.group, p.index),
+            Self::Browse(p) => slot_key(s, p.generation, p.group, p.index),
             Self::Stats(g, i) => format!("stats-{g}-{i}"),
             Self::History(g, i) => format!("day-{g}-{i}"),
         }
@@ -160,7 +171,7 @@ impl Song {
                 parts::menu::focused(
                     tx,
                     &crate::scene::list(s),
-                    Some(self.slot()),
+                    Some(self.slot(s)),
                     move |s, tx, _| {
                         if play {
                             self.activate(s, Action::Play);
@@ -317,20 +328,7 @@ pub(super) fn list(s: &State, group: usize, n: usize, tracks: bool, width: f32) 
     // including duplicates. New pages only append to that underlying order.
     let key = move |s: &State, slot: usize| {
         let index = s.browse.order.index(slot).unwrap_or(slot);
-        // Load more starts a new request on the same visit. Keep those
-        // rows mounted, but recognise a different episode at this index
-        // when the service sends back the opposite order.
-        let b = &s.browse;
-        if b.content.podcast
-            && let Some(track) = b
-                .content
-                .groups
-                .get(group)
-                .and_then(|g| g.rows.tracks()?.get(index))
-        {
-            return format!("show-{}-{group}-{index}-{}", b.visit, track.id.0);
-        }
-        format!("{generation}-{group}-{index}")
+        slot_key(s, generation, group, index)
     };
     let cell = move |s: &State, slot: usize, size: f32| {
         let b = &s.browse;

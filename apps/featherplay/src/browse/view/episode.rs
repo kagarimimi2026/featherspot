@@ -205,7 +205,7 @@ pub(super) fn focus(s: &mut State, tx: &mut Tx) {
             None => (first < len).then_some(first),
         };
         if let Some(index) = next {
-            tx.scroll_into_view(format!("{}-0-{index}", b.generation));
+            tx.scroll_into_view(rows::slot_key(s, b.generation, 0, index));
             tx.focus_when_shown(format!("browse-row-0-{index}"), ring);
             return;
         }
