@@ -369,6 +369,7 @@ impl Displayed {
             && (frame.layout, frame.large) == (old.layout, old.large)
             && (frame.pinned, frame.offered) == (old.pinned, old.offered)
             && (frame.below, frame.away) == (old.below, old.away)
+            && frame.volume_output == old.volume_output
             && (&frame.why, frame.volume) == (&old.why, old.volume)
             && (&frame.why_order, frame.order) == (&old.why_order, old.order)
             && frame.stage == old.stage
@@ -781,6 +782,7 @@ pub(crate) fn tick(s: &mut State) {
         if shown.frame.why.is_some() {
             panel.moves.seek.let_go();
         }
+        panel.moves.volume.output(shown.frame.volume_output);
         panel.moves.clock = Clock {
             since: tx.clock() - shown.at.elapsed().as_secs_f64(),
             ..shown.clock()

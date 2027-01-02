@@ -345,6 +345,7 @@ struct Frame {
     why_order: Option<String>,
     /// The level, and whether it is off.
     volume: (f32, bool),
+    volume_output: u64,
     /// Where the song came from: 1 from the right, -1 from the left.
     side: f32,
     /// Time left until the words can enter after a quick second skip.
@@ -396,6 +397,7 @@ impl Frame {
             order: order(s),
             why_order: controls::why_order(s),
             volume: controls::volume_shows(s),
+            volume_output: s.controls.volume_output,
             side: s.controls.names.from,
             lyrics_delay: (s.controls.names.due - s.clock).max(0.),
             pinned: s.mini.pinned,
@@ -420,6 +422,9 @@ impl Frame {
     /// An overlay command can wait behind a player or account notification.
     #[cfg(any(not(feature = "probe"), test))]
     fn accepts(&self, s: &State, command: Command) -> bool {
+        if let Command::Volume(_) = command {
+            return self.volume_output == s.controls.volume_output;
+        }
         if matches!(
             command,
             Command::Close
@@ -428,7 +433,6 @@ impl Frame {
                 | Command::Show
                 | Command::ShowLyrics
                 | Command::Expand
-                | Command::Volume(_)
         ) {
             return true;
         }
@@ -538,6 +542,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let picture = picture(s);
     let open = is_open(s);
     let moves = &mut s.mini.moves;
+    moves.volume.output(frame.volume_output);
     moves.clock = crate::ui::small::Clock {
         ms: frame.position as f64,
         since: tx.clock(),
@@ -1199,6 +1204,50 @@ mod tests {
             }
         }
         assert!(unexpected.is_empty(), "{unexpected:?}");
+    }
+
+    #[test]
+    fn losing_a_speaker_during_a_mini_drag_never_sets_the_pc_volume() {
+        use featherplay_controller::controller::{SpeakerOutput, SpeakersState, UiEvent};
+
+        let _scope = rune::tooling::HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("still-mini-player", true).unwrap();
+        let output = |output| {
+            UiEvent::Speakers(SpeakersState {
+                output,
+                searching: false,
+                speakers: Vec::new(),
+            })
+        };
+        s.event(output(SpeakerOutput::Playing {
+            id: "tv".into(),
+            name: "Kitchen".into(),
+            volume: None,
+        }));
+        s.player.as_mut().unwrap().volume = 0.9;
+        let mut rt = runtime(s);
+        rt.update(|s, tx| s.mini.moves.volume.show(tx.clock()));
+        rt.frame(0.5);
+        let (x, y) = rt.find("mini-level").unwrap();
+        rt.pointer_down(x, y);
+        rt.frame(0.);
+        assert!(rt.state.mini.moves.volume.slide.held());
+        let shown = Frame::new(&rt.state, None);
+        let mut actions = rt.state.transport.capture_actions();
+        rt.update(move |s, _| {
+            s.event(output(SpeakerOutput::ThisPc));
+            s.player.as_mut().unwrap().volume = 0.15;
+            shown.apply_posted(s, Command::Volume(Turned::Set(0.8)));
+        });
+        rt.frame(0.);
+        assert!(!rt.state.mini.moves.volume.slide.held());
+        controls::turn_volume(&mut rt.state, Turned::Cancel);
+        rt.pointer_move(x, y - 10.);
+        rt.key(Key::Escape.into());
+        rt.pointer_up(x, y - 10.);
+        rt.frame(0.);
+        assert_eq!(rt.state.player.as_ref().unwrap().volume, 0.15);
+        assert!(actions.try_recv().is_err());
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub(super) struct Volume {
     pub slide: Slide,
     /// What is left of a wheel's turn, less than one step.
     turned: f32,
+    output: u64,
     level: Trail,
     off: Swell,
     taken: Swell,
@@ -96,6 +97,14 @@ impl Volume {
         self.until = 0.;
         self.over = [false; 2];
         [was, self.slide.let_go()]
+    }
+
+    pub(super) fn output(&mut self, output: u64) {
+        if self.output != output {
+            self.slide.let_go();
+            self.turned = 0.;
+            self.output = output;
+        }
     }
 
     /// Move everything on. Whether the view changed.

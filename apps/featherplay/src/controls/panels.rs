@@ -230,6 +230,9 @@ pub(super) fn speakers_changed(s: &mut State, next: &SpeakersState) {
     let old = s.controls.speakers.as_ref().map(|state| &state.output);
     if old.and_then(active) != active(&next.output) {
         // A gesture or saved mute level for one output must not change another.
+        s.controls.volume_output = s.controls.volume_output.wrapping_add(1);
+        s.controls.far_drag = None;
+        s.wheel.stop_volume();
         s.controls.volume_drag = None;
         s.controls.volume.let_go();
         s.controls.more_volume.let_go();

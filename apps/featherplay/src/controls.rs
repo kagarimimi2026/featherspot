@@ -121,6 +121,8 @@ pub(crate) struct Controls {
     volume_drag: Option<sliders::Before>,
     /// The same for a drag in another window of the app.
     far_drag: Option<sliders::Before>,
+    /// Identifies the output even after a switch away and back between frames.
+    pub(crate) volume_output: u64,
     volume_wake: Option<f64>,
     unmuted: Option<f32>,
     /// Off by Mute, rather than turned down to nothing.
