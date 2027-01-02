@@ -54,6 +54,7 @@ Notable changes to featherplay, newest first. The format follows
 - Opening more replies than the discussion can hold leaves the other comments, votes and drafts available.
 - Opening a link from **Comments** keeps the window responsive and tells you if the browser couldn’t open it.
 - **Choose other lyrics** tells you when it can’t search LRCLIB while offline.
+- **Try again** on episode notes reconnects after automatic retries have stopped.
 
 ## [0.14.2] - 2027-01-02
 
