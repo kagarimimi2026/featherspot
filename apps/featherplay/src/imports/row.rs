@@ -425,7 +425,9 @@ fn traveller(s: &State, at: usize, one: usize, card: &Card, wide: f32) -> Option
     let (column, long) = columns(s);
     let by = say(&by(s, track), Type::SecondLine, look.ink2).live_opacity(&quick);
     let item = page::item(s, at)?;
-    let second = second(s, item, &offers, one).absolute(0., 0.).w_full();
+    let second = second(s, item, &offers, one, card.hand.found.is_some())
+        .absolute(0., 0.)
+        .w_full();
     let by = el().w_full().child(by).child(second.live_opacity(&slow));
     Some(
         row()
@@ -444,15 +446,9 @@ fn traveller(s: &State, at: usize, one: usize, card: &Card, wide: f32) -> Option
 }
 
 /// Begins with the one word that matters. The rest is quiet.
-fn second(s: &State, item: &Item, offers: &[Offer], one: usize) -> El {
+fn second(s: &State, item: &Item, offers: &[Offer], one: usize, own: bool) -> El {
     let look = &s.look;
     let offer = &offers[one];
-    let own = s
-        .imports
-        .page
-        .cards
-        .iter()
-        .any(|card| card.hand.found.is_some());
     let mark = words::mark(offer);
     let closest = (!own && one == 0 && words::closest(&item.song, offers)).then(|| tr!("Closest"));
     let first = [closest, mark]
@@ -510,7 +506,7 @@ fn answers(
     let mut list = col().gap(APART).mx(-OUT);
     for one in 0..shown.len() {
         let gone = travels == Some(one);
-        list = list.child(answer(s, at, item, &shown, one, gone));
+        list = list.child(answer(s, card, item, &shown, one, gone));
     }
     // Another set of answers comes in its place.
     let set = card.hand.found.is_some();
@@ -626,15 +622,12 @@ fn look_for(s: &mut State, at: usize) {
     }
 }
 
-fn answer(s: &State, at: usize, item: &Item, offers: &[Offer], one: usize, gone: bool) -> El {
+fn answer(s: &State, card: &Card, item: &Item, offers: &[Offer], one: usize, gone: bool) -> El {
+    let at = card.at;
     let look_of = &s.look;
     let offer = &offers[one];
     let track = &offer.track;
-    let own = s
-        .imports
-        .page
-        .card(at)
-        .is_some_and(|card| card.hand.found.is_some());
+    let own = card.hand.found.is_some();
     let on = !item.unconfirmed()
         && (!own && item.one() == Some(one)
             || own && item.track().is_some_and(|chosen| chosen.id == track.id));
@@ -670,7 +663,7 @@ fn answer(s: &State, at: usize, item: &Item, offers: &[Offer], one: usize, gone:
         .min_w(0.)
         .py(9.)
         .child(title)
-        .child(second(s, item, offers, one));
+        .child(second(s, item, offers, one, own));
     // The length matters more when nothing else tells them apart.
     let apart = apart.map(|apart| {
         let (style, ink) = if words::mark(offer).is_some() {

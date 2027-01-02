@@ -50,3 +50,18 @@ fn closing_a_search_keeps_the_unchosen_answer_out_of_the_row() {
     });
     assert!(!outside, "the manual answer moved into the matched row");
 }
+
+#[test]
+fn the_next_card_shows_closest_while_a_manual_search_closes() {
+    let _scope = HeadlessScopeGuard::enter();
+    let folder = tempfile::tempdir().unwrap();
+    let mut rt = manual_search(folder.path());
+    rt.update(|s, tx| page::show(s, 2, tx));
+    rt.frame(0.02);
+    assert_eq!(rt.state.imports.page.cards.len(), 2);
+    assert!(
+        rt.elements().iter().any(|e| {
+            e.path.contains("import-pick-2-0/") && e.text.as_deref() == Some("Closest")
+        })
+    );
+}
