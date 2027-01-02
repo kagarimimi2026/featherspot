@@ -214,20 +214,32 @@ pub(crate) fn after_news(s: &State) {
 /// A button or a row that can come to be for something else while the pointer is down on it,
 /// such as the place of the next song. The press is for what it was for when it began, or for
 /// nothing. A key acts at once, and the focus stays on the place.
-pub(crate) trait Aimed {
-    fn on_aimed_press<T: Hash>(
-        self,
-        what: impl Fn(&State) -> T + 'static,
-        act: impl Fn(&mut State, &mut Tx) + 'static,
-    ) -> El;
-}
-
-impl Aimed for El {
+pub(crate) trait Aimed: Sized {
     fn on_aimed_press<T: Hash>(
         self,
         what: impl Fn(&State) -> T + 'static,
         act: impl Fn(&mut State, &mut Tx) + 'static,
     ) -> El {
+        let (el, aimed) = self.aim(what);
+        el.on_press(move |s: &mut State, tx: &mut Tx| {
+            if aimed(s, tx) {
+                act(s, tx);
+            }
+        })
+    }
+
+    /// A row with separate click and double-click handlers shares one target.
+    fn aim<T: Hash>(
+        self,
+        what: impl Fn(&State) -> T + 'static,
+    ) -> (El, impl Fn(&State, &Tx) -> bool + Clone + 'static);
+}
+
+impl Aimed for El {
+    fn aim<T: Hash>(
+        self,
+        what: impl Fn(&State) -> T + 'static,
+    ) -> (El, impl Fn(&State, &Tx) -> bool + Clone + 'static) {
         let what: Rc<What> = Rc::new(move |s| {
             let mut hash = DefaultHasher::new();
             what(s).hash(&mut hash);
@@ -245,7 +257,7 @@ impl Aimed for El {
         }
         let begins = what.clone();
         // Others may want to know of the same press, such as what reads a page ahead.
-        self.chain_on_pressing_change_handler(BoolHandler::new(
+        let el = self.chain_on_pressing_change_handler(BoolHandler::new(
             move |s: &mut State, pressed, tx: &mut Tx| {
                 tx.live_only();
                 if pressed {
@@ -256,11 +268,9 @@ impl Aimed for El {
                     s.presses.aimed.set(Some(aimed));
                 }
             },
-        ))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            if tx.press_point().is_none() || s.presses.aimed.get() == Some(what(s)) {
-                act(s, tx);
-            }
+        ));
+        (el, move |s: &State, tx: &Tx| {
+            tx.press_point().is_none() || s.presses.aimed.get() == Some(what(s))
         })
     }
 }

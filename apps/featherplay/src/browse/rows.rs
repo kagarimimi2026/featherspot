@@ -899,18 +899,8 @@ fn page_song(s: &State, track: &Track, width: f32, pick: Pick) -> El {
     .press_fill(s.theme.pressed())
     .on_secondary_press(crate::menus::opener::secondary(move |s| {
         pick.activate(s, Action::Menu)
-    }))
-    .on_double_press(move |s: &mut State| pick.activate(s, Action::Play));
-    // Dragging sets the first press action. Selection comes after it.
-    tile = song.lifts(s, tile);
-    if selectable {
-        let act = move |s: &mut State, tx: &mut Tx| {
-            if s.browse.current(pick) {
-                crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
-            }
-        };
-        tile = tile.on_aimed_press(move |s| song.at(s), act);
-    }
+    }));
+    tile = song.presses(s, tile, selectable, false);
     if s.theme.hover_held {
         tile = tile
             .hover_passes_below()
@@ -1261,6 +1251,33 @@ impl Song {
         Some(Carry::new(song, source, Lifted::Elsewhere))
     }
 
+    fn presses(self, s: &State, tile: El, playlist: bool, library: bool) -> El {
+        // Dragging sets the first press action. Selection comes after it.
+        let (tile, aimed) = self.lifts(s, tile).aim(move |s| self.at(s));
+        let play = aimed.clone();
+        let tile = tile.on_double_press(move |s: &mut State, tx: &mut Tx| {
+            if play(s, tx) {
+                self.activate(s, Action::Play);
+            }
+        });
+        let Self::Browse(pick) = self else {
+            return tile;
+        };
+        if !playlist && !library {
+            return tile;
+        }
+        tile.on_press(move |s: &mut State, tx: &mut Tx| {
+            if !aimed(s, tx) || !s.browse.current(pick) {
+                return;
+            }
+            if playlist {
+                crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
+            } else {
+                super::view::pick_song(s, pick.index, tx);
+            }
+        })
+    }
+
     /// Its row can be dragged onto a playlist, and in one with an order of the
     /// person's own to another place.
     fn lifts(self, s: &State, tile: El) -> El {
@@ -1309,24 +1326,11 @@ impl Song {
             .press_fill(t.pressed())
             .on_secondary_press(crate::menus::opener::secondary(move |s| {
                 pick.activate(s, Action::Menu)
-            }))
-            .on_double_press(move |s: &mut State| pick.activate(s, Action::Play));
-        tile = self.lifts(s, tile);
-        if let Some(pick) = selectable.or(shelved) {
-            tile = tile.a11y_selected(selected).on_aimed_press(
-                move |s| self.at(s),
-                move |s: &mut State, tx: &mut Tx| {
-                    if !s.browse.current(pick) {
-                        return;
-                    }
-                    if selectable.is_some() {
-                        crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
-                    } else {
-                        super::view::pick_song(s, pick.index, tx);
-                    }
-                },
-            );
+            }));
+        if selectable.is_some() || shelved.is_some() {
+            tile = tile.a11y_selected(selected);
         }
+        tile = self.presses(s, tile, selectable.is_some(), shelved.is_some());
         tile = tile.focusable(true).focus_ring(2., 2., s.look.ink);
         tile = self.keys(tile, key, selectable.is_some());
         // A descendant button owns its own press. Keep the whole row lit over

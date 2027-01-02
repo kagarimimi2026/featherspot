@@ -677,13 +677,24 @@ mod tests {
     #[test]
     fn a_held_library_press_cannot_transfer_to_a_different_song() {
         let _scope = HeadlessScopeGuard::enter();
-        for part in ["track", "menu", "row"] {
+        for (part, double) in [
+            ("track", false),
+            ("menu", false),
+            ("row", false),
+            ("row", true),
+        ] {
             let mut rt = opened("songs");
             let mut sent = rt.state.transport.capture_actions();
             let key = format!("browse-{part}-0-1");
             let (x, y) = rt.find(&key).unwrap();
             rt.pointer_move(x, y);
             rt.frame(0.25);
+            if double {
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(0.05);
+                assert!(rt.state.browse.shelf.picks.any());
+            }
             rt.pointer_down(x, y);
             rt.update(|s, _| {
                 let crate::browse::Rows::Tracks(tracks) = &mut s.browse.content.groups[0].rows
@@ -698,7 +709,11 @@ mod tests {
             rt.frame(0.);
             assert!(!menus::popup_open(&rt.state), "{part} opened the next menu");
             assert!(
-                !rt.state.browse.shelf.picks.any(),
+                if double {
+                    !song_picked(&rt.state, 1)
+                } else {
+                    !rt.state.browse.shelf.picks.any()
+                },
                 "{part} picked the next row"
             );
             assert!(

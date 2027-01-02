@@ -58,7 +58,7 @@ fn 160 apps/featherplay/src/browse/podcasts.rs read_page
 fn 107 apps/featherplay/src/browse/rows.rs card
 fn 236 apps/featherplay/src/browse/rows.rs impl Song::view
 fn 107 apps/featherplay/src/browse/rows.rs list
-fn 217 apps/featherplay/src/browse/rows.rs page_song
+fn 207 apps/featherplay/src/browse/rows.rs page_song
 fn 137 apps/featherplay/src/browse/rows.rs shelf
 fn 126 apps/featherplay/src/browse/rows.rs tests::playlist_hover_reveals_tools_and_only_a_cover_hover_veils_the_art
 fn 101 apps/featherplay/src/browse/rows.rs tests::song_gestures
