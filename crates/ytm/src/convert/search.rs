@@ -265,7 +265,9 @@ pub fn search_suggestions(raw: &str) -> Result<SearchSuggestions, ApiError> {
         },
         |a, b| match (&a.item, &b.item) {
             (HomeItem::Track(x), HomeItem::Track(y)) => same_song_edition(x, y),
-            (HomeItem::Album(x), HomeItem::Album(y)) => same_album_edition(x, y),
+            (HomeItem::Album(x), HomeItem::Album(y)) => {
+                a.kind() == b.kind() && same_album_edition(x, y)
+            }
             _ => false,
         },
     );

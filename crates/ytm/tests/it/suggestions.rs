@@ -160,6 +160,36 @@ fn an_album_result_opens_the_album() {
 }
 
 #[test]
+fn a_translated_single_cannot_move_ahead_of_an_album_in_suggestions() {
+    let release = |id: &str, kind: &str| {
+        json!({"musicResponsiveListItemRenderer":{
+            "navigationEndpoint": browse(id, "MUSIC_PAGE_TYPE_ALBUM"),
+            "flexColumns": [
+                column(json!([{"text":"Homework"}])),
+                column(json!([{"text":kind}, {"text":" • "}, {"text":"Daft Punk"}]))
+            ]
+        }})
+    };
+    for (kind, first) in [
+        ("Singolo", "clean"),
+        ("Single", "clean"),
+        ("Album", "explicit"),
+    ] {
+        let mut twin = release("explicit", kind);
+        twin["musicResponsiveListItemRenderer"]["badges"] =
+            json!([crate::convert::explicit_badge()]);
+        let raw = reply(vec![], vec![release("clean", "Album"), twin]);
+        let got = convert::search_suggestions(&raw).unwrap();
+        assert_eq!(got.results.len(), 2);
+        assert!(
+            matches!(&got.results[0].item, HomeItem::Album(a) if a.id.0 == first),
+            "{kind}: {:?}",
+            got.results
+        );
+    }
+}
+
+#[test]
 fn a_playlist_result_opens_the_playlist() {
     let raw = reply(
         vec![],

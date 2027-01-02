@@ -80,7 +80,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Skip explicit songs** now catches marked tracks from **Home**, search suggestions, top results, podcast pages and **Liked videos**.
 - In **All**, albums and singles show their artists even when the names have no link.
 - In **All**, songs and videos keep the right artist when the account language changes.
-- An explicit single no longer jumps ahead of an album with the same title and artist.
+- An explicit single no longer jumps ahead of an album with the same title and artist, even when the service translates the labels.
 - Live broadcasts appear under **Videos** in **All**.
 - Pasting a playlist link to a show saved only on YouTube works before you open **Library**.
 - An empty podcast can still show its title when the episode list is missing.

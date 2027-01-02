@@ -426,7 +426,7 @@ pub(crate) fn playlists_changed(s: &mut State) {
     }
 }
 
-/// The service puts an English kind before the byline. Translate only that
+/// The service puts the kind before the byline. Translate only that
 /// part at display time, also for recent picks saved in another language.
 pub(crate) fn result_subtitle(
     result: &featherplay_ytm::SuggestedResult,
@@ -435,9 +435,7 @@ pub(crate) fn result_subtitle(
     use featherplay_ytm::HomeItem;
 
     let text = result.subtitle.as_str();
-    let kind = text
-        .split_once('•')
-        .map_or(text, |(part, _)| part.trim_end());
+    let kind = result.kind();
     let label = match (&result.item, kind) {
         (HomeItem::Track(_), "Song") => tr!("Song"),
         (HomeItem::Track(_), "Video") => tr!("Video"),
