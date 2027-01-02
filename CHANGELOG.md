@@ -40,6 +40,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 - When a live station ends, the Play button says so just once in its tooltip and to screen readers.
 - On a podcast page, keyboard controls bring an episode back into view, including the first new match after **Load more**.
+- Creating a folder in **Playlists** leaves the **Find** count alone until you save it.
 
 ## [0.14.2] - 2027-01-02
 

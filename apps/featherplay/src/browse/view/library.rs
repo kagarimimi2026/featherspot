@@ -1156,12 +1156,12 @@ fn find(s: &State) -> El {
             Some(shown) => shown.len(),
             None => b.order.sections.iter().map(Vec::len).sum(),
         };
-        let n = if b.tab == Tab::Playlists {
-            b.shelf.grouping.count()
+        let (matching, folders) = if b.tab == Tab::Playlists {
+            b.shelf.grouping.counts()
         } else {
-            0
+            (0, 0)
         };
-        tr!("{} of {}", found + folders::prefix(b, 0), all + n)
+        tr!("{} of {}", found + matching, all + folders)
     });
     let count = found.as_deref();
     let taken = count.map_or(0., |said| crate::ui::figures::wide(said, Type::Time) + 8.);

@@ -17,8 +17,8 @@ pub(super) struct Grouping {
 }
 
 impl Grouping {
-    pub(super) fn count(&self) -> usize {
-        self.data.len()
+    pub(super) fn counts(&self) -> (usize, usize) {
+        (self.tiles.len(), self.data.len())
     }
 }
 

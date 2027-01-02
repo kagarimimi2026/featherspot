@@ -245,6 +245,26 @@ fn creating_with_a_playlist_is_atomic_and_undo_restores_its_original_slot() {
 }
 
 #[test]
+fn an_unsaved_folder_is_not_a_find_result() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = still(crate::probe::start("folders", true).unwrap(), (1100., 900.));
+    click(&mut rt, "library-find");
+    type_key(&mut rt, Key::Text("tram".into()), Mods::NONE);
+    let count = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .find(|t| t.contains(" of "))
+            .unwrap()
+    };
+    let before = count(&rt);
+    click(&mut rt, "library-create");
+    click(&mut rt, "library-new-folder");
+    assert!(rt.find("folder-name").is_some());
+    assert_eq!(count(&rt), before);
+}
+
+#[test]
 fn searching_finds_a_pinned_member_and_sorting_never_writes_its_order() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = still(
