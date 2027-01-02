@@ -401,6 +401,9 @@ fn the_banner_says_where_the_update_is() {
             want
         };
         assert_eq!(status.banner(true), want, "{label}");
+        if want == Banner::Unverified {
+            assert_eq!(status.banner(false), Banner::Unverified, "{label}");
+        }
     }
     // A package's copy: "Install update" once its package is there, and after the click the
     // line says the installer has it. Featherplay doesn't quit, so no "Starting…".

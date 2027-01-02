@@ -647,14 +647,15 @@ impl Status {
         if self.launch_failed {
             return Banner::CannotInstall;
         }
-        if !self.kind.downloads() || !install_on {
-            return Banner::Get;
-        }
-        if self.downloading {
+        let automatic = self.kind.downloads() && install_on;
+        if automatic && self.downloading {
             return Banner::Downloading;
         }
         if self.stamp.unverified(CURRENT) {
             return Banner::Unverified;
+        }
+        if !automatic {
+            return Banner::Get;
         }
         match self.stamp.fetch.as_ref() {
             Some(f) if f.version == newer.version && f.refused => Banner::CannotInstall,

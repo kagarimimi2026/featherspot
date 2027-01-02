@@ -281,18 +281,19 @@ fn finish(s: &mut State, result: Result<Outcome, String>) {
 }
 
 pub(super) fn open_release(s: &mut State, notes: bool) {
-    let status = updates::status();
-    let Some(release) = status.stamp.newer(updates::CURRENT) else {
-        return;
-    };
-    let url = match (status.banner(s.settings.install_updates), notes) {
+    if let Some(url) = release_url(&updates::status(), s.settings.install_updates, notes) {
+        super::services::open(s, url);
+    }
+}
+
+fn release_url(status: &Status, install_on: bool, notes: bool) -> Option<&str> {
+    let release = status.stamp.newer(updates::CURRENT)?;
+    let url = match (status.banner(install_on), notes) {
         (Banner::Unverified, _) => updates::SITE,
         (Banner::Get, false) => release.get_it(status.kind),
         _ => &release.url,
     };
-    if updates::ours(url) || url == updates::SITE {
-        super::services::open(s, url);
-    }
+    (updates::ours(url) || url == updates::SITE).then_some(url)
 }
 
 fn checked(status: &Status, now: u64) -> String {
@@ -628,6 +629,33 @@ mod tests {
                 "age {age}"
             );
             assert_ne!(checked(&status, next), checked(&status, now), "age {age}");
+        }
+    }
+
+    #[test]
+    fn turning_off_downloads_keeps_the_verification_warning_and_website_link() {
+        let version = "99.1.0";
+        let deb = Kind::Package(Package::Deb);
+        let name = deb.update_name(version, std::env::consts::ARCH).unwrap();
+        let mut status = Status::default();
+        status.stamp.latest = Some(updates::Release {
+            version: version.into(),
+            url: format!("https://github.com/candygoogy/featherplay/releases/tag/v{version}"),
+            highlight: None,
+            assets: vec![updates::Asset {
+                url: format!("{}v{version}/{name}", install::DOWNLOADS),
+                name,
+            }],
+        });
+        let now = std::time::SystemTime::now();
+        for kind in [Kind::Installed, deb] {
+            status.kind = kind;
+            status.stamp.fetch_unverified(version, kind, now);
+            for enabled in [true, false] {
+                let link = release_url(&status, enabled, false);
+                assert_eq!(link, Some(updates::SITE), "{kind:?} {enabled}");
+                assert_eq!(status.banner(enabled), Banner::Unverified);
+            }
         }
     }
 }
