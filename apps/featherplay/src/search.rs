@@ -446,11 +446,12 @@ pub(crate) fn result_subtitle(
         (HomeItem::Track(_), "Video") => tr!("Video"),
         (HomeItem::Track(_), "Episode") => tr!("Episode"),
         (HomeItem::Playlist(_), "Podcast") => tr!("Podcast"),
-        (HomeItem::Album(_), "Album") => tr!("Album"),
-        (HomeItem::Album(_), "Single") => tr!("Single"),
+        (HomeItem::Album(a), "Album" | "Single") => {
+            crate::home::album_kind(a.single || kind == "Single")
+        }
         (HomeItem::Album(_), "EP") => tr!("EP"),
         (HomeItem::Artist(_), "Artist") => tr!("Artist"),
-        (HomeItem::Playlist(_), "Playlist") => tr!("Playlist"),
+        (HomeItem::Playlist(p), "Playlist") => crate::home::playlist_kind(&p.id.0),
         _ => return text.into(),
     };
     if label == kind {

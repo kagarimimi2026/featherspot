@@ -18,7 +18,7 @@ pub(crate) use quiet::{
     Trouble, act, again, find_music, music, page as quiet_page, sign_in, try_with,
 };
 pub(crate) use rail::{continue_wheel, poll_rail};
-pub(crate) use shelves::{artwork, captions, cover_url};
+pub(crate) use shelves::{album_kind, artwork, captions, card_kind, cover_url, playlist_kind};
 #[cfg(feature = "probe")]
 pub(crate) use shortcuts::library;
 #[cfg(feature = "probe")]

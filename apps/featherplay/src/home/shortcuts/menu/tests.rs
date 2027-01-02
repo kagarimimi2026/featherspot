@@ -44,6 +44,23 @@ fn single(s: &State) -> AlbumSummary {
 }
 
 #[test]
+fn offline_cards_without_a_byline_still_identify_singles() {
+    use crate::home::quiet::{preview, tests::says, tests::window};
+    let _scope = HeadlessScopeGuard::enter();
+    let rt = window("home", |s| {
+        preview(s, "offline").unwrap();
+        let mut release = single(s);
+        release.artists.clear();
+        library(
+            &mut s.home,
+            &[HomeItem::Album(release)],
+            LibraryList::Albums,
+        );
+    });
+    assert_eq!(says(&rt, "Single"), 1);
+}
+
+#[test]
 fn pinning_a_single_card_keeps_the_artist_and_release_type() {
     let mut s = crate::probe::start("still-home", true).unwrap();
     let release = single(&s);

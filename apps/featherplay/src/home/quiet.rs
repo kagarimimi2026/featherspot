@@ -185,10 +185,10 @@ fn card(s: &State, item: &HomeItem, i: usize, side: f32) -> El {
         _ => Frame::Square,
     };
     let (name, by) = captions(item);
-    let by = match item {
-        _ if !by.is_empty() => by,
-        HomeItem::Album(_) => s.tr("Album"),
-        _ => s.tr("Playlist"),
+    let by = if by.is_empty() {
+        super::card_kind(item)
+    } else {
+        &by
     };
     let source = s.source();
     let menu = {
@@ -206,7 +206,7 @@ fn card(s: &State, item: &HomeItem, i: usize, side: f32) -> El {
         hover_held: s.theme.hover_held,
         frame,
         playing,
-        by: &by,
+        by,
         ..Default::default()
     };
     let cover = artwork(s, item, side, Some(frame.corner(side)));

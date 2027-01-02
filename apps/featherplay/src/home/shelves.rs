@@ -25,6 +25,27 @@ pub(super) fn artists(artists: &[ArtistRef]) -> String {
     subtitle(artists.iter().map(|a| a.name.as_str()))
 }
 
+pub(crate) fn album_kind(single: bool) -> &'static str {
+    if single { tr!("Single") } else { tr!("Album") }
+}
+
+pub(crate) fn playlist_kind(id: &str) -> &'static str {
+    if podcast_playlist(id) {
+        tr!("Podcast")
+    } else {
+        tr!("Playlist")
+    }
+}
+
+pub(crate) fn card_kind(item: &HomeItem) -> &'static str {
+    match item {
+        HomeItem::Album(a) => album_kind(a.single),
+        HomeItem::Playlist(p) => playlist_kind(&p.id.0),
+        HomeItem::Artist(_) => tr!("Artist"),
+        HomeItem::Track(_) => tr!("Song"),
+    }
+}
+
 pub(super) fn playlist_count(podcast: bool, n: u32) -> String {
     if podcast {
         trn!("{n} episode" | "{n} episodes" % n)

@@ -68,6 +68,7 @@ Notable changes to featherplay, newest first. The format follows
 - Pinning an album or single from its own page keeps the same artist and label on **Home**.
 - Podcast shortcuts on **Home** say **Podcast** and count episodes.
 - Lyrics that differ only in capital letters, like “US” and “us”, can show different translations.
+- Singles without a byline say **Single** in an empty library and on **Home** while offline.
 
 ## [0.14.2] - 2027-01-02
 
