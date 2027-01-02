@@ -30,6 +30,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Quick search** no longer says you’re offline when it can’t read a reply from the music service.
 - **Quick search** tells you when it couldn’t load the songs you asked to play next. Later picks keep their place.
 - Unblocking an artist such as Dr. Dre keeps the name together in the message.
+- Pressing **A** on one Library card adds all its songs to the queue, even past 400.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 

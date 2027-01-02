@@ -276,7 +276,7 @@ fn apply(s: &mut State, tx: &mut Tx, card: &Card, pick: &Pick) {
             if s.following() {
                 crate::rooms::blocked_pick(s);
             } else {
-                queue(s, card, pick);
+                queue(s, &card.item, card.source.clone(), pick);
             }
         }
         Pick::Artist(id) => browse::open_place(s, Place::Artist(id.clone())),
@@ -511,6 +511,12 @@ pub(crate) fn many(s: &mut State, source: Arc<Source>, items: Vec<HomeItem>, wha
         crate::rooms::blocked_pick(s);
         return;
     }
+    if what == Many::Enqueue
+        && let [item] = &items[..]
+        && !matches!(item, HomeItem::Track(_))
+    {
+        return queue(s, item, source, &Pick::Enqueue);
+    }
     let name = match &items[..] {
         [one] => Some(home::captions(one).0),
         _ => None,
@@ -569,13 +575,13 @@ pub(crate) fn many(s: &mut State, source: Arc<Source>, items: Vec<HomeItem>, wha
     });
 }
 
-fn queue(s: &State, card: &Card, pick: &Pick) {
+fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: &Pick) {
     let next = matches!(pick, Pick::Next);
     let radio = matches!(pick, Pick::Radio);
-    let source = card.source.clone();
+    let origin = source.clone();
     let login = s.source();
     let queue = s.transport.catalog.play_id();
-    let (title, failure) = match &card.item {
+    let (title, failure) = match item {
         HomeItem::Album(a) => (plain(&a.title), /* tr */ "Couldn't load the album."),
         HomeItem::Artist(a) => (plain(&a.name), /* tr */ "Couldn't load the artist."),
         HomeItem::Playlist(p) => (
@@ -598,7 +604,7 @@ fn queue(s: &State, card: &Card, pick: &Pick) {
                 s.tell(Message::of(title.clone(), tr!("No songs yet")).glyph(Glyph::Note));
             }
             Ok(tracks) if radio => {
-                artist_radio(s, tracks.into_iter().find(crate::state::radio_seed), source);
+                artist_radio(s, tracks.into_iter().find(crate::state::radio_seed), origin);
             }
             Ok(tracks) => {
                 let edit = if next {
@@ -606,13 +612,12 @@ fn queue(s: &State, card: &Card, pick: &Pick) {
                 } else {
                     QueueAction::Enqueue(tracks)
                 };
-                messages::queue(s, edit, Some(&title), &[], source);
+                messages::queue(s, edit, Some(&title), &[], origin);
             }
             Err(e) => super::failure(s, failure, &e),
         }
     };
-    let source = card.source.clone();
-    match &card.item {
+    match item {
         HomeItem::Album(a) => {
             let id = a.id.clone();
             super::request(

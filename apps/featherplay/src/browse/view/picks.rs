@@ -693,6 +693,28 @@ mod tests {
     }
 
     #[test]
+    fn a_on_a_focused_playlist_adds_every_song() {
+        use featherplay_controller::controller::QueueAction;
+        let _scope = HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("library", true).unwrap();
+        let f = s.transport.catalog.fixtures().unwrap();
+        let song = f.radio().unwrap().remove(0);
+        f.answer_liked_videos(Ok(vec![song; 401]));
+        let id = featherplay_ytm::convert::LIKED_VIDEOS;
+        let mut list = f.library_playlists().unwrap().remove(0);
+        list.id.0 = id.into();
+        crate::browse::synced(&mut s, |items| *items = vec![HomeItem::Playlist(list)]);
+        let mut sent = s.transport.capture_actions();
+        let reply = s.hold_reply(|s| enqueue(s, id, &mut Tx::default()));
+        reply(&mut s);
+        let PlayerAction::QueueFrom(QueueAction::Enqueue(songs), ..) = sent.try_recv().unwrap()
+        else {
+            panic!("missing queue edit");
+        };
+        assert_eq!(songs.len(), 401);
+    }
+
+    #[test]
     fn a_library_card_behind_the_bar_takes_no_command() {
         let _scope = HeadlessScopeGuard::enter();
         let mut s = crate::probe::start("library", true).unwrap();
