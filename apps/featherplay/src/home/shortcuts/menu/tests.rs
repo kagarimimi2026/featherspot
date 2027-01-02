@@ -37,6 +37,42 @@ fn owned() -> Runtime<State> {
     rt
 }
 
+fn single(s: &State) -> AlbumSummary {
+    let fixtures = s.transport.catalog.fixtures().unwrap();
+    let albums = fixtures.library_albums().unwrap();
+    albums.into_iter().find(|a| a.single).unwrap()
+}
+
+#[test]
+fn pinning_a_single_card_keeps_the_artist_and_release_type() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let release = single(&s);
+    let expected = format!("Single · {}", release.artists[0].name);
+    pin_card(&mut s, &HomeItem::Album(release), true);
+    assert_eq!(details(&s, 1).1, expected);
+}
+
+#[test]
+fn pinning_a_played_single_from_recent_keeps_its_credit() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    s.settings.sidebar_short = true;
+    s.settings.shortcut_suggestions = true;
+    let release = single(&s);
+    let expected = format!("Single · {}", release.artists[0].name);
+    let fixtures = s.transport.catalog.fixtures().unwrap();
+    let album = fixtures.album(&release.id).unwrap();
+    let place = Place::Album(release.id.clone());
+    opened(&mut s, &HomeItem::Album(release));
+    queue_started(&mut s.home, Some(place.clone()));
+    played(&mut s, place, album.summary.title, &album.tracks[0]);
+    visit(&mut s);
+    let suggested = details(&s, 1).1;
+    let sc = &s.home.shortcuts;
+    let card = sc.card_of(&sc.recent[0]);
+    drops::pin_before(&mut s, &[&card], None);
+    assert_eq!([suggested, details(&s, 1).1], [expected.clone(), expected]);
+}
+
 #[test]
 fn both_album_rating_commands_fit_in_portuguese() {
     let _scope = HeadlessScopeGuard::enter();

@@ -64,6 +64,7 @@ Notable changes to featherplay, newest first. The format follows
 - A background update can no longer restore outdated playback details after a refusal or a change to proxy or DNS settings.
 - Going back to a video with **Prefer song versions** on uses the song’s alternative title and artist for scrobbles and leaves out the video’s SponsorBlock skips.
 - **Past listens** keeps importing older plays from ListenBrainz when a page includes an unreadable entry.
+- Album cards keep the artist in **Shortcuts** and **Recent**, and singles say **Single**.
 
 ## [0.14.2] - 2027-01-02
 

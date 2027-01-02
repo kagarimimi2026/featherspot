@@ -11,7 +11,7 @@ use featherplay_controller::{
     place::Place,
     task,
 };
-use featherplay_core::model::{AlbumId, ArtistId, PlaylistId, Track};
+use featherplay_core::model::{AlbumId, ArtistId, ArtistRef, PlaylistId, Track};
 use featherplay_core::{text::plain, tr, trn};
 use featherplay_store::folders::{AccountFolders, FolderId};
 use featherplay_store::{LibraryCache, LibraryList, SidebarKind};
@@ -102,7 +102,15 @@ impl Entry {
             Kind::Album => HomeItem::Album(AlbumSummary {
                 id: AlbumId(self.id.clone()),
                 title,
-                artists: Vec::new(),
+                // A sidebar drag carries the printed credit, without artist ids.
+                artists: if self.subtitle.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![ArtistRef {
+                        id: None,
+                        name: self.subtitle.clone(),
+                    }]
+                },
                 year: None,
                 thumbnail,
                 single: self.single,
@@ -169,6 +177,9 @@ impl Entry {
             entry.by = p.author.clone().unwrap_or_default();
             entry.web_only = p.web_only;
             entry.owned = p.owned;
+        } else if let HomeItem::Album(a) = item {
+            entry.single = a.single;
+            entry.subtitle = shelves::artists(&a.artists);
         }
         Some(entry)
     }
@@ -638,9 +649,12 @@ pub(crate) fn played(s: &mut State, place: Place, label: String, track: &Track) 
     let known = known.chain(&stored.record.played);
     let mut known = known.filter(|e| e.same(&entry));
     let picture = known.clone().find_map(|e| e.thumbnail.clone());
-    let by = known.find(|e| !e.by.is_empty()).map(|e| e.by.clone());
+    if kind == Kind::Album {
+        entry.single = known.any(|e| e.single);
+    } else if let Some(e) = known.find(|e| !e.by.is_empty()) {
+        entry.by.clone_from(&e.by);
+    }
     entry.thumbnail = picture.or(entry.thumbnail);
-    entry.by = by.unwrap_or_default();
     if kind == Kind::Artist && entry.thumbnail.is_none() {
         let photo = crate::controls::artist_photo(s, &ArtistId(entry.id.clone()));
         entry.thumbnail = photo.map(str::to_owned);
