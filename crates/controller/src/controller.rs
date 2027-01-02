@@ -61,7 +61,6 @@ use featherplay_core::model::{LikeStatus, Track, TrackId};
 use featherplay_core::player::{
     Effect, Input, ListEnd, PlaybackPrefs, Player, SLOW_TICK, Status, StreamInfo, TICK,
 };
-use featherplay_core::scrobble::Alternates;
 use featherplay_core::tr;
 use featherplay_integrations::sponsorblock::{self, Segment};
 use featherplay_integrations::{NowPlaying, UiCommand};
@@ -1242,12 +1241,13 @@ impl Controller {
         if self.segments_later
             && let Some(t) = self.player.queue().current().cloned()
         {
-            self.fetch_segments(&t);
+            self.fetch_segments(self.streams.loaded_track(&t));
         }
         let Some((id, segments)) = &mut self.segments else {
             return;
         };
-        if self.player.queue().current().map(|t| &t.id) != Some(&*id)
+        let current = self.player.queue().current();
+        if current.is_none_or(|t| self.streams.loaded_track(t).id != *id)
             || !matches!(self.player.status(), Status::Playing)
         {
             return;
@@ -1262,14 +1262,6 @@ impl Controller {
             target.as_secs_f64()
         );
         self.input(Input::SeekTo(target));
-    }
-
-    /// The video's own title and first tag from `id`'s stream, for the scrobblers.
-    fn alternates(&self, id: &TrackId) -> Alternates {
-        self.streams
-            .get(id)
-            .map(|s| Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref()))
-            .unwrap_or_default()
     }
 
     /// The stream to load, preload or join on for `id`: not one from a client turned off

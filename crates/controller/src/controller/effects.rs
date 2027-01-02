@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use featherplay_core::model::{Track, TrackId, VideoType};
 use featherplay_core::player::{Effect, Input, Status};
-use featherplay_core::scrobble::eligible;
+use featherplay_core::scrobble::{Alternates, eligible};
 use featherplay_integrations::notify_track;
 
 use super::room_songs::{Waiting, Word};
@@ -146,12 +146,15 @@ impl Controller {
                         notify_track(&np)
                     });
                 }
-                let id = self.player.play_id(&t);
-                if let Some(s) = self.streams.get(&id) {
-                    crate::diagnostics::song_started(s.via.label());
-                }
-                self.fetch_segments(&t);
-                let alt = self.alternates(&t.id);
+                let played = self.streams.loaded_track(&t);
+                let alt = match self.streams.get(&played.id) {
+                    Some(s) => {
+                        crate::diagnostics::song_started(s.via.label());
+                        Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref())
+                    }
+                    None => Alternates::default(),
+                };
+                self.fetch_segments(played);
                 self.scrobblers.now_playing(self.room_songs.named(&t), alt);
                 self.play_started();
                 self.hint_queue();

@@ -344,8 +344,9 @@ impl Controller {
             },
             Msg::Segments(id, result) => {
                 // A lookup can finish after the user disabled skips or changed tracks.
+                let current = self.player.queue().current();
                 if !self.settings.sponsorblock
-                    || self.player.queue().current().map(|t| &t.id) != Some(&id)
+                    || current.is_none_or(|t| self.streams.loaded_track(t).id != id)
                 {
                     return;
                 }

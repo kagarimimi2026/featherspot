@@ -1012,12 +1012,14 @@ impl Scrobblers {
         }
     }
 
+    pub(crate) fn current_alternates(&self, id: &TrackId) -> Option<Alternates> {
+        let (current, alt) = self.current.as_ref()?;
+        (current == id).then(|| alt.clone())
+    }
+
     /// The catalogue's words for the room's song that started last: its now playing.
     pub fn named(&mut self, track: &Track) {
-        if let Some((id, alt)) = &self.current
-            && *id == track.id
-        {
-            let alt = alt.clone();
+        if let Some(alt) = self.current_alternates(&track.id) {
             self.now_playing(track, alt);
         }
     }
@@ -1070,10 +1072,7 @@ impl Scrobblers {
         if !self.is_on() {
             return;
         }
-        let alt = match &self.current {
-            Some((id, alt)) if *id == track.id => alt.clone(),
-            _ => Alternates::default(),
-        };
+        let alt = self.current_alternates(&track.id).unwrap_or_default();
         let Some(s) = self.pending(track, &alt, unix(started)) else {
             log!("not scrobbled: {} has no artist", track.id.0);
             return;
