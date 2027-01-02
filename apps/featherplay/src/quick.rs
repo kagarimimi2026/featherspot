@@ -995,6 +995,8 @@ mod tests {
 
     #[test]
     fn a_failed_pick_takes_back_its_play_next_confirmation() {
+        use featherplay_core::i18n;
+        let _scope = HeadlessScopeGuard::enter();
         let mut s = crate::probe::start("quick-search", true).unwrap();
         let f = s.transport.catalog.fixtures().unwrap();
         f.answer_liked_videos(Err(featherplay_ytm::ApiError::NotFound));
@@ -1005,12 +1007,46 @@ mod tests {
             item: HomeItem::Playlist(list),
             subtitle: "Playlist".into(),
         });
+        s.quick.input.edit.paste("liked");
         publish(&mut s, Rows::answer(music, "liked"));
         let rows = s.quick.input.rows.clone();
         let reply = s.hold_reply(|s| pick(s, rows, 0, How::Next));
         assert_eq!(s.quick.input.tags[0], None);
         reply(&mut s);
         assert_eq!(s.quick.input.tags[0], Some("Couldn't load the songs."));
+        let mut rt = crate::probe::reduced(s, (480., 600.));
+        for lang in std::iter::once("en").chain(i18n::languages().iter().map(|l| l.code)) {
+            assert!(i18n::select(lang));
+            for width in [480., 528., 760.] {
+                rt.set_viewport((width, 600.), 1.);
+                rt.update(|_, _| {});
+                rt.frame(0.);
+                let [left, _, panel, _] = rt.presented("quick-search").unwrap().0;
+                let [x, _, w, _] = rt.presented("quick-does").unwrap().0;
+                let tag = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| e.path.contains("quick-tag") && e.text.is_some())
+                    .unwrap();
+                assert_eq!(
+                    tag.text.as_deref(),
+                    Some(i18n::text("", "Couldn't load the songs."))
+                );
+                assert!(
+                    !tag.text_cut && tag.rect[0] + tag.rect[2] <= x,
+                    "{lang} {width}"
+                );
+                assert!(
+                    x + w <= left + panel,
+                    "{lang} {width}: {} past {}",
+                    x + w,
+                    left + panel
+                );
+                if panel == WIDTH {
+                    assert!(offers(&rt));
+                }
+            }
+        }
     }
 
     #[test]

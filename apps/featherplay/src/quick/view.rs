@@ -508,6 +508,21 @@ fn option<T: Target>(input: &Input, look: &Look, i: usize, name: &str, height: f
     }
 }
 
+/// Keep the queue message whole. On a tight row the extra actions still have their shortcuts.
+fn full_actions(width: f32, gap: f32, tag: Option<&str>, verb: Option<&str>) -> bool {
+    if width < 392. {
+        return false;
+    }
+    let (Some(tag), Some(verb)) = (tag, verb) else {
+        return true;
+    };
+    let label = rune::text::measure(tag, &[], Type::Label.style(), None).0;
+    let action = rune::text::measure(verb, &[], Type::Button.style(), None).0;
+    // Two row buttons, divider, gap and Return key.
+    let tools = 2. * 32. + 21. + 9. + 30.;
+    TEXT + 2. * gap + label + tools + action + PAD + INSET <= width
+}
+
 /// What Enter does with the choice, and its other two buttons.
 fn actions<T: Target>(
     look: &Look,
@@ -843,10 +858,11 @@ pub(super) fn render<T: Target>(
         if let Some(tag) = tag {
             says = format!("{says}, {tag}");
         }
+        let gap = TEXT - MARK - side * 0.5;
         let mut item = option::<T>(input, look, i, &says, h)
             .description(shown.guest.unwrap_or_default())
             .pl(MARK - INSET - side * 0.5)
-            .gap(TEXT - MARK - side * 0.5)
+            .gap(gap)
             .child(cover(look, i, &result.item, side))
             .child(
                 col()
@@ -864,7 +880,7 @@ pub(super) fn render<T: Target>(
             item = item.child(tag.shrink_by(0.));
         }
         if selected {
-            let (wide, guest) = (width >= 392., shown.guest.is_some());
+            let guest = shown.guest.is_some();
             let verb = if !guest {
                 Some(tr!("Play"))
             } else if opens {
@@ -872,6 +888,7 @@ pub(super) fn render<T: Target>(
             } else {
                 None
             };
+            let wide = full_actions(width, gap, tag, verb);
             let next = wide && !guest;
             let open = wide && !opens;
             if verb.is_some() || next || open {

@@ -31,7 +31,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Find podcasts** keeps looking for podcasts when you clear the field, compose text or dismiss suggestions.
 - Recent searches now list **Björk** only once, even if you also searched for **BJÖRK**.
 - **Quick search** no longer says you’re offline when it can’t read a reply from the music service.
-- **Quick search** tells you when it couldn’t load the songs you asked to play next. Later picks keep their place.
+- **Quick search** tells you when it couldn’t load the songs you asked to play next. The message fits in a narrow window and later picks keep their place.
 - Unblocking an artist such as Dr. Dre keeps the name together in the message.
 - Double-clicking a song in **Library** won’t play a different song if the list changes while you click.
 - Pressing **A** on one Library card adds all its songs to the queue, even past 400.
