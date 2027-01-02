@@ -590,9 +590,8 @@ fn with_assets(version: &str, names: &[&str]) -> Release {
     r
 }
 
-/// A release without this machine's setup, or without checksums, is only announced (no
-/// plan). A plan takes the checksums, and their signature if the release has one; unsigned,
-/// it's still a plan, which the download then refuses (`fetch`).
+/// A release without this machine's setup is only announced (no plan). One without
+/// checksums or their signature is still a plan, which the download then refuses (`fetch`).
 #[test]
 fn the_plan_takes_this_machines_setup_its_checksums_and_their_signature() {
     let sums = "SHA256SUMS.txt";
@@ -610,7 +609,7 @@ fn the_plan_takes_this_machines_setup_its_checksums_and_their_signature() {
         (x86_64_image, "linux", "aarch64", None),
         (both_images, "linux", "aarch64", Some((IMAGE_ARM64, None))),
         (both_images, "linux", "x86_64", Some((IMAGE_X64, None))),
-        (&[SETUP_X64], "windows", "x86_64", None),
+        (&[SETUP_X64], "windows", "x86_64", Some((SETUP_X64, None))),
         (
             signed,
             "windows",
@@ -620,7 +619,9 @@ fn the_plan_takes_this_machines_setup_its_checksums_and_their_signature() {
     ] {
         let plan = install::plan(&with_assets("0.2.0", assets), os, arch);
         let got = plan.as_ref().map(|plan| {
-            assert_eq!(plan.sums.name, sums, "{os} {arch} with {assets:?}");
+            let listed = plan.sums.as_ref().map(|a| a.name.as_str());
+            let expected = assets.contains(&sums).then_some(sums);
+            assert_eq!(listed, expected, "{os} {arch} with {assets:?}");
             (
                 plan.setup.name.as_str(),
                 plan.sig.as_ref().map(|a| a.name.as_str()),
@@ -710,7 +711,7 @@ fn a_failed_download_is_retried_after_an_hour_at_most_three_times() {
 }
 
 #[test]
-fn a_checksum_mismatch_is_not_retried() {
+fn a_missing_setup_is_not_retried() {
     let mut s = Stamp::default();
     s.record(Ok(Some(release("0.2.0"))), now());
     s.fetch_tried("0.2.0", Kind::Installed, now(), true);
@@ -735,11 +736,22 @@ fn an_unverified_update_is_checked_again_a_day_later() {
         None,
         "nor on a click"
     );
-    // A signature uploaded late is found at the next day's check, and checked as ever.
-    assert_eq!(
-        s.to_fetch("0.1.0", now() + 25 * HOUR, false),
-        Some(&release("0.2.0"))
+    let day = 24 * HOUR;
+    for at in [now() + day, now() + 2 * day] {
+        assert_eq!(s.to_fetch("0.1.0", at, false), Some(&release("0.2.0")));
+        s.fetch_tried("0.2.0", Kind::Installed, at, false);
+        assert_eq!(s.fetch_due_at("0.1.0"), Some(unix(at + day)));
+    }
+    assert!(s.to_fetch("0.1.0", now() + 30 * day, false).is_some());
+    assert!(
+        s.to_fetch("0.1.0", now() + 3 * day - SECOND, true)
+            .is_none()
     );
+    s.fetch_tried("0.2.0", Kind::Installed, now() + 3 * day, true);
+    assert!(s.to_fetch("0.1.0", now() + 4 * day, false).is_some());
+    assert!(s.unverified("0.1.0"));
+    s.record(Ok(Some(release("0.3.0"))), now() + 4 * day);
+    assert!(!s.unverified("0.1.0"));
 }
 
 #[test]
@@ -837,5 +849,11 @@ fn an_old_stamp_with_fetched_still_loads() {
     assert_eq!((fetch.version.as_str(), fetch.attempts), ("0.2.0", 3));
     assert_eq!(old.to_fetch("0.1.0", now(), false), None);
     assert!(old.to_fetch("0.1.0", now(), true).is_some());
+
+    let mut stamp = old;
+    stamp.fetch_unverified("0.2.0", Kind::Installed, now());
+    stamp.fetch_tried("0.2.0", Kind::Installed, now() + 24 * HOUR, false);
+    stamp.save(&path).unwrap();
+    assert!(Stamp::load(&path).fetch.unwrap().unverified);
     std::fs::remove_dir_all(&dir).unwrap();
 }

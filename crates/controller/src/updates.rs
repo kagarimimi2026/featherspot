@@ -16,9 +16,9 @@
 //!
 //! A newer release shows a toast once per version and a banner at the top of About. The
 //! installed copy, with "Download updates automatically" on, first downloads and checks the
-//! release's setup (`install`); a failed download is tried again an hour later, three times
-//! at most, a setup that doesn't match its checksum never. It then offers "Restart to
-//! update" in the toast and the banner, at every start until it's clicked. If the update
+//! release's setup (`install`). Ordinary failures get up to three attempts an hour apart.
+//! Verification failures are retried daily. A checked setup offers "Restart to update"
+//! in the toast and the banner at every start until it's clicked. If the update
 //! doesn't install (the setup fails silently), the next start says so. A copy Scoop
 //! installed is told the Scoop command instead; Scoop updates it. On Linux a copy that runs
 //! from an AppImage is the installed copy, and the release's AppImage its setup. A copy the
@@ -386,10 +386,8 @@ impl Remote {
         #[cfg(any(test, feature = "update-test-server"))]
         if let Some(base) = &self.files {
             let mut plan = plan;
-            for asset in [&mut plan.setup, &mut plan.sums]
-                .into_iter()
-                .chain(plan.sig.as_mut())
-            {
+            let signed = plan.sums.iter_mut().chain(&mut plan.sig);
+            for asset in signed.chain([&mut plan.setup]) {
                 asset.url = format!("{base}/{}", asset.name);
             }
             return plan;
@@ -576,7 +574,7 @@ pub enum Banner {
     Ready,
     /// B4: the download didn't finish: "Try again".
     DownloadFailed,
-    /// B5: it can't be installed from here (checksum, no setup for this PC, a setup that
+    /// B5: it can't be installed from here (no setup for this PC, a setup that
     /// wouldn't start): "Get it".
     CannotInstall,
     /// B6: the last update didn't install: "Try again" starts the setup once more.
@@ -585,8 +583,7 @@ pub enum Banner {
     Scoop,
     /// B8: "Restart to update" clicked, before featherplay quits.
     Starting,
-    /// B9: the release's checksums weren't signed for it with featherplay's keys: nothing
-    /// downloaded; "Get it" opens the website, not the release page.
+    /// B9: verification failed. "Get it" opens the website.
     Unverified,
     /// B10: a package's copy, its newer package downloaded and checked: "Install update"
     /// hands it to the desktop's installer.
@@ -781,34 +778,7 @@ async fn run_here(
     let path = stamp_path(&cache);
     let now = SystemTime::now();
     let mut stamp = Stamp::load(&path);
-    let mut changed = false;
-    if remote.kind.downloads()
-        && stamp
-            .ready
-            .as_ref()
-            .is_some_and(|r| !remote.kind.accepts(r))
-    {
-        stamp.ready = None;
-        stamp.launched = None;
-        changed = true;
-    }
-    // Older stamps didn't name the file. Keep their signature warning and
-    // cooldown, but let a different package have its own attempt.
-    if remote.kind.downloads()
-        && let Some(fetch) = &mut stamp.fetch
-    {
-        let file = remote
-            .kind
-            .update_name(&fetch.version, std::env::consts::ARCH);
-        if fetch.file != file {
-            if fetch.file.is_none() && fetch.unverified {
-                fetch.file = file;
-            } else {
-                stamp.fetch = None;
-            }
-            changed = true;
-        }
-    }
+    let mut changed = stamp.adapt_to(remote.kind);
     // The last "Restart to update": installed (this is that version or newer) or not.
     if let Some(v) = stamp.launched.clone() {
         if !is_newer(&v, CURRENT) {
@@ -898,22 +868,19 @@ async fn run_here(
                             );
                             stamp
                                 .fetch_tried(&release.version, remote.kind, now, false)
-                                .previously_unverified = false;
+                                .unverified = false;
                             stamp.ready = Some(r);
                             verified = true;
                             downloaded = true;
                         }
-                        Err(FetchError::Unverified(e)) => {
-                            log!(
-                                "update: refusing {}, it couldn't be verified: {e}",
-                                release.version
-                            );
-                            stamp.fetch_unverified(&release.version, remote.kind, now);
-                        }
                         Err(e) => {
                             log!("update download: {e}");
-                            let refused = matches!(e, FetchError::Refused(_));
-                            stamp.fetch_tried(&release.version, remote.kind, now, refused);
+                            if matches!(e, FetchError::Unverified(_)) {
+                                stamp.fetch_unverified(&release.version, remote.kind, now);
+                            } else {
+                                let refused = matches!(e, FetchError::Refused(_));
+                                stamp.fetch_tried(&release.version, remote.kind, now, refused);
+                            }
                         }
                     }
                 }

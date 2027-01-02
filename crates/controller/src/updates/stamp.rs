@@ -13,9 +13,7 @@ use super::{
     is_newer, unix,
 };
 
-/// The download of a newer release's setup: which version, how many times it was tried and
-/// when last, and whether it's refused for good (a checksum that didn't match, no setup for
-/// this PC), because its checksums weren't signed for it with featherplay's keys or not.
+/// Attempts to download one release file, including its last verification failure.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Fetch {
@@ -28,9 +26,20 @@ pub struct Fetch {
     pub refused: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unverified: bool,
-    /// A later failure changes the retry schedule, but leaves the warning in place.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub previously_unverified: bool,
+}
+
+impl Fetch {
+    fn retry_after(&self, manual: bool) -> Option<u64> {
+        if self.unverified {
+            Some(CHECK_EVERY)
+        } else if self.refused {
+            None
+        } else if manual {
+            Some(0)
+        } else {
+            (self.attempts < FETCH_ATTEMPTS).then_some(FETCH_RETRY)
+        }
+    }
 }
 
 /// The last check, kept in the cache.
@@ -90,6 +99,32 @@ impl Stamp {
             stamp.answered = stamp.checked;
         }
         stamp
+    }
+
+    /// Keep only records for this installation. Older stamps lack a filename, so
+    /// apply their verification warning and cooldown to this copy's file.
+    pub(super) fn adapt_to(&mut self, kind: Kind) -> bool {
+        if !kind.downloads() {
+            return false;
+        }
+        let mut changed = false;
+        if self.ready.as_ref().is_some_and(|r| !kind.accepts(r)) {
+            self.ready = None;
+            self.launched = None;
+            changed = true;
+        }
+        if let Some(fetch) = &mut self.fetch {
+            let file = kind.update_name(&fetch.version, std::env::consts::ARCH);
+            if fetch.file != file {
+                if fetch.file.is_none() && fetch.unverified {
+                    fetch.file = file;
+                } else {
+                    self.fetch = None;
+                }
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Written whole or not at all, as every saved file (`write_atomic`).
@@ -166,28 +201,18 @@ impl Stamp {
             .filter(|r| r.version == newer.version && r.signed)
     }
 
-    /// The newer release, if its setup is to be downloaded now: never tried; or tried and
-    /// failed fewer than `FETCH_ATTEMPTS` times, the last over an hour ago; or, asked for by
-    /// a click (`manual`), failed any number of times. Never once it's refused, except one
-    /// refused as unverified: its signature is looked for again a day later, in case it was
-    /// uploaded late (and checked as ever).
+    /// A click can retry a failed download immediately, but verification waits a day.
     pub fn to_fetch(&self, current: &str, now: SystemTime, manual: bool) -> Option<&Release> {
         let newer = self.newer(current)?;
         let Some(f) = self.fetch.as_ref().filter(|f| f.version == newer.version) else {
             return Some(newer);
         };
         let now = unix(now);
-        let waited = |secs| now < f.last || now - f.last >= secs;
-        let again = if f.unverified {
-            waited(CHECK_EVERY)
-        } else {
-            !f.refused && (manual || (f.attempts < FETCH_ATTEMPTS && waited(FETCH_RETRY)))
-        };
-        again.then_some(newer)
+        let wait = f.retry_after(manual)?;
+        (now < f.last || now - f.last >= wait).then_some(newer)
     }
 
-    /// A download of `version`'s setup at `now`, counted whatever came of it; `refused`: it
-    /// can never work.
+    /// Keep a verification warning for this file until a checked download replaces it.
     pub fn fetch_tried(
         &mut self,
         version: &str,
@@ -206,14 +231,10 @@ impl Stamp {
             attempts: previous.map_or(1, |f| f.attempts.saturating_add(1)),
             last: unix(now),
             refused,
-            unverified: false,
-            previously_unverified: previous
-                .is_some_and(|f| f.unverified || f.previously_unverified),
+            unverified: previous.is_some_and(|f| f.unverified),
         })
     }
 
-    /// A download of `version`'s setup at `now` that its checksums' signature refused. It's
-    /// looked at again only a day later (`to_fetch`), and About says why.
     pub fn fetch_unverified(&mut self, version: &str, kind: Kind, now: SystemTime) {
         self.fetch_tried(version, kind, now, true).unverified = true;
     }
@@ -222,18 +243,16 @@ impl Stamp {
     pub fn fetch_due_at(&self, current: &str) -> Option<u64> {
         let newer = self.newer(current)?;
         let f = self.fetch.as_ref().filter(|f| f.version == newer.version)?;
-        let again = !f.refused && f.attempts < FETCH_ATTEMPTS && self.pending(current).is_none();
-        again.then_some(f.last + FETCH_RETRY)
+        let wait = f.retry_after(false)?;
+        self.pending(current)
+            .is_none()
+            .then(|| f.last.saturating_add(wait))
     }
 
-    /// Whether the newer release's setup was refused as unverified (`fetch_unverified`).
     pub fn unverified(&self, current: &str) -> bool {
-        let Some(newer) = self.newer(current) else {
-            return false;
-        };
-        self.fetch.as_ref().is_some_and(|f| {
-            f.version == newer.version && (f.unverified || f.previously_unverified)
-        })
+        self.newer(current)
+            .zip(self.fetch.as_ref())
+            .is_some_and(|(r, f)| f.version == r.version && f.unverified)
     }
 
     /// The version "Restart to update" started whose update didn't install: the setup ran,

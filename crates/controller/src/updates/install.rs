@@ -523,29 +523,27 @@ pub fn verify_sums(
 }
 
 /// What to download for a release: its setup (or AppImage) for this OS and architecture,
-/// its checksums, and their signature, if it has one.
+/// its checksums and their signature. `fetch` refuses a release without either.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub version: String,
     pub setup: Asset,
-    pub sums: Asset,
+    pub sums: Option<Asset>,
     pub sig: Option<Asset>,
 }
 
-/// The release's file for `os` and `arch` (`update_name`) and its `SHA256SUMS.txt`, if it
-/// has both. A missing signature is still a plan: `fetch` refuses it, and says so.
+/// The release's file for `os` and `arch` (`update_name`), if it has one.
 pub fn plan(release: &Release, os: &str, arch: &str) -> Option<Plan> {
     plan_named(release, &update_name(os, &release.version, arch)?)
 }
 
-/// The release's file `name` (a setup, an AppImage or a package) and its checksums, if it
-/// has both.
+/// The release's file `name` (a setup, an AppImage or a package), if it has one.
 pub fn plan_named(release: &Release, name: &str) -> Option<Plan> {
     let find = |name: &str| release.assets.iter().find(|a| a.name == name).cloned();
     Some(Plan {
         version: release.version.clone(),
         setup: find(name)?,
-        sums: find(SUMS)?,
+        sums: find(SUMS),
         sig: find(SUMS_SIG),
     })
 }
@@ -656,22 +654,22 @@ fn redirect_target(url: &reqwest::Url) -> bool {
             || url.host_str().is_some_and(|h| h.ends_with(ASSET_DOMAIN)))
 }
 
-/// Why a download gave no setup: `Refused` is final for that release (a checksum that
-/// doesn't match, a file the checksums don't list, a URL off the project's releases, a
-/// version that isn't newer); `Unverified` too (checksums not signed for it with
-/// featherplay's keys); `Failed` may work later (the network, the disk).
+/// Refuse an ineligible release, recheck unverified files daily, and retry
+/// network and disk failures on the ordinary download schedule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FetchError {
     Refused(String),
-    Unverified(SignatureError),
+    Unverified(String),
     Failed(String),
 }
+
+use FetchError::{Failed, Refused, Unverified};
 
 impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FetchError::Refused(e) | FetchError::Failed(e) => f.write_str(e),
-            FetchError::Unverified(e) => write!(f, "not verified: {e}"),
+            Refused(e) | Failed(e) => f.write_str(e),
+            Unverified(e) => write!(f, "not verified: {e}"),
         }
     }
 }
@@ -686,7 +684,6 @@ pub async fn fetch(
     origin: &Origin,
     keys: &Keys,
 ) -> Result<Ready, FetchError> {
-    use FetchError::{Failed, Refused, Unverified};
     if !super::is_newer(&plan.version, super::CURRENT) {
         return Err(Refused(format!(
             "{} isn't newer than {}",
@@ -694,25 +691,26 @@ pub async fn fetch(
             super::CURRENT
         )));
     }
+    let sums = plan
+        .sums
+        .as_ref()
+        .ok_or_else(|| Unverified(format!("the release has no {SUMS}")))?;
     let sig = plan
         .sig
         .as_ref()
-        .ok_or(Unverified(SignatureError::Missing))?;
-    for url in [&plan.sums.url, &sig.url, &plan.setup.url] {
+        .ok_or_else(|| Unverified(SignatureError::Missing.to_string()))?;
+    for url in [&sums.url, &sig.url, &plan.setup.url] {
         if !origin.allows(url) {
             return Err(Refused(format!("not a featherplay release file: {url}")));
         }
     }
     let http = origin.client().map_err(Failed)?;
-    let sums = small_text(&http, origin, &plan.sums.url, MAX_SUMS)
-        .await
-        .map_err(Failed)?;
-    let minisig = small_text(&http, origin, &sig.url, MAX_SIG)
-        .await
-        .map_err(Failed)?;
-    verify_sums(sums.as_bytes(), &minisig, &plan.version, keys).map_err(Unverified)?;
+    let sums = small_text(&http, &sums.url, MAX_SUMS).await?;
+    let minisig = small_text(&http, &sig.url, MAX_SIG).await?;
+    verify_sums(sums.as_bytes(), &minisig, &plan.version, keys)
+        .map_err(|e| Unverified(e.to_string()))?;
     let expected = parse_sums(&sums, &plan.setup.name)
-        .ok_or_else(|| Refused(format!("{SUMS} has no sha256 for {}", plan.setup.name)))?;
+        .ok_or_else(|| Unverified(format!("{SUMS} has no sha256 for {}", plan.setup.name)))?;
     let ready = Ready {
         version: plan.version.clone(),
         file: plan.setup.name.clone(),
@@ -728,11 +726,9 @@ pub async fn fetch(
         .await
         .map_err(|e| Failed(format!("creating the updates folder: {}", e.kind())))?;
     let result = async {
-        let actual = download(&http, origin, &plan.setup.url, &part)
-            .await
-            .map_err(Failed)?;
+        let actual = download(&http, &plan.setup.url, &part).await?;
         if actual != ready.sha256 {
-            return Err(Refused(format!(
+            return Err(Unverified(format!(
                 "sha256 mismatch for {}: expected {}, got {actual}",
                 ready.file, ready.sha256
             )));
@@ -760,82 +756,64 @@ async fn on_disk(op: impl FnOnce() -> io::Result<()> + Send + 'static) -> io::Re
         .unwrap_or_else(|_| Err(io::Error::other("background task failed")))
 }
 
-async fn get(
-    http: &reqwest::Client,
-    origin: &Origin,
-    url: &str,
-    max: u64,
-) -> Result<reqwest::Response, String> {
-    if !origin.allows(url) {
-        return Err(format!("not a featherplay release file: {url}"));
-    }
+async fn get(http: &reqwest::Client, url: &str, max: u64) -> Result<reqwest::Response, FetchError> {
     let resp = http
         .get(url)
         .send()
         .await
-        .map_err(|e| format!("request: {e}"))?;
+        .map_err(|e| Failed(format!("request: {e}")))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(format!("HTTP {} for {url}", status.as_u16()));
+        return Err(Failed(format!("HTTP {} for {url}", status.as_u16())));
     }
     if resp.content_length().is_some_and(|n| n > max) {
-        return Err(format!("{url} is larger than expected"));
+        return Err(Unverified(format!("{url} is larger than expected")));
     }
     Ok(resp)
 }
 
 /// A small text file (the checksums, their signature), at most `max` bytes.
-async fn small_text(
-    http: &reqwest::Client,
-    origin: &Origin,
-    url: &str,
-    max: u64,
-) -> Result<String, String> {
-    let mut resp = get(http, origin, url, max).await?;
+async fn small_text(http: &reqwest::Client, url: &str, max: u64) -> Result<String, FetchError> {
+    let mut resp = get(http, url, max).await?;
     let mut body = Vec::new();
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| format!("reading {url}: {e}"))?
+        .map_err(|e| Failed(format!("reading {url}: {e}")))?
     {
         body.extend_from_slice(&chunk);
         if body.len() as u64 > max {
-            return Err(format!("{url} is larger than expected"));
+            return Err(Unverified(format!("{url} is larger than expected")));
         }
     }
-    String::from_utf8(body).map_err(|_| format!("{url} isn't text"))
+    String::from_utf8(body).map_err(|_| Unverified(format!("{url} isn't text")))
 }
 
 /// Streams `url` into `dest`, at most `MAX_SETUP` bytes; gives the sha256 of what arrived.
-async fn download(
-    http: &reqwest::Client,
-    origin: &Origin,
-    url: &str,
-    dest: &Path,
-) -> Result<String, String> {
-    let mut resp = get(http, origin, url, MAX_SETUP).await?;
+async fn download(http: &reqwest::Client, url: &str, dest: &Path) -> Result<String, FetchError> {
+    let mut resp = get(http, url, MAX_SETUP).await?;
     let mut file = tokio::fs::File::create(dest)
         .await
-        .map_err(|e| format!("creating the download file: {}", e.kind()))?;
+        .map_err(|e| Failed(format!("creating the download file: {}", e.kind())))?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| format!("reading {url}: {e}"))?
+        .map_err(|e| Failed(format!("reading {url}: {e}")))?
     {
         done += chunk.len() as u64;
         if done > MAX_SETUP {
-            return Err(format!("{url} is larger than expected"));
+            return Err(Unverified(format!("{url} is larger than expected")));
         }
         hasher.update(&chunk);
         file.write_all(&chunk)
             .await
-            .map_err(|e| format!("writing the download: {}", e.kind()))?;
+            .map_err(|e| Failed(format!("writing the download: {}", e.kind())))?;
     }
     file.flush()
         .await
-        .map_err(|e| format!("writing the download: {}", e.kind()))?;
+        .map_err(|e| Failed(format!("writing the download: {}", e.kind())))?;
     Ok(hex(&hasher.finalize()))
 }
 
@@ -1141,7 +1119,7 @@ pub(super) mod tests {
         Plan {
             version: "9.0.0".into(),
             setup: asset("featherplay-setup-9.0.0.exe"),
-            sums: asset(SUMS),
+            sums: Some(asset(SUMS)),
             sig: Some(asset(SUMS_SIG)),
         }
     }
@@ -1178,12 +1156,6 @@ pub(super) mod tests {
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
-    /// What a refused `fetch` gives: this error, or a refusal whose text holds this.
-    enum Refusal {
-        Is(FetchError),
-        Says(&'static str),
-    }
-
     /// Each refusal downloads nothing: no `updates` folder is made.
     #[tokio::test]
     async fn a_refused_release_downloads_nothing() {
@@ -1196,30 +1168,33 @@ pub(super) mod tests {
         // The signed checksums list the x64 and ARM64 setups, not this one.
         let unlisted = |p: &mut Plan| p.setup.name = "featherplay-setup-9.0.1.exe".into();
         type Change = fn(&mut Plan);
-        let cases: [(&str, &'static [u8], Change, Refusal); 4] = [
+        let current = super::super::CURRENT;
+        let cases: [(&str, &'static [u8], Change, FetchError); 4] = [
             (
                 "a release without a signature",
                 BY_MAIN,
                 unsigned,
-                Refusal::Is(FetchError::Unverified(SignatureError::Missing)),
+                Unverified(SignatureError::Missing.to_string()),
             ),
             (
                 "checksums signed with another key",
                 BY_UNKNOWN,
                 as_is,
-                Refusal::Is(FetchError::Unverified(SignatureError::UnknownKey)),
+                Unverified(SignatureError::UnknownKey.to_string()),
             ),
             (
                 "a version not newer than this one",
                 BY_MAIN,
                 not_newer,
-                Refusal::Says("isn't newer"),
+                Refused(format!("{current} isn't newer than {current}")),
             ),
             (
                 "a setup missing from the checksums",
                 BY_MAIN,
                 unlisted,
-                Refusal::Says("no sha256"),
+                Unverified(format!(
+                    "{SUMS} has no sha256 for featherplay-setup-9.0.1.exe"
+                )),
             ),
         ];
         let cache = crate::test_home("updates-refused");
@@ -1232,13 +1207,7 @@ pub(super) mod tests {
                 .await
                 .unwrap_err();
 
-            match want {
-                Refusal::Is(want) => assert_eq!(err, want, "{label}"),
-                Refusal::Says(text) => assert!(
-                    matches!(&err, FetchError::Refused(e) if e.contains(text)),
-                    "{label}: {err}"
-                ),
-            }
+            assert_eq!(err, want, "{label}");
             assert!(
                 !cache.join("updates").exists(),
                 "{label}: nothing downloaded"
@@ -1257,7 +1226,7 @@ pub(super) mod tests {
             .unwrap_err();
 
         assert!(
-            matches!(&err, FetchError::Refused(e) if e.contains("sha256 mismatch")),
+            matches!(&err, Unverified(e) if e.contains("sha256 mismatch")),
             "{err}"
         );
         let left: Vec<_> = std::fs::read_dir(cache.join("updates"))
@@ -1273,7 +1242,7 @@ pub(super) mod tests {
     async fn a_url_off_the_projects_releases_is_refused() {
         let cache = crate::test_home("updates-elsewhere");
         let mut p = plan("https://example.com/candygoogy/featherplay/releases/download/v9.0.0");
-        p.sums.url = "https://example.com/SHA256SUMS.txt".into();
+        p.sums.as_mut().unwrap().url = "https://example.com/SHA256SUMS.txt".into();
 
         let err = fetch(&cache, &p, &Origin::github(), &test_keys())
             .await

@@ -146,7 +146,7 @@ async fn an_appimage_is_replaced_by_the_signed_release() {
 
 #[cfg(any(windows, target_os = "linux"))]
 #[tokio::test]
-async fn an_unsigned_release_is_refused_for_good_and_said() {
+async fn an_unsigned_release_shows_a_verification_warning() {
     let cache = crate::test_home("updates-unsigned-run");
     let base = github(false);
 
@@ -473,6 +473,7 @@ mod packages {
 
     /// GitHub's reply listing the package and the checksums, and the files: `sig` as the
     /// checksums' signature, `body` as the package.
+    /// An empty `sig` leaves only the package in the release.
     fn github(package: Package, sig: &'static [u8], body: &'static [u8]) -> String {
         let name = package_name(package);
         let reply = {
@@ -483,6 +484,7 @@ mod packages {
                 )
             };
             let files = [&name, install::SUMS, install::SUMS_SIG].map(file);
+            let files = &files[..if sig.is_empty() { 1 } else { 3 }];
             format!(
                 r#"{{"tag_name":"v9.0.0","html_url":"{PAGES}releases/tag/v9.0.0","assets":[{}]}}"#,
                 files.join(",")
@@ -530,38 +532,36 @@ mod packages {
         let mut stamp = Stamp::load(&path);
         stamp.fetch.as_mut().unwrap().file = None;
         stamp.save(&path).unwrap();
-        let held = manual_run(&cache, deb(&unsigned)).await;
-        assert!(held.unverified);
-        let mut stamp = Stamp::load(&path);
-        let fetch = stamp.fetch.as_mut().unwrap();
-        assert_eq!(fetch.attempts, 1);
-        assert!(fetch.file.is_some());
-        fetch.last -= CHECK_EVERY;
-        stamp.save(&path).unwrap();
-
         let offline = serve(|_| (503, Vec::new()));
-        manual_run(&cache, deb(&offline)).await;
-        let about = Status {
-            stamp: Stamp::load(&path),
-            kind: Kind::Package(Package::Deb),
-            ..Status::default()
-        };
-        assert_eq!(about.stamp.fetch.as_ref().unwrap().attempts, 2);
-        for enabled in [true, false] {
-            assert_eq!(about.banner(enabled), Banner::Unverified);
-            assert_eq!(about.release_url(enabled, false), Some(SITE));
-        }
-        let mut refused = about.stamp.clone();
-        let now = SystemTime::now();
-        refused.fetch_tried("9.0.0", about.kind, now, true);
-        assert!(refused.unverified(CURRENT));
-        assert!(
-            refused
-                .to_fetch(CURRENT, now + Duration::from_secs(CHECK_EVERY), true)
-                .is_none()
-        );
         let signed = github(Package::Deb, SIG, SETUP);
-        assert!(manual_run(&cache, deb(&signed)).await.ready.is_some());
+        let check = |trigger, enabled, base: &str| {
+            let running = Running::begin(false).unwrap();
+            run(
+                running,
+                cache.to_path_buf(),
+                trigger,
+                true,
+                enabled,
+                deb(base),
+            )
+        };
+        for (attempts, base) in [(1, &offline), (2, &offline), (3, &signed)] {
+            edit_status(|s| *s = Status::default());
+            for enabled in [false, true] {
+                let found = check(Trigger::Startup, enabled, &signed).await;
+                assert!(found.unverified);
+                assert_eq!(status().banner(enabled), Banner::Unverified);
+                assert_eq!(status().release_url(enabled, false), Some(SITE));
+            }
+            let mut stamp = Stamp::load(&path);
+            let fetch = stamp.fetch.as_mut().unwrap();
+            assert!(fetch.file.is_some());
+            assert_eq!(fetch.attempts, attempts);
+            fetch.last -= CHECK_EVERY;
+            stamp.save(&path).unwrap();
+            check(Trigger::Resume, true, base).await;
+        }
+        assert_eq!(status().banner(true), Banner::Install);
         assert!(!Stamp::load(&path).unverified(CURRENT));
     }
 
@@ -657,13 +657,15 @@ mod packages {
         }
     }
 
-    /// Checksums signed with an unknown key, or a package that doesn't match them: nothing
-    /// to install, nothing left in the folder.
+    /// Nothing to install, nothing left in the folder.
     #[tokio::test]
     async fn a_bad_signature_or_sha256_never_offers_the_package() {
-        let cases: [(&str, &'static [u8], &'static [u8]); 2] = [
+        let cases: [(&str, &'static [u8], &'static [u8]); 5] = [
+            ("no checksums", b"", SETUP),
             ("unknown key", UNKNOWN, SETUP),
             ("sha256 mismatch", SIG, b"another package"),
+            ("invalid text", b"\xff", SETUP),
+            ("oversized signature", &[0; 4097], SETUP),
         ];
         for (label, sig, body) in cases {
             let cache = crate::test_home("updates-package-refused");
@@ -678,14 +680,10 @@ mod packages {
                 ..Status::default()
             };
             assert!(about.ready(true).is_none(), "{label}");
-            assert!(
-                matches!(
-                    about.banner(true),
-                    Banner::Unverified | Banner::CannotInstall
-                ),
-                "{label}: {:?}",
-                about.banner(true)
-            );
+            for enabled in [true, false] {
+                assert_eq!(about.banner(enabled), Banner::Unverified, "{label}");
+                assert_eq!(about.release_url(enabled, false), Some(SITE), "{label}");
+            }
             let left: Vec<_> = std::fs::read_dir(cache.join("updates"))
                 .map(|d| d.flatten().map(|e| e.file_name()).collect())
                 .unwrap_or_default();

@@ -32,7 +32,7 @@ file 1722 crates/controller/src/controller/streams.rs
 file 3087 crates/controller/src/controller/together.rs
 file 3347 crates/controller/src/presence.rs
 file 2342 crates/controller/src/scrobbler.rs
-file 1694 crates/controller/src/updates/install.rs
+file 1677 crates/controller/src/updates/install.rs
 file 2231 crates/controller/tests/it/together.rs
 file 2799 crates/core/src/player.rs
 file 3246 crates/core/tests/it/player.rs
@@ -253,7 +253,7 @@ fn 151 crates/controller/src/playlist_import/matching.rs judge
 fn 170 crates/controller/src/presence.rs impl < C : Connect > Worker < C >::handle
 fn 290 crates/controller/src/presence.rs impl < C : Connect > Worker < C >::sync_once
 fn 115 crates/controller/src/scrobbler.rs tests::waiting_scrobbles_go_to_the_account_that_heard_them
-fn 184 crates/controller/src/updates.rs run_here
+fn 161 crates/controller/src/updates.rs run_here
 fn 143 crates/controller/src/updates/tests.rs the_banner_says_where_the_update_is
 fn 129 crates/controller/tests/it/headphones.rs audio_engine_applies_right_curve_immediately_on_device_change_unplug_and_remote
 fn 275 crates/controller/tests/it/headphones.rs per_output_choices_survive_switching_fallback_restart_and_detect_removed_curve

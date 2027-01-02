@@ -1768,8 +1768,9 @@ one that fails, a question over whatever page is open shows `install::install_co
 (`apps/featherplay/src/preferences/package.rs`). After a successful handoff About keeps the
 command visible in case the desktop opened a viewer. The cached filename must match this
 installation's format, architecture and release before launch. With automatic downloads off,
-"Get it" downloads the package in the browser (`Release::get_url`). If the release's checksums
-failed signature verification, "Get it" opens the featherplay website regardless of that setting.
+"Get it" downloads the package in the browser (`Release::get_url`). If verification fails,
+"Get it" opens the featherplay website regardless of that setting. Automatic downloads
+retry that file once a day until verification succeeds or a newer release arrives.
 `updates::Kind::Package` is detected by the marker the package puts beside its binary,
 `<prefix>/share/featherplay/package` saying `deb`, `rpm` or `pisi` (`install::package_at`).
 `packaging/linux/build-linux.sh` stages the files and calls `build-packages.sh` for the
