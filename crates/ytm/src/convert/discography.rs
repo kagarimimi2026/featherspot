@@ -176,6 +176,17 @@ pub fn reload_target(token: &str) -> Option<BrowseRef> {
     })
 }
 
+/// Show reloads carry the order in field 139. Date sorts have key 1,
+/// unlike popularity (key 2) or the creator's order (no sort field).
+pub(super) fn oldest_first(params: &str) -> Option<bool> {
+    let bytes = base64(params.trim_end_matches("%3D"))?;
+    Fields(&bytes).find_map(|field| match field {
+        (139, Wire::Bytes([8, 1, 16, 1])) => Some(true),
+        (139, Wire::Bytes([8, 2, 16, 1])) => Some(false),
+        _ => None,
+    })
+}
+
 /// A protobuf field's value: a number, or bytes (a string or a message).
 enum Wire<'b> {
     Number,
