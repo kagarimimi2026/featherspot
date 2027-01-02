@@ -74,6 +74,20 @@ fn pinning_a_played_single_from_recent_keeps_its_credit() {
 }
 
 #[test]
+fn pinning_from_a_single_page_keeps_the_artist_and_release_type() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let release = single(&s);
+    let expected = format!("Single · {}", release.artists[0].name);
+    s.open_item(HomeItem::Album(release));
+    crate::probe::wait(&mut s, browse::perf_ready).unwrap();
+    let mut rt = still(s, (1100., 800.));
+    open_tools(&mut rt, ALBUM_TOOLS);
+    rt.click("album-pin");
+    assert_eq!(details(&rt.state, 1).1, expected);
+}
+
+#[test]
 fn both_album_rating_commands_fit_in_portuguese() {
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("album", true).unwrap();

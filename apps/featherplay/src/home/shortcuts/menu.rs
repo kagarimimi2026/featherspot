@@ -77,7 +77,8 @@ impl Of {
             Self::Album(source) => {
                 let album = album_actions::active(s, source)?;
                 let mut entry = Entry::new(Kind::Album, &album.id.0, album.title);
-                entry.by = album.by.to_owned();
+                entry.subtitle = album.by.to_owned();
+                entry.single = album.single;
                 entry.thumbnail = album.cover.map(str::to_owned);
                 Some(entry)
             }

@@ -22,6 +22,7 @@ pub(crate) struct Album<'a> {
     pub id: &'a AlbumId,
     pub title: &'a str,
     pub by: &'a str,
+    pub single: bool,
     pub cover: Option<&'a str>,
     pub tracks: &'a [Track],
 }

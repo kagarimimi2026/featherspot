@@ -21,6 +21,7 @@ impl crate::browse::Browse {
             id,
             title: &self.content.title,
             by: &self.content.subtitle,
+            single: self.content.album.as_ref().is_some_and(|a| a.single),
             cover: self.content.cover.as_deref(),
             tracks: self.content.groups.first()?.rows.tracks()?,
         })
