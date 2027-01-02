@@ -112,6 +112,7 @@ Notable changes to featherplay, newest first. The format follows
 - The mini player still gets a sharper cover when the song leaves a list in the main window.
 - Custom themes load with `.TOML` or mixed-case extensions, too.
 - Log cleanup leaves unrelated temporary files alone, even when their names start with a log filename.
+- After you import older listens, **Top songs** keeps each song’s latest cover and links to its artist and album.
 
 ## [0.14.2] - 2027-01-02
 
