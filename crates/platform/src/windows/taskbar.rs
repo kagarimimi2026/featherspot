@@ -212,12 +212,17 @@ impl State {
 
     fn add(&self, hwnd: HWND) -> Result<(), String> {
         let list = self.taskbar()?;
-        // COM may pump a theme change. Keep these handles alive across the call.
+        // COM may pump a theme change. Keep the original icons alive and
+        // catch up with any change that arrived before the buttons existed.
+        let added = self.shown.get();
         let icons = self.icons.borrow().clone();
         // SAFETY: the temporary buttons and their icons live until the call returns.
         unsafe { list.ThumbBarAddButtons(hwnd, &self.buttons(&icons)) }
             .map_err(|e| format!("ThumbBarAddButtons: {e}"))?;
         self.added.set(true);
+        if self.shown.get() != added {
+            self.update(hwnd)?;
+        }
         Ok(())
     }
 
