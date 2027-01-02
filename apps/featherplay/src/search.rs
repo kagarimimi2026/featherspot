@@ -34,8 +34,6 @@ pub(crate) const TOP: f32 = 6.;
 #[derive(Default)]
 pub(crate) struct Search {
     edit: TextEdit,
-    // Keep this through undo and redo until the edit history is cleared.
-    pasted: bool,
     source: Option<Arc<Source>>,
     // Only submitted queries in this session. Never persist them or record links.
     recent: Vec<String>,
@@ -288,7 +286,6 @@ pub(crate) fn reset(s: &mut State) {
 pub(crate) fn page_changed(s: &mut State) {
     s.browse.podcast_search = false;
     dismiss(s);
-    s.search.pasted = false;
     s.search.edit = match s.page {
         Page::Search => TextEdit::new(browse::query(s).unwrap_or_default()),
         _ => TextEdit::default(),
@@ -334,7 +331,7 @@ fn edited(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
-    if s.search.edit.is_composing() || query::field(text, s.search.pasted) != Query::Music {
+    if s.search.edit.is_composing() || query::classify(text) != Query::Music {
         dismiss(s);
         return;
     }
@@ -534,7 +531,7 @@ fn play_first(s: &mut State, tx: &mut Tx) {
 
 fn request_first(s: &mut State, tx: &mut Tx) {
     let text = s.search.edit.text.trim();
-    if text.is_empty() || query::field(text, s.search.pasted) != Query::Music {
+    if text.is_empty() || query::classify(text) != Query::Music {
         submit(s, tx);
         return;
     }
@@ -647,7 +644,7 @@ fn typed(s: &mut State, query: String) {
     } else {
         SearchFilter::All
     };
-    submit_field(s, query, filter, s.search.pasted);
+    submit_query(s, query, filter);
 }
 
 pub(crate) fn search(s: &mut State, query: String) {
@@ -655,18 +652,13 @@ pub(crate) fn search(s: &mut State, query: String) {
 }
 
 pub(crate) fn submit_query(s: &mut State, query: String, filter: SearchFilter) {
-    submit_field(s, query, filter, true);
-}
-
-pub(crate) fn submit_field(s: &mut State, query: String, filter: SearchFilter, pasted: bool) {
     if query.is_empty() {
         return;
     }
     s.browse.podcast_search = false;
     dismiss(s);
     s.search.edit.clear();
-    s.search.pasted = false;
-    match query::field(&query, pasted) {
+    match query::classify(&query) {
         Query::Destination(Link::Episode(id)) => browse::open_episode(s, id),
         Query::Destination(Link::Album(id)) => browse::open_place(s, Place::Album(id)),
         Query::Destination(Link::Artist(id)) => browse::open_place(s, Place::Artist(id)),
@@ -693,25 +685,45 @@ mod tests {
 
     #[cfg(feature = "probe")]
     #[test]
-    fn a_typed_colon_title_can_be_searched_but_a_pasted_address_stays_private() {
-        use rune::{Key, tooling::HeadlessScopeGuard};
+    fn replacing_a_private_address_with_a_colon_title_restores_suggestions() {
+        use rune::{Key, KeyEvent, tooling::HeadlessScopeGuard};
         let _scope = HeadlessScopeGuard::enter();
         let s = crate::probe::start("home", true).unwrap();
         let mut rt = crate::probe::reduced(s, (1100., 760.));
         rt.update(focus);
         rt.frame(0.);
-        rt.paste("Vault:Private");
+        rt.paste("vault:track:abc");
         rt.frame(0.);
         assert!(rt.state.search.requests.is_empty());
         crate::probe::press(&mut rt, Key::Enter);
         assert_ne!(rt.state.page, Page::Search);
         rt.update(focus);
         rt.frame(0.);
-        for ch in "Re:Zero".chars() {
-            crate::probe::press(&mut rt, Key::Text(ch.to_string()));
-        }
+        rt.paste("vault:track:abc");
+        rt.frame(0.);
+        crate::probe::press(
+            &mut rt,
+            KeyEvent {
+                key: Key::Command('a'),
+                mods: crate::probe::PRIMARY,
+            },
+        );
+        crate::probe::press(&mut rt, Key::Text("re:zero".into()));
+        assert!(!rt.state.search.requests.is_empty() || answered(&rt.state));
+        rt.update(|s, _| {
+            s.search.cancel();
+            let mut answer = SearchSuggestions::default();
+            answer.queries.push(QuerySuggestion {
+                text: "re:zero".into(),
+                typed: 7,
+                history: false,
+            });
+            show(s, answer);
+        });
+        assert_eq!(rt.state.search.count(), 1);
         crate::probe::press(&mut rt, Key::Enter);
-        assert_eq!(browse::query(&rt.state), Some("Re:Zero"));
+        assert_eq!(browse::query(&rt.state), Some("re:zero"));
+        assert_eq!(rt.state.search.recent, ["re:zero"]);
     }
 
     #[test]

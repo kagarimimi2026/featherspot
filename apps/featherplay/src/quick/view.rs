@@ -383,7 +383,6 @@ fn field<T: Target>(input: &Input, look: &Look, width: f32) -> El {
         .on_mount(|_: &mut T, tx| tx.focus("quick-input", false))
         .on_edit(|s: &mut T| &mut s.input().edit)
         .on_input_paste(|s: &mut T, paste, _| {
-            s.input().pasted |= paste.text().contains(':');
             if !paste
                 .text()
                 .contains(|ch: char| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
@@ -401,8 +400,7 @@ fn field<T: Target>(input: &Input, look: &Look, width: f32) -> El {
             if !input.edit.is_composing() {
                 let text = input.edit.text.clone();
                 input.ask(tx.clock());
-                let pasted = input.pasted;
-                s.issue(Command::Edit(text, pasted));
+                s.issue(Command::Edit(text));
             }
             tx.request_poll();
         })

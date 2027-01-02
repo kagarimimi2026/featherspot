@@ -86,7 +86,10 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   pages. **Move left** and **Move right** in a pin's menu can move it to another page.
 - In Search (`Ctrl+K`), press `Enter` to search for what you typed. Use `↓` to
   choose a result or suggestion and `Ctrl+K` again to return to your query.
-  Both search boxes use the app language for labels such as **Song** and **Artist**.
+  Both search boxes treat two words joined by a colon, such as **Re:Zero** or
+  **NieR:Automata**, as search terms whether you type or paste them. Links,
+  invitations and credential labels such as **token:** stay out of searches and suggestions.
+  They use the app language for labels such as **Song** and **Artist**.
   Press `Ctrl+Enter` to play the top result or click **Play** on the cover of any
   result. With the field empty, select a recent search and press `Delete` to remove it.
   An unrelated playlist edit leaves the highlighted suggestion in place.
