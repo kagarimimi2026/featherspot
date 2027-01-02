@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use super::rail::{Position, Rail};
 use super::{Home, Tab, shelves};
 use crate::folders::Subject;
+use crate::home::CardAction;
 use crate::messages::{self, Message};
 use crate::ui::parts::glide::{Glide, Places};
 use crate::ui::parts::pop::Aimed as _;
@@ -1947,12 +1948,11 @@ enum Command {
     Earlier,
     Later,
     Hide,
-    Playlist(menu::Pick),
+    Item(CardAction),
 }
 
 fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPress>) -> El {
     use Command::*;
-    use menu::Pick;
     let anchor = format!("home-shortcut-{i}");
     let mut menu = panel(s, "home-shortcut-actions", &anchor, 248.);
     if let Some(at) = at {
@@ -1967,20 +1967,25 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
         ]);
     }
     if i > 0 {
-        if let Place::Playlist(id) = place {
-            if !s.following() {
-                if !podcast_playlist(&id.0) {
-                    items.push((Playlist(Pick::Radio), "Start radio", Icon::Radio));
-                }
-                items.push((Playlist(Pick::Next), "Play next", Icon::Next));
-                items.push((Playlist(Pick::Enqueue), "Add to queue", Icon::Queue));
-            }
-            if !account_playlist(&id.0) {
-                items.push((Playlist(Pick::Copy), "Copy link", Icon::Open));
-            }
+        let (entry, pinned) = &sc.tiles[i - 1];
+        let shared = |(_, name, icon, pick)| (Item(pick), name, icon);
+        let playlist = entry.kind == Kind::Playlist;
+        if !s.following() {
+            let radio = entry.kind == Kind::Artist || playlist && !podcast_playlist(&entry.id);
+            items.extend(CardAction::playback(radio).map(shared));
         }
-        if sc.tiles[i - 1].1 {
-            items.push((Unpin, "Unpin", Icon::Pin));
+        if playlist && !account_playlist(&entry.id) {
+            items.push(shared(CardAction::LINK));
+        }
+        items.push(if *pinned {
+            (Unpin, "Unpin", Icon::Pin)
+        } else {
+            (Pin, "Pin", Icon::Pin)
+        });
+        if !playlist {
+            items.extend(CardAction::links(s, &entry.item()).map(shared));
+        }
+        if *pinned {
             if i > 1 {
                 items.push((Earlier, /* tr */ "Move left", Icon::Back));
             }
@@ -1988,10 +1993,7 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
                 items.push((Later, /* tr */ "Move right", Icon::Forward));
             }
         } else {
-            items.extend([
-                (Pin, "Pin", Icon::Pin),
-                (Hide, /* tr */ "Remove from Shortcuts", Icon::Close),
-            ]);
+            items.push((Hide, /* tr */ "Remove from Shortcuts", Icon::Close));
         }
     }
     for (command, label, icon) in items {
@@ -2019,21 +2021,17 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
                         return;
                     }
                     close_popup(s);
-                    match command {
-                        Play | Shuffle => play(s, place.clone(), command == Shuffle),
-                        _ => {
-                            if let Some((entry, _)) = s.home.shortcuts.tiles.get(i - 1) {
-                                let entry = entry.clone();
-                                if let Playlist(pick) = command {
-                                    menu::playlist_action(s, tx, &entry, pick);
-                                } else {
-                                    let key = entry.key();
-                                    change(s, entry, command);
-                                    if matches!(command, Pin | Earlier | Later) {
-                                        follow(s, &key, tx);
-                                    }
-                                }
-                            }
+                    if matches!(command, Play | Shuffle) {
+                        return play(s, place.clone(), command == Shuffle);
+                    }
+                    let entry = s.home.shortcuts.tiles[i - 1].0.clone();
+                    if let Item(pick) = command {
+                        menu::item_action(s, tx, &entry, pick);
+                    } else {
+                        let key = entry.key();
+                        change(s, entry, command);
+                        if matches!(command, Pin | Earlier | Later) {
+                            follow(s, &key, tx);
                         }
                     }
                 }),

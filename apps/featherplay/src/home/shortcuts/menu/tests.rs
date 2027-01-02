@@ -44,6 +44,52 @@ fn single(s: &State) -> AlbumSummary {
 }
 
 #[test]
+fn album_and_artist_shortcuts_keep_the_card_actions_in_both_menus() {
+    let _scope = HeadlessScopeGuard::enter();
+    for kind in [Kind::Album, Kind::Artist] {
+        let mut s = crate::probe::start("still-home", true).unwrap();
+        s.settings.sidebar_short = true;
+        let item = if kind == Kind::Album {
+            HomeItem::Album(single(&s))
+        } else {
+            let fixtures = s.transport.catalog.fixtures().unwrap();
+            HomeItem::Artist(fixtures.charts().unwrap().artists.remove(0).artist)
+        };
+        pin_card(&mut s, &item, true);
+        let mut rt = still(s, (1280., 900.));
+        rt.frame(0.25);
+        let (x, y) = rt.find("home-shortcut-1").unwrap();
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.25);
+        let mut expected = vec![
+            "Play",
+            "Shuffle",
+            "Play next",
+            "Add to queue",
+            "Unpin",
+            "Copy link",
+        ];
+        if kind == Kind::Artist {
+            expected.insert(2, "Start radio");
+            expected.push("Block artist");
+        }
+        assert_eq!(rows(&rt, "home-shortcut-actions"), expected);
+        escape(&mut rt);
+        let row = sidebar_key(&rt.state, SHORT, 0);
+        rt.update(|_, tx| tx.focus(row, true));
+        rt.frame(0.);
+        press(&mut rt, Key::ContextMenu);
+        rt.frame(0.25);
+        let mut sidebar = rows(&rt, "sidebar-menu");
+        sidebar.retain(|name| expected.contains(&name.as_str()));
+        assert_eq!(sidebar, expected);
+        open_tools(&mut rt, "sidebar-link");
+        assert!(rt.take_copy_request().is_some());
+    }
+}
+
+#[test]
 fn offline_cards_without_a_byline_still_identify_singles() {
     use crate::home::quiet::{preview, tests::says, tests::window};
     let _scope = HeadlessScopeGuard::enter();

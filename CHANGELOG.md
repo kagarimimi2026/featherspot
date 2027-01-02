@@ -121,6 +121,7 @@ Notable changes to featherplay, newest first. The format follows
 - On Linux, **Install update** shows the command to copy when the desktop opens `.deb` or `.rpm` files in an archive manager.
 - After an update fails to start, **About** shows the next download and warns you if it can't be verified.
 - Turning off **Download updates automatically** keeps the warning about an unverified update. **Get it** still opens the featherplay website.
+- Album and artist menus in **Shortcuts** and the sidebar offer **Play next**, **Add to queue** and **Copy link** again. Artists also have **Start radio** and **Block artist**.
 
 ## [0.14.2] - 2027-01-02
 

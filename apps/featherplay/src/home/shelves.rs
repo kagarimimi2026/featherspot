@@ -63,6 +63,16 @@ pub(super) fn playlist_count(podcast: bool, n: u32) -> String {
 /// A stable local rail apart from the service's zero-based row indices.
 pub(super) const LISTENING: usize = 998;
 
+/// Shared by the shelf, Shortcuts and the sidebar.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CardAction {
+    Radio,
+    Next,
+    Enqueue,
+    Copy,
+    Block(bool),
+}
+
 pub(crate) fn captions(item: &HomeItem) -> (String, String) {
     match item {
         HomeItem::Track(t) => (plain(&t.display_title()).into_owned(), artists(&t.artists)),
