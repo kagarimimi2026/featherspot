@@ -984,7 +984,7 @@ impl Engine {
         }
         if self.fading.len() >= MAX_FADING {
             // Stopping ramps it out over a few ms.
-            self.fading.remove(0).shared.stop();
+            self.finish_fade(0);
         }
         for f in &self.fading {
             f.shared.fade_out_within(fade);
@@ -996,11 +996,8 @@ impl Engine {
     /// Stops the tracks fading out (each ramps out over a few ms), then starts a preload
     /// that waited for them.
     fn end_fades(&mut self) {
-        for v in self.fading.drain(..) {
-            v.shared.stop();
-        }
-        if let Some((src, episode)) = self.deferred_preload.take() {
-            self.preload(src, episode);
+        while !self.fading.is_empty() {
+            self.finish_fade(0);
         }
     }
 
@@ -1009,6 +1006,11 @@ impl Engine {
         let Some(i) = self.fading.iter().position(|v| v.shared.id == id) else {
             return false;
         };
+        self.finish_fade(i);
+        true
+    }
+
+    fn finish_fade(&mut self, i: usize) {
         let v = self.fading.remove(i);
         v.shared.stop();
         if v.prefetch {
@@ -1019,7 +1021,6 @@ impl Engine {
         {
             self.preload(src, episode);
         }
-        true
     }
 
     fn spawn_voice(&mut self, src: voice::Source) -> Voice {
