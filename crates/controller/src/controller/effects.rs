@@ -147,15 +147,8 @@ impl Controller {
                     });
                 }
                 let played = self.streams.loaded_track(&t);
-                let alt = match self.streams.get(&played.id) {
-                    Some(s) => {
-                        crate::diagnostics::song_started(s.via.label());
-                        Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref())
-                    }
-                    None => Alternates::default(),
-                };
+                self.start_scrobbling(&t, played);
                 self.fetch_segments(played);
-                self.scrobblers.now_playing(self.room_songs.named(&t), alt);
                 self.play_started();
                 self.hint_queue();
                 (self.ui.events)(UiEvent::TrackStarted(Box::new(t)));
@@ -217,6 +210,24 @@ impl Controller {
             }
         }
         None
+    }
+
+    fn start_scrobbling(&mut self, queued: &Track, played: &Track) {
+        let alt = match self.streams.get(&played.id) {
+            Some(s) => {
+                crate::diagnostics::song_started(s.via.label());
+                Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref())
+            }
+            None => Alternates::default(),
+        };
+        let song = (played.id != queued.id).then(|| {
+            let mut song = Box::new(played.clone());
+            let stream = self.streams.loaded_for(&song.id);
+            song.duration = stream.and_then(|s| s.duration).or(song.duration);
+            song
+        });
+        self.scrobblers
+            .now_playing(self.room_songs.named(queued), alt, song);
     }
 
     /// `Effect::Scrobble`: a room's song by the catalogue's words, once they're there, and

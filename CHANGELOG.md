@@ -68,7 +68,7 @@ Notable changes to featherplay, newest first. The format follows
 - After a song stops partway through, a late reply about the old stream can no longer make featherplay skip checking the next one.
 - While waiting for a song to start, featherplay can use a fresh HLS stream even if YouTube refuses the file.
 - A background update can no longer restore outdated playback details after a refusal or a change to proxy or DNS settings.
-- Going back to a video with **Prefer song versions** on uses the song’s alternative title and artist for scrobbles and leaves out the video’s SponsorBlock skips.
+- Going back to a video with **Prefer song versions** on scrobbles the song’s details and length to Last.fm and ListenBrainz. ListenBrainz links to the song, and the video’s SponsorBlock skips stay out.
 - **Past listens** keeps importing older plays from ListenBrainz when a page includes an unreadable entry.
 - Album cards keep the artist in **Shortcuts** and **Recent**, and singles say **Single**.
 - Pinning an album or single from its own page keeps the same artist and label on **Home**.
