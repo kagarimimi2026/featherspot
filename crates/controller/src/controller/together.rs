@@ -1847,6 +1847,13 @@ impl Controller {
                 }
                 true
             }
+            // Resume following after a local pause, without retrying the missing copy.
+            Press::Toggle if !wants_play && room.view.sitting_out.is_some() => {
+                if !room.view.following {
+                    self.together_action(TogetherAction::CatchUp);
+                }
+                true
+            }
             // Paused for themselves while the room plays: Play follows it again.
             Press::Toggle if !room.view.following && !wants_play && room_plays => {
                 log!("listen together: a guest's play: following the room again");
@@ -2961,6 +2968,25 @@ mod tests {
         c.action(crate::controller::Action::Toggle);
         assert!(c.player.wants_play());
         assert!(c.together.room.as_ref().unwrap().view.following);
+
+        // A missing copy, unlike a connection failure, ends with the host's next song.
+        c.together_sit_out("aaaaaaaaaaa");
+        for paused in [false, true] {
+            if paused {
+                c.together_paused_here();
+            }
+            c.action(crate::controller::Action::Toggle);
+            assert!(c.together.room.as_ref().unwrap().view.following);
+            assert!(!c.player.wants_play(), "retried the unavailable song");
+        }
+        let room = c.together.room.as_mut().unwrap();
+        room.loaded = None;
+        let mut next = follow(0, true, Instant::now()).state;
+        next.track = Some(song("bbbbbbbbbbb", Some(200_000)));
+        room.follow(next, 0);
+        c.together_tick();
+        assert_eq!(c.player.queue().current().unwrap().id.0, "bbbbbbbbbbb");
+        assert!(c.player.wants_play());
     }
 
     #[cfg(feature = "test-support")]

@@ -50,6 +50,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Ctrl+C** copies the focused lyric line again.
 - After comments or replies fail to load, the vote and send buttons stay visible and tell you why they’re unavailable.
 - **Room details** still opens from the leave reminder after the host changes a setting or another listener joins.
+- Pressing **Play** while sitting out an unavailable song leaves you ready for the host’s next song.
 
 ## [0.14.2] - 2027-01-02
 
