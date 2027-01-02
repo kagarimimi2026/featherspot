@@ -44,6 +44,18 @@ pub fn publish_direct(np: &MediaState) {
     }
 }
 
+/// Clears the active Android `MediaSession` metadata when playback stops or the queue clears.
+pub fn clear_direct() {
+    let had = LAST_SHOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .is_some();
+    if had && let Some(bridge) = BRIDGE.get() {
+        (bridge.release)();
+    }
+}
+
 /// Dispatches a MediaSession callback event from Android JNI into the active listener.
 pub fn dispatch_event(event: MediaEvent) {
     let sink = SINK.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -70,8 +82,11 @@ impl MediaControls {
         Ok(MediaControls { _private: () })
     }
 
-    pub fn update(&mut self, np: MediaState) {
-        publish_direct(&np);
+    pub fn update(&mut self, np: Option<MediaState>) {
+        match np {
+            Some(state) => publish_direct(&state),
+            None => clear_direct(),
+        }
     }
 }
 

@@ -229,24 +229,18 @@ impl Transport {
             events: Box::new(move |event| {
                 #[cfg(target_os = "android")]
                 if let UiEvent::Player(ref p) = event {
-                    let np = p
-                        .current
-                        .as_ref()
-                        .map(|t| featherplay_integrations::NowPlaying {
+                    if let Some(t) = p.current.as_ref() {
+                        let np = featherplay_integrations::NowPlaying {
                             speed: p.speed,
                             ..featherplay_controller::controller::now_playing(
                                 t, p.playing, p.position,
                             )
-                        });
-                    let state = np.as_ref().map_or_else(
-                        || {
-                            featherplay_platform::media_controls::MediaState::from(
-                                &featherplay_integrations::NowPlaying::default(),
-                            )
-                        },
-                        featherplay_platform::media_controls::MediaState::from,
-                    );
-                    featherplay_platform::media_controls::publish_direct(&state);
+                        };
+                        let state = np.media_state(p.queue.current);
+                        featherplay_platform::media_controls::publish_direct(&state);
+                    } else {
+                        featherplay_platform::media_controls::clear_direct();
+                    }
                 }
                 if output.send(event).is_ok() {
                     wake();

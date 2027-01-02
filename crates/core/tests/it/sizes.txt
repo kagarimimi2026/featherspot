@@ -209,7 +209,7 @@ fn 112 apps/featherplay/src/stage.rs next
 fn 120 apps/featherplay/src/state.rs impl State::new
 fn 253 apps/featherplay/src/state.rs impl State::poll
 fn 131 apps/featherplay/src/stats/page.rs choosing_a_period_keeps_focus_and_refreshes_in_place
-fn 130 apps/featherplay/src/transport.rs impl Transport::launch
+fn 124 apps/featherplay/src/transport.rs impl Transport::launch
 fn 202 apps/featherplay/src/ui/look.rs impl Look::build
 fn 122 apps/featherplay/src/ui/parts/choice.rs the_names_stand_still_while_the_knob_goes_gives_and_is_dragged
 fn 249 apps/featherplay/src/ui/parts/dropdown.rs impl Flight::paint
