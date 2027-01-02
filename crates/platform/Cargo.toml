@@ -109,7 +109,7 @@ souvlaki = { workspace = true }
 tray-icon = { workspace = true }
 # `window`: the screens and the menu bar (NSScreen), and bringing a window forward.
 objc2 = { workspace = true, features = ["std"] }
-objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation"] }
 objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDateFormatter", "NSFormatter", "NSGeometry", "NSLocale", "NSString"] }
 # `credentials`: the login keychain store.
 apple-native-keyring-store = { workspace = true, features = ["keychain"] }

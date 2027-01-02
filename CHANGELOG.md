@@ -113,7 +113,7 @@ Notable changes to featherplay, newest first. The format follows
 - On Linux, seeking from the desktop still works after a cover or duration arrives. Skipping to another copy of the same song now updates the desktop player.
 - On Windows, the tray icon follows the taskbar theme and the main display's scale without a right-click.
 - On Windows, the taskbar preview buttons follow the taskbar theme and their tooltips follow the app language.
-- On macOS, clicking the menu bar icon opens the mini player just below it.
+- On macOS, the mini player opens below the menu bar icon on the screen you clicked, even with a Retina display beside a standard one.
 - Turning on **Download updates automatically** starts an available download without waiting for the next daily check.
 - The mini player still gets a sharper cover when the song leaves a list in the main window.
 - Custom themes load with `.TOML` or mixed-case extensions, too.

@@ -32,22 +32,34 @@ fn bounds(d: &Display) -> [i64; 4] {
     [x.into(), y.into(), width.into(), height.into()]
 }
 
-/// The screen whose tray icon was pressed here, and the point on it, in points. Wayland
-/// counts the desktop in points and everything else in pixels. Some panels send a point
-/// that is a little off, or one that they scaled themselves, so the nearest screen has it.
+#[derive(Clone, Copy)]
+pub(super) enum Desktop {
+    Pixels,
+    Wayland,
+    Mac,
+}
+
+/// Pick the nearest screen in desktop coordinates. Some panels send a point
+/// just outside the screen, or one that they scaled themselves.
 pub(super) fn pressed(
     at: (i32, i32),
     displays: &[Display],
-    in_points: bool,
+    desktop: Desktop,
 ) -> Option<(&Display, [f32; 2])> {
     // Panels that don't know it send this.
     if at == (0, 0) {
         return None;
     }
     let seen = |d: &Display| {
-        let unit = if in_points { 1. } else { d.scale as f32 };
-        let long = [d.size.0, d.size.1].map(|px| px as f32 / d.scale as f32);
-        let on = [at.0 - d.position.0, at.1 - d.position.1].map(|v| v as f32 / unit);
+        let scale = d.scale as f32;
+        let long = [d.size.0, d.size.1].map(|px| px as f32 / scale);
+        // Rune scales each Mac display's origin by its own backing scale.
+        let local = |at: i32, origin: i32| match desktop {
+            Desktop::Mac => at as f32 - origin as f32 / scale,
+            Desktop::Wayland => (at - origin) as f32,
+            Desktop::Pixels => (at - origin) as f32 / scale,
+        };
+        let on = [local(at.0, d.position.0), local(at.1, d.position.1)];
         let off = |i: usize| (-on[i]).max(on[i] - long[i]).max(0.);
         (off(0) + off(1), on, long)
     };
@@ -715,36 +727,50 @@ mod tests {
             _ => ([0., 30., 0., 0.], (1280., 690.)),
         };
         let displays = [first, second.clone()];
-        let open = |at, in_points| {
-            let (on, point) = pressed(at, &displays, in_points)?;
+        let open = |at| {
+            let (on, point) = pressed(at, &displays, Desktop::Pixels)?;
             let (taken, room) = panels(on);
             let hang = Hang::by(point, taken, room, (384., 210.))?;
             Some((on.name.clone().unwrap(), hang.top, hang.align, hang.put))
         };
         let is = |name: &str, top, align, inset| Some((name.into(), top, align, [GAP, inset]));
         // Nobody knows it, or the pointer was somewhere else.
-        assert_eq!(open((0, 0), false), None);
-        assert_eq!(open((960, 400), false), None);
+        assert_eq!(open((0, 0)), None);
+        assert_eq!(open((960, 400)), None);
         // At the end of a panel, at its start, and in its middle.
-        assert_eq!(open((1890, 1065), false), is("ONE", false, Align::End, 8.));
-        assert_eq!(open((20, 1065), false), is("ONE", false, Align::Start, 8.));
-        assert_eq!(open((1400, 10), false), is("ONE", true, Align::End, 328.));
-        assert_eq!(
-            open((-1960, 30), false),
-            is("TWO", true, Align::Start, 108.)
-        );
+        assert_eq!(open((1890, 1065)), is("ONE", false, Align::End, 8.));
+        assert_eq!(open((20, 1065)), is("ONE", false, Align::Start, 8.));
+        assert_eq!(open((1400, 10)), is("ONE", true, Align::End, 328.));
+        assert_eq!(open((-1960, 30)), is("TWO", true, Align::Start, 108.));
         // Panels at the sides, where it is beside the icon as far as the screen goes.
         let is = |top, align, margin| Some(("ONE".into(), top, align, [margin, GAP]));
-        assert_eq!(open((12, 900), false), is(false, Align::Start, 75.));
-        assert_eq!(open((1905, 300), false), is(true, Align::End, 195.));
-        assert_eq!(open((1905, 1000), false), is(false, Align::End, GAP));
+        assert_eq!(open((12, 900)), is(false, Align::Start, 75.));
+        assert_eq!(open((1905, 300)), is(true, Align::End, 195.));
+        assert_eq!(open((1905, 1000)), is(false, Align::End, GAP));
+        // A Retina screen and a standard screen to its right.
+        let mac = [
+            screen("Retina", 0, (3024, 1964), 2.),
+            screen("External", 1512, (1920, 1080), 1.),
+        ];
+        let (on, point) = pressed((2960, 23), &mac, Desktop::Mac).unwrap();
+        assert_eq!(
+            (on.name.as_deref(), point),
+            (Some("External"), [1448., 23.])
+        );
+        let (on, point) = pressed((1480, 23), &mac, Desktop::Mac).unwrap();
+        assert_eq!((on.name.as_deref(), point), (Some("Retina"), [1480., 23.]));
+        let mut shifted = mac;
+        shifted[0].position = (-3024, 0);
+        shifted[1].position = (0, 0);
+        let (on, point) = pressed((-32, 23), &shifted, Desktop::Mac).unwrap();
+        assert_eq!((on.name.as_deref(), point), (Some("Retina"), [1480., 23.]));
         // Wayland's points, where the second one is half as wide.
         second.position = (1920, 0);
         let displays = [displays[0].clone(), second];
-        let (on, point) = pressed((3180, 700), &displays, true).unwrap();
+        let (on, point) = pressed((3180, 700), &displays, Desktop::Wayland).unwrap();
         assert_eq!((on.name.as_deref(), point), (Some("TWO"), [1260., 700.]));
         // Beyond every screen it is on the nearest.
-        let (on, point) = pressed((4000, 1400), &displays, true).unwrap();
+        let (on, point) = pressed((4000, 1400), &displays, Desktop::Wayland).unwrap();
         assert_eq!((on.name.as_deref(), point), (Some("TWO"), [1280., 720.]));
     }
 

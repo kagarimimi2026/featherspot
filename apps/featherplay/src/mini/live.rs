@@ -158,8 +158,14 @@ impl Host {
             return;
         }
         let displays = rune::displays();
-        let in_points = cfg!(target_os = "linux") && !can_place();
-        let Some((on, point)) = place::pressed(at, &displays, in_points) else {
+        let desktop = if cfg!(target_os = "macos") {
+            place::Desktop::Mac
+        } else if cfg!(target_os = "linux") && !can_place() {
+            place::Desktop::Wayland
+        } else {
+            place::Desktop::Pixels
+        };
+        let Some((on, point)) = place::pressed(at, &displays, desktop) else {
             return;
         };
         let room = place::room(on);
