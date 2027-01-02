@@ -90,12 +90,12 @@ fn chromium(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
                     top_frame_site: r.get(8)?,
                 })
             })();
-            Ok((host_of(r, 0), row))
+            Ok(row)
         })
         .map_err(store("the cookies table"))?;
     let mut out = Vec::new();
     for row in rows {
-        let (host, row) = row.map_err(store("a cookie"))?;
+        let row = row.map_err(store("a cookie"))?;
         let cookie = row
             .map_err(store("a cookie"))
             .and_then(|row| row.cookie(version >= 24));
@@ -103,25 +103,12 @@ fn chromium(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
             Ok(cookie) => out.push(cookie),
             // A store under the keyring's key: every cookie is, so the read can't go on.
             Err(Unreadable::Keyring) => return Err(Unreadable::Keyring),
-            Err(Unreadable::Store(why)) => skipped(&host, &why),
+            Err(Unreadable::Store(_)) => {
+                log::warn!("sign-in cookies: skipped an unreadable Chromium row")
+            }
         }
     }
     Ok(out)
-}
-
-/// The host of the row `r` (its column `i`), for the log when the row can't be read.
-fn host_of(r: &rusqlite::Row<'_>, i: usize) -> String {
-    r.get::<_, Option<String>>(i)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "?".into())
-}
-
-/// One cookie couldn't be read: it's left out, and the rest still are. A page the user went
-/// on to in the sign-in window may have set a cookie that isn't text, and the sign-in needs
-/// only YouTube's and Google's. The log names its host and why, never its value.
-fn skipped(host: &str, why: &str) {
-    log::warn!("sign-in cookies: one of {host} left out: {why}");
 }
 
 /// One row of Chromium's `cookies` table, as read.
