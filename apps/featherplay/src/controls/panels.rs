@@ -86,8 +86,7 @@ fn choice(s: &State, panel: Panel) -> Option<String> {
         Panel::Speed => Some(format!("speed-{}", speed_now(s))),
         Panel::Sleep => {
             let kind = s.controls.sleep.map(|timer| timer.kind);
-            let player = s.player.as_ref().filter(|p| p.current.is_some());
-            let row = match (kind, player) {
+            let row = match (kind, sleep_player(s)) {
                 (Some(SleepKind::ChapterEnd), Some(_))
                     if crate::browse::podcasts::chapters(s).is_some() =>
                 {
@@ -640,10 +639,16 @@ pub(super) fn album(s: &State) -> bool {
     })
 }
 
+fn sleep_player(s: &State) -> Option<&featherplay_controller::controller::PlayerState> {
+    s.player
+        .as_deref()
+        .filter(|p| p.current.is_some() && crate::imports::bar(s).is_none())
+}
+
 fn sleep(s: &State, compact: bool) -> Vec<El> {
     let look = &s.look;
     let timer = s.controls.sleep;
-    let player = s.player.as_deref().filter(|p| p.current.is_some());
+    let player = sleep_player(s);
     let album = album(s);
     let set = |el: El, action: SleepAction| {
         el.on_entry(move |s: &mut State, _| {
@@ -1093,6 +1098,46 @@ fn a_double_click_opens_a_list_and_one_after_escape_opens_it_again() {
         }
     }
     assert!(slid_under > 1, "{slid_under}");
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn a_running_timer_can_be_stopped_without_a_queue_song_or_during_a_preview() {
+    use featherplay_controller::controller::{Aside, UiEvent};
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    for preview in [true, false] {
+        let mut s = crate::probe::start("still-home", true).unwrap();
+        sleep_changed(
+            &mut s,
+            Some(SleepState {
+                kind: SleepKind::Time,
+                minutes: 15,
+                left: Some(Duration::from_secs(900)),
+                fading: false,
+            }),
+        );
+        if preview {
+            s.event(UiEvent::Aside(Some(Box::new(Aside {
+                track: s.current().unwrap().clone(),
+                at: Duration::ZERO,
+                sounds: true,
+                speed: 1.,
+            }))));
+        } else {
+            s.player.as_mut().unwrap().current = None;
+        }
+        let mut rt = crate::probe::reduced(s, (1100., 760.));
+        rt.click("more");
+        rt.click("more-sleep");
+        assert!(rt.find("sleep-off").is_some(), "preview: {preview}");
+        assert!(rt.find("sleep-song").is_none());
+        let mut actions = rt.state.transport.capture_actions();
+        rt.click("sleep-off");
+        assert!(matches!(
+            actions.try_recv(),
+            Ok(Action::Sleep(SleepAction::Off))
+        ));
+    }
 }
 
 /// The second press of a double click does nothing in the list the first one opened. What

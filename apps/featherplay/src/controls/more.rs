@@ -269,7 +269,12 @@ pub(super) fn view(s: &State, p: &Places) -> Vec<El> {
             },
         };
         let name = s.tr("Sleep timer");
-        let say = Say::new("more-sleep", &name).can(whys.song());
+        let can = if s.controls.sleep.is_some() {
+            Can::Yes
+        } else {
+            whys.song()
+        };
+        let say = Say::new("more-sleep", &name).can(can);
         rows.lead(say, Glyph::Timer, &end, |s, tx| {
             panels::turn(s, tx, Panel::Sleep, Some("more-sleep"))
         });

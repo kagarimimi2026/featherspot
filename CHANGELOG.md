@@ -18,6 +18,7 @@ Notable changes to featherplay, newest first. The format follows
 - Screen readers now announce **Muted** and the chosen volume step in the mini player.
 - The mini player no longer says **Nothing playing** while it waits for a song’s length.
 - The mini player shows the import match you’re hearing. **Pause** ends the preview, and you can’t rate, skip or seek the paused song by mistake.
+- You can turn off or extend a running sleep timer during an import preview or with nothing playing.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
