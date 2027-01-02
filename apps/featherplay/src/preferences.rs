@@ -236,6 +236,8 @@ pub(crate) fn scan_devices(s: &mut State) {
     playback::scan(s);
 }
 
+pub(crate) use headphones::output_name;
+
 pub(crate) fn devices(s: &State) -> &[featherplay_audio::OutputDevice] {
     &s.preferences.devices
 }

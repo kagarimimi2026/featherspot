@@ -97,7 +97,7 @@ pub(super) fn output(f: &Form<'_>, e: &Entry) -> Row {
         id: Some(format!("pc-{}", d.id)),
         ..Answer::new(
             Output::Pc(Some(d.id.clone())),
-            super::headphones::output_name(&d.name).to_owned(),
+            super::output_name(&d.name).to_owned(),
         )
     }));
     let gone = selected.filter(|id| !devices.iter().any(|d| d.id == *id));

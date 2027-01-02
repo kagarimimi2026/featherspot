@@ -186,7 +186,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) {
     path::poll(s, tx);
 }
 
-pub(super) fn output_name(name: &str) -> &str {
+pub(crate) fn output_name(name: &str) -> &str {
     if name.trim().is_empty() {
         tr!("Unnamed output")
     } else {

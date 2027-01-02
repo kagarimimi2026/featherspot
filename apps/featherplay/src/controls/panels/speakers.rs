@@ -178,7 +178,7 @@ fn local(s: &State) -> Vec<El> {
     ];
     let devices = preferences::devices(s);
     for d in devices {
-        list.push(device(Some(&d.id), &d.name, None));
+        list.push(device(Some(&d.id), preferences::output_name(&d.name), None));
     }
     if let Some(id) = selected
         && !devices.iter().any(|d| d.id == id)
@@ -397,6 +397,18 @@ mod tests {
         rt.frame(0.25);
         assert!(rt.find("bar-popup").is_none());
         assert_eq!(rt.presented_focus_key(), Some("more"));
+    }
+
+    #[test]
+    fn play_on_names_blank_outputs() {
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        rt.update(|s, _| {
+            preferences::plugged(s, &["  "]);
+            play_on(s);
+        });
+        rt.frame(0.);
+        assert!(rt.find_by_role("menuitemradio", "Unnamed output").is_ok());
     }
 
     #[test]
