@@ -1542,6 +1542,9 @@ msgstr "Artista"
 msgid "Podcast"
 msgstr "Podcast"
 
+msgid "Mix"
+msgstr "Mix"
+
 #: src/browse/rows.rs:445 src/browse/view/collection.rs:295
 #: src/browse/view/library.rs:1685 src/home/quiet.rs:165
 #: src/home/shortcuts.rs:1230

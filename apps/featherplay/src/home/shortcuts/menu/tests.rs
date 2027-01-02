@@ -61,6 +61,14 @@ fn offline_cards_without_a_byline_still_identify_singles() {
 }
 
 #[test]
+fn personal_mixes_are_named_on_home() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let mix = Entry::new(Kind::Playlist, "VLRDTMAK123", "Replay Mix");
+    pin_card(&mut s, &mix.item(), true);
+    assert_eq!(details(&s, 1).1, "Mix");
+}
+
+#[test]
 fn pinning_a_single_card_keeps_the_artist_and_release_type() {
     let mut s = crate::probe::start("still-home", true).unwrap();
     let release = single(&s);

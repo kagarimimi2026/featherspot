@@ -398,7 +398,7 @@ fn clean_feed(shelves: &mut Vec<HomeShelf>) {
 }
 
 fn first_mixes(shelves: &[HomeShelf]) -> usize {
-    let mix = |item: &HomeItem| matches!(item, HomeItem::Playlist(p) if bare_playlist_id(&p.id.0).starts_with("RDTMAK"));
+    let mix = |item: &HomeItem| matches!(item, HomeItem::Playlist(p) if shelves::is_mix(&p.id.0));
     shelves
         .iter()
         .position(|s| !s.items.is_empty() && s.items.iter().all(mix))

@@ -32,9 +32,15 @@ pub(crate) fn album_kind(single: bool) -> &'static str {
 pub(crate) fn playlist_kind(id: &str) -> &'static str {
     if podcast_playlist(id) {
         tr!("Podcast")
+    } else if is_mix(id) {
+        tr!("Mix")
     } else {
         tr!("Playlist")
     }
+}
+
+pub(super) fn is_mix(id: &str) -> bool {
+    featherplay_ytm::convert::bare_playlist_id(id).starts_with("RDTMAK")
 }
 
 pub(crate) fn card_kind(item: &HomeItem) -> &'static str {
