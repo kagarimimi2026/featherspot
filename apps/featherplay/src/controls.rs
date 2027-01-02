@@ -51,7 +51,9 @@ mod visualizer;
 pub(crate) use visualizer::listens;
 mod volume;
 mod words;
-pub(crate) use words::{failed, stream_format, why_order};
+#[cfg(any(test, not(feature = "probe")))]
+pub(crate) use words::why_order;
+pub(crate) use words::{Whys, failed, stream_format};
 
 use std::cell::{Cell, OnceCell};
 use std::mem::discriminant;

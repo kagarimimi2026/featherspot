@@ -359,11 +359,11 @@ impl Displayed {
         let old = &self.frame;
         let host = &s.mini.host;
         Arc::ptr_eq(&frame.source, &old.source)
-            && (self.position() - s.position_ms as f64).abs() < DRIFT
+            && (self.position() - frame.position as f64).abs() < DRIFT
             && frame.entry == old.entry
             && frame.live == old.live
             && frame.can_next == old.can_next
-            && frame.can_previous == old.can_previous
+            && frame.preview == old.preview
             && (&frame.track, &frame.lands) == (&old.track, &old.lands)
             && (frame.playing, frame.speed, frame.reduced) == (old.playing, old.speed, old.reduced)
             && (frame.layout, frame.large) == (old.layout, old.large)
@@ -371,8 +371,9 @@ impl Displayed {
             && (frame.below, frame.away) == (old.below, old.away)
             && frame.volume_output == old.volume_output
             && frame.reading == old.reading
-            && (&frame.why, frame.volume) == (&old.why, old.volume)
-            && (&frame.why_order, frame.order) == (&old.why_order, old.order)
+            && frame.whys == old.whys
+            && frame.volume == old.volume
+            && frame.order == old.order
             && frame.stage == old.stage
             && frame.tone == old.tone
             && frame.look.ink == old.look.ink
@@ -728,7 +729,7 @@ pub(crate) fn tick(s: &mut State) {
     take_tone(s);
     let previous = s.mini.host.shown.as_deref();
     let mut frame = Frame::new(s, previous.map(|d| &d.frame));
-    let picture = match (s.current().and_then(art::track_url), pixels) {
+    let picture = match (frame.track.as_deref().and_then(art::track_url), pixels) {
         (Some(url), Some(pixels)) => Picture::Pixels(url.as_ref().into(), pixels),
         // Only a request on its way holds the last one for a moment.
         _ if art::mini_pending(s) => Picture::Waits,
@@ -779,9 +780,6 @@ pub(crate) fn tick(s: &mut State) {
             // A new opening can interrupt the fade with the old button still focused.
             tx.blur();
             panel.moves.begin();
-        }
-        if shown.frame.why.is_some() {
-            panel.moves.seek.let_go();
         }
         panel.moves.volume.output(shown.frame.volume_output);
         panel.moves.clock = Clock {

@@ -97,14 +97,13 @@ impl Frame {
         } else {
             String::new()
         };
-        let can = match &self.why {
-            Some(why) => Can::No(why),
-            None if end == 0 => Can::Busy,
-            None => Can::Yes,
+        let can = match self.whys.skip() {
+            Can::Yes if end == 0 => Can::Busy,
+            can => can,
         };
         // To a screen reader it is as long as the song that a seek lands in,
         // which in a crossfade is the next one.
-        let reach = self.landing();
+        let reach = if self.preview { end } else { self.landing() };
         let there = (self.there + now).saturating_sub(self.position);
         let told = if self.track.is_none() || moves.seek.held() {
             said.clone()

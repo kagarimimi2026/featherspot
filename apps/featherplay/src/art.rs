@@ -964,7 +964,7 @@ pub(crate) fn mini_edge(scale: f32) -> u32 {
 #[cfg(not(feature = "probe"))]
 pub(crate) fn mini_pixels(s: &mut State, scale: Option<f32>) -> Option<Pixels> {
     let url = if scale.is_some() {
-        s.current()
+        crate::mini::track(s)
             .and_then(track_url)
             .filter(|url| url.len() <= 2048)
             .map(|url| {

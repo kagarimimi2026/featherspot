@@ -80,6 +80,7 @@ const TIME: rune::WakeKey = rune::WakeKey::new(u64::from_be_bytes(*b"impListn"))
 pub(crate) struct Heard<'a> {
     pub track: &'a Track,
     pub at: Duration,
+    pub speed: Option<f64>,
 }
 
 pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
@@ -93,6 +94,7 @@ pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
     Some(Heard {
         track: &aside.track,
         at: (aside.at + on).min(end),
+        speed: aside.sounds.then_some(f64::from(aside.speed)),
     })
 }
 
