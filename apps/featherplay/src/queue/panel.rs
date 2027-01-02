@@ -198,6 +198,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
     }
     let rail = room.height - top - room.end;
     let below = col()
+        .key("queue-below")
         .w_full()
         .grow(1.)
         .min_h(0.)
@@ -209,7 +210,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
             room.margin,
             rail,
         ));
-    let songs = travel::placed(songs.child(drops::lit(s, below)));
+    let songs = travel::placed(songs.child(drops::lit(s, below)), pinned);
     let songs = drops::on_list(songs, pinned);
     let pane = col()
         .w_full()

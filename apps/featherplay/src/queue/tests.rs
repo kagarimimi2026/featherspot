@@ -183,6 +183,31 @@ fn earlier_plays_end_above_the_next_song_even_when_folded() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn back_to_up_next_places_the_divider_at_the_top_in_a_short_window() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-queue", true).unwrap();
+    let mut player = s.player.clone().unwrap();
+    player.upcoming = [&player.upcoming[..]; 8].concat().into();
+    s.event(UiEvent::Player(player));
+    s.queue.previous.tracks = (0..4).map(track).collect();
+    let mut rt = crate::probe::reduced(s, (320., 400.));
+    rt.click("previous-toggle");
+    rt.step_headless(0.5);
+    rt.update(|_, tx| tx.scroll_to_instant(travel::UP_NEXT, 0., f32::MAX));
+    rt.step_headless(0.5);
+    rt.click("queue-back");
+    rt.step_headless(0.5);
+    for size in [(320., 400.), (1100., 800.), (320., 400.)] {
+        rt.set_viewport(size, 1.);
+        rt.frame(0.15);
+        rt.frame(0.15);
+        let y = |key| rt.presented(key).unwrap().0[1];
+        assert_eq!(y("previous-toggle"), y("queue-scroll"), "{size:?}");
+    }
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn replay_uses_the_previous_occurrence_and_keeps_its_duplicate_up_next() {
     use std::time::{Duration, Instant};
 

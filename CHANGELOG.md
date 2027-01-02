@@ -57,6 +57,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Try again** on episode notes reconnects after automatic retries have stopped.
 - Large episode covers keep the same rounded corners as they load.
 - Holding a press while **Songs** refreshes can no longer play or select a different song or open its menu.
+- In a short window, **Back to Up next** returns to the divider even with **Earlier** expanded.
 
 ## [0.14.2] - 2027-01-02
 
