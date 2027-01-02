@@ -35,6 +35,7 @@ Notable changes to featherplay, newest first. The format follows
 - Hover over a disabled **Create** or **Save** button to see what’s missing.
 - In a narrow Library window, a disabled **Remove** icon stays dim and explains the wait on hover.
 - Warning buttons stay readable in custom themes, including under the pointer.
+- On Linux and macOS, you can still choose how to sign in or continue as a guest when featherplay finds no supported browser.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
