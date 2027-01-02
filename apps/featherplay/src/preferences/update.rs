@@ -45,7 +45,20 @@ pub(crate) fn startup(s: &mut State) {
     start(s, Trigger::Startup);
 }
 
-pub(super) fn resume(s: &mut State) {
+pub(super) fn enabled(s: &mut State) {
+    if s.settings.check_for_updates && s.settings.install_updates {
+        let status = updates::status();
+        if status.kind.downloads()
+            && status.stamp.newer(updates::CURRENT).is_some()
+            && status.ready(true).is_none()
+        {
+            s.preferences.update.due = Some(0);
+        }
+    }
+    resume(s);
+}
+
+fn resume(s: &mut State) {
     if s.settings.check_for_updates
         && s.preferences
             .update
@@ -128,6 +141,10 @@ fn start(s: &mut State, trigger: Trigger) -> bool {
         post.send(move |s: &mut State| {
             s.preferences.update.due = Some(found.next_due);
             announce(s, found, trigger);
+            // The switch may have changed while this check still had the old settings.
+            if !install && s.settings.install_updates {
+                enabled(s);
+            }
         });
     });
     true
@@ -568,6 +585,33 @@ mod tests {
             assets: Vec::new(),
         });
         assert!(!can_check(&status, 42));
+    }
+
+    #[test]
+    fn enabling_downloads_makes_a_known_update_due_before_the_next_check() {
+        let bridge = crate::state::bridge().1;
+        let mut s = State::new(crate::transport::Transport::stalled(), bridge).started();
+        let _actions = s.transport.capture_actions();
+        s.settings.check_for_updates = true;
+        s.settings.install_updates = false;
+        let tomorrow = updates::now_unix() + 86400;
+        s.preferences.update.due = Some(tomorrow);
+        updates::edit_status(|status| {
+            status.kind = Kind::Installed;
+            status.stamp.latest = Some(updates::Release {
+                version: "99.1.0".into(),
+                url: updates::SITE.into(),
+                highlight: None,
+                assets: Vec::new(),
+            });
+        });
+        // Hold the only run token so a due download takes the busy path, offline.
+        let _busy = Running::begin(false).unwrap();
+        assert!(super::super::save(
+            &mut s,
+            super::super::Change::InstallUpdates(true)
+        ));
+        assert!(s.preferences.update.due.unwrap() < tomorrow);
     }
 
     #[test]

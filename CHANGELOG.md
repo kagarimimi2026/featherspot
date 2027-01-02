@@ -108,6 +108,7 @@ Notable changes to featherplay, newest first. The format follows
 - On Windows, the tray icon follows the taskbar theme and the main display's scale without a right-click.
 - On Windows, the taskbar preview buttons follow the taskbar theme and their tooltips follow the app language.
 - On macOS, clicking the menu bar icon opens the mini player just below it.
+- Turning on **Download updates automatically** starts an available download without waiting for the next daily check.
 
 ## [0.14.2] - 2027-01-02
 
