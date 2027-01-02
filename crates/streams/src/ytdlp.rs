@@ -892,8 +892,9 @@ impl Steps for Live<'_> {
             && probed.check == Check::Refused
             && self.r.clients.page_of(url).is_some()
             && let Some(n) = &self.r.native
+            && !n.drop_visitor(url)
         {
-            n.drop_visitor(url);
+            return;
         }
         match probed.reach {
             Reach::Short | Reach::Far => {

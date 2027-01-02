@@ -375,6 +375,11 @@ impl Clients {
         fresh
     }
 
+    /// A native probe can finish before its URL is issued, but after a sibling failed.
+    pub(crate) fn dropped(&self, page: u64) -> bool {
+        self.issued.lock_or_recover().dropped.contains(&page)
+    }
+
     /// Counts `name`'s answer for `video` (see the module docs). `counts`: false for a song
     /// prepared aside (`NativeResolver::resolve_aside`), so a page of them can't turn the
     /// client off for the clicks.

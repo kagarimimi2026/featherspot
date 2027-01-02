@@ -1178,6 +1178,16 @@ async fn a_url_refused_partway_drops_its_visitor_and_checks_the_next_one() {
     assert!(r.clients().epoch() > epoch);
     assert!(!r.clients().usable(&ahead.url), "the dropped visitor's URL");
     assert!(r.clients().on(VISIONOS) && r.clients().on_probation(VISIONOS));
+    let ready = r.inner.state.lock().await.clone().unwrap();
+    let mut pending = ahead.clone();
+    pending.url.push_str("&v=pending");
+    *r.inner.check_as.lock().unwrap() = Some(Check::Refused);
+    assert!(
+        !r.inner
+            .checked(&clients::VISIONOS, &mut pending, &ready)
+            .await
+    );
+    assert!(r.clients().on(VISIONOS) && r.clients().on_probation(VISIONOS));
     *r.inner.check_as.lock().unwrap() = Some(Check::Plays);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!(client(&s), "VISIONOS");

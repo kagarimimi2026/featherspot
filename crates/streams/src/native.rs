@@ -951,6 +951,9 @@ impl Inner {
                 },
             },
         };
+        if probed.check == Check::Refused && self.clients.dropped(ready.page) {
+            return stream.use_hls();
+        }
         self.clients.checked(client.name, &stream.url, probed, true);
         if probed.check != Check::Refused {
             return true;
