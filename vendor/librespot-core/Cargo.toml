@@ -31,20 +31,20 @@ __rustls = []
 default = ["native-tls"]
 native-tls = [
     "dep:hyper-tls",
-    "hyper-proxy2/tls",
+    "hyper-http-proxy/native-tls",
     "librespot-oauth/native-tls",
     "tokio-tungstenite/native-tls",
 ]
 rustls-tls-native-roots = [
     "__rustls",
-    "hyper-proxy2/rustls",
+    "hyper-http-proxy/rustls-tls-native-roots",
     "hyper-rustls/native-tokio",
     "librespot-oauth/rustls-tls-native-roots",
     "tokio-tungstenite/rustls-tls-native-roots",
 ]
 rustls-tls-webpki-roots = [
     "__rustls",
-    "hyper-proxy2/rustls-webpki",
+    "hyper-http-proxy/rustls-tls-webpki-roots",
     "hyper-rustls/webpki-tokio",
     "librespot-oauth/rustls-tls-webpki-roots",
     "tokio-tungstenite/rustls-tls-webpki-roots",
@@ -115,8 +115,8 @@ features = [
     "http2",
 ]
 
-[dependencies.hyper-proxy2]
-version = "0.1"
+[dependencies.hyper-http-proxy]
+version = "1.2"
 default-features = false
 
 [dependencies.hyper-rustls]
@@ -186,7 +186,7 @@ version = "3.7"
 version = "3.7"
 
 [dependencies.quick-xml]
-version = "0.38"
+version = "0.41"
 features = ["serialize"]
 
 [dependencies.rand]
@@ -195,7 +195,8 @@ features = ["thread_rng"]
 default-features = false
 
 [dependencies.rsa]
-version = "0.9"
+version = "0.10"
+features = ["pkcs1v15"]
 
 [dependencies.serde]
 version = "1.0"
