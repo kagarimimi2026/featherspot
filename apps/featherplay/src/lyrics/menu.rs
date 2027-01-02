@@ -840,3 +840,26 @@ pub(crate) fn chooser(s: &State, (w, h): (f32, f32)) -> Vec<El> {
     let layer = crate::chrome::below(layer, dialog.hit(), 0.);
     motion::over(layer, s.wheel.reduced.get())
 }
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn plain_lines_offer_copy_without_seeking() {
+    use super::{Sheet, install, regressions::line_key};
+    use std::sync::Arc;
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-lyrics", true).unwrap();
+    s.settings.nowplaying_side_open = false;
+    let mut plain = Sheet::default();
+    plain.plain.push("Untimed".into());
+    install(&mut s, Arc::new(plain), true);
+    let mut rt = crate::probe::reduced(s, (1100., 760.));
+    let line = line_key(&rt).unwrap();
+    let (x, y) = rt.find(&line).unwrap();
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.01);
+    assert!(rt.find("line-copy").is_some());
+    assert!(rt.find("line-copy-all").is_some());
+    assert!(rt.find("line-play").is_none());
+}

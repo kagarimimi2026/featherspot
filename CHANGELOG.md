@@ -43,6 +43,7 @@ Notable changes to featherplay, newest first. The format follows
 - Creating a folder in **Playlists** leaves the **Find** count alone until you save it.
 - The song count and duration in **Up next** change language with the rest of the window.
 - The room page leaves video tags out of upcoming titles just as **Up next** does.
+- Right-click an untimed line on the song page to copy that line or all the lyrics.
 
 ## [0.14.2] - 2027-01-02
 

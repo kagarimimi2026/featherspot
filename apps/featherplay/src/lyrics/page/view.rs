@@ -158,6 +158,11 @@ impl Page {
                 Kind::Line(i) if words.verses[i].words.text.is_empty() => continue,
                 Kind::Line(i) => self
                     .line(look, host, layer, set, n, i, inks)
+                    .on_secondary_press(move |s: &mut S, at: PointerPress, _: &mut Tx| {
+                        if let Some(asked) = (host.page)(s).asked(i, [at.x, at.y]) {
+                            (host.menu)(s, asked);
+                        }
+                    })
                     .position_in_set(words.verses[..=i].iter().filter(filled).count(), count),
             };
             // What can have the focus is wider than its words, for the ring to
@@ -401,12 +406,7 @@ impl Page {
         let line = self
             .target(look, host, Kind::Line(i), label)
             .tab_index(if stop == Some(i) { 0 } else { -1 })
-            .hover_group()
-            .on_secondary_press(move |s: &mut S, at: PointerPress, _: &mut Tx| {
-                if let Some(asked) = (host.page)(s).asked(i, [at.x, at.y]) {
-                    (host.menu)(s, asked);
-                }
-            });
+            .hover_group();
         if layer.lit.lines.contains(&i) {
             line.current(rune::Current::True)
         } else {
