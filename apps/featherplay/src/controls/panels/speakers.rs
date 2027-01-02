@@ -281,7 +281,7 @@ fn network(s: &State, list: &mut Vec<El>) {
 
 pub(super) fn view(s: &State) -> Vec<El> {
     let mut list = local(s);
-    if s.settings.find_speakers {
+    if s.settings.find_speakers || active_speaker(s).is_some() {
         network(s, &mut list);
     }
     let row = |key: &str, name: &str, glyph, page| {
@@ -453,6 +453,10 @@ mod tests {
         assert!(rt.find("play-speaker-tv").is_some());
         assert!(rt.find("play-empty").is_none());
         assert!(rt.state.said().unwrap().contains("Kitchen"));
+        rt.update(|s, _| s.settings.find_speakers = false);
+        rt.frame(0.);
+        assert!(rt.find(&choice(&rt.state)).is_some());
+        rt.state.settings.find_speakers = true;
         let mut actions = rt.state.transport.capture_actions();
         rt.state.settings.output_device = Some("previous".into());
         rt.click("play-local");

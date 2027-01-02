@@ -302,7 +302,9 @@ fn play_on_respects_discovery_and_distinguishes_speakers_with_the_same_name() {
     let sent = actions(&mut rt, |rt| press(rt, Key::Enter));
     assert!(sent.is_empty(), "{sent:?}");
     assert!(rt.find_by_role("dialog", &label).is_ok());
-    assert!(rt.find_all_by_role("menuitemradio", "Kitchen").is_empty());
+    // Discovery is off: only the speaker that plays is listed.
+    assert_eq!(rt.find_all_by_role("menuitemradio", "Kitchen").len(), 1);
+    assert!(rt.find("play-speaker-uuid:two").is_some());
     press(&mut rt, Key::Escape);
     assert!(rt.find("bar-popup").is_none());
     assert_eq!(rt.presented_focus_key(), Some("word-out"));

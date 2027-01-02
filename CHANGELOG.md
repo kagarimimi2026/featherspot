@@ -21,6 +21,7 @@ Notable changes to featherplay, newest first. The format follows
 - You can turn off or extend a running sleep timer during an import preview or with nothing playing.
 - **Play on** calls a device without a name **Unnamed output**, just as Sound settings do.
 - **Settings > Sound** keeps the playing speaker selected even if a search misses it.
+- **Play on** keeps the playing speaker selected when you turn off network discovery.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
