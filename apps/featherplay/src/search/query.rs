@@ -90,11 +90,9 @@ fn private_or_link(word: &str, pasted: bool) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
     {
-        // A typed title like Re:Zero and a pasted opaque URI can look identical.
-        let title = |part: &str| {
-            part.starts_with(char::is_uppercase) && part.chars().all(char::is_alphabetic)
-        };
-        return pasted || !title(scheme) || !title(rest);
+        // A typed title like re:zero and a pasted opaque URI can look identical.
+        let letters = scheme.chars().chain(rest.chars()).all(char::is_alphabetic);
+        return pasted || !letters;
     }
     let host = word.split(['/', '?', '#', ':']).next().unwrap_or_default();
     host.rsplit_once('.').is_some_and(|(name, suffix)| {
@@ -145,6 +143,14 @@ mod tests {
             "https://youtube.com.example.org/watch?v=UjiL0RxrDAI",
         ] {
             assert_eq!(classify(text), Query::Unsupported);
+        }
+        for (text, typed) in [
+            ("re:zero", Query::Music),
+            ("token:private", Query::Unsupported),
+            ("vault:track:4kQ2vN8sLr", Query::Unsupported),
+        ] {
+            assert_eq!(field(text, false), typed, "{text}");
+            assert_eq!(classify(text), Query::Unsupported, "{text}");
         }
         let text = "My mix https://open.spotify.com/playlist/4kQ2vN8sLr?si=discard";
         assert_eq!(classify(text), Query::Elsewhere(Service::Spotify, true));
