@@ -63,6 +63,7 @@ Notable changes to featherplay, newest first. The format follows
 - While waiting for a song to start, featherplay can use a fresh HLS stream even if YouTube refuses the file.
 - A background update can no longer restore outdated playback details after a refusal or a change to proxy or DNS settings.
 - Going back to a video with **Prefer song versions** on uses the song’s alternative title and artist for scrobbles and leaves out the video’s SponsorBlock skips.
+- **Past listens** keeps importing older plays from ListenBrainz when a page includes an unreadable entry.
 
 ## [0.14.2] - 2027-01-02
 
