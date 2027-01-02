@@ -38,6 +38,7 @@ Notable changes to featherplay, newest first. The format follows
 - On Linux and macOS, you can still choose how to sign in or continue as a guest when featherplay finds no supported browser.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
+- When a live station ends, the Play button says so just once in its tooltip and to screen readers.
 
 ## [0.14.2] - 2027-01-02
 

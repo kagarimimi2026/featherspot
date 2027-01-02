@@ -155,6 +155,7 @@ pub(crate) fn target(look: &Look, say: Say<'_>, inside: bool) -> El {
     match say.can {
         Can::Yes => base,
         Can::Busy => base.aria_disabled(true).busy(true),
+        Can::No(why) if why == say.name => base.aria_disabled(true),
         Can::No(why) => base.aria_disabled(true).description(why),
     }
 }
@@ -163,6 +164,7 @@ pub(crate) fn target(look: &Look, say: Say<'_>, inside: bool) -> El {
 fn told(base: El, say: Say<'_>) -> El {
     let base = base.help(say.name);
     match say.can {
+        Can::No(why) if why == say.name => base,
         Can::No(why) => base.help_row(why),
         _ if say.hint.is_empty() => base,
         _ => keys::help(base, say.hint),
