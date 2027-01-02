@@ -706,7 +706,7 @@ fn foot(input: &Input, look: &Look, shown: &Shown, sleeve: Option<El>, seen: &Li
             hints = hints.child(hint("Shift", tr!("Play next")));
         }
         if width >= 458. && !opens {
-            hints = hints.child(hint("Ctrl", tr!("Open")));
+            hints = hints.child(hint(&crate::ui::parts::keys::shortcut("Ctrl"), tr!("Open")));
         }
     }
     line.child(hints.live_opacity(seen))

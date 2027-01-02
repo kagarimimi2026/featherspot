@@ -347,7 +347,7 @@ fn plain(f: &Form<'_>, e: &Entry) -> Row {
             );
             let caps = crate::ui::parts::keys::caps(
                 f.look,
-                "Ctrl+/",
+                &crate::ui::parts::keys::shortcut("Ctrl+/"),
                 crate::ui::tokens::Type::Time,
                 f.look.ink,
             );

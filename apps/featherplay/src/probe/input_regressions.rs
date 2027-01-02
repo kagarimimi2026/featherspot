@@ -814,6 +814,10 @@ fn window_shortcuts_list_includes_sizing_playlist_and_escape_keys_at_maximum_zoo
         "Alt+Home / End",
         &rt.state.tr("Esc"),
     ] {
+        #[cfg(target_os = "macos")]
+        let binding = binding.replace("Ctrl+", "⌘ ");
+        #[cfg(target_os = "macos")]
+        let binding = binding.as_str();
         assert!(
             elements.iter().any(|e| e.path.contains("/shortcut-list/")
                 && e.text.as_deref() == Some(binding)
@@ -898,6 +902,10 @@ fn desktop_lyrics_shortcut_matches_help_and_only_toggles_once() {
         press(&mut rt, command('/'));
         let elements = rt.elements();
         for binding in ["Ctrl+Shift+L", "Ctrl+L", "Ctrl+= / + / - / 0"] {
+            #[cfg(target_os = "macos")]
+            let binding = binding.replace("Ctrl+", "⌘ ");
+            #[cfg(target_os = "macos")]
+            let binding = binding.as_str();
             let listed = elements.iter().any(|e| e.text.as_deref() == Some(binding));
             assert_eq!(listed, offered, "{binding}");
         }

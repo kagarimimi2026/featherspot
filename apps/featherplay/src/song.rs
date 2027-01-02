@@ -1046,7 +1046,7 @@ fn lyrics_switch(s: &State, name: &str, glyph: Option<Glyph>, pill: bool, width:
     let base = if say.live() {
         let base = base
             .help(&*lyrics::toggle_label(s))
-            .help_keys(["Ctrl", "L"])
+            .help_keys([&*crate::ui::parts::keys::shortcut("Ctrl"), "L"])
             .on_press(lyrics::toggle);
         if lyrics::status(s) == lyrics::Match::Failed {
             let why = s.tr(lyrics::failure(s));

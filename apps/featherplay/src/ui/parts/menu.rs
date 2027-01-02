@@ -640,10 +640,11 @@ pub(crate) fn item(look: &Look, say: Say<'_>, of: Row<'_>) -> El {
             Some(super::say(of.end, Type::SecondLine, look.ink2).max_w(118.))
         }
         None if !say.hint.is_empty() => {
-            base = base.a11y_value(say.hint);
+            let hint = keys::shortcut(say.hint);
+            base = base.a11y_value(&*hint);
             let text = slots::wide(say.name, style.style(), 0.);
             let room = (room - text).min(118.);
-            keys::end(look, say.hint, room).map(|el| el.a11y_hidden())
+            keys::end(look, &hint, room).map(|el| el.a11y_hidden())
         }
         None => None,
     };

@@ -2,11 +2,32 @@
 //! selection, translation and assistive technology.
 use super::{Look, Type};
 use rune::{Color, El, Span, SpanBox, text};
+use std::borrow::Cow;
 use std::ops::Range;
 
 pub(super) const HEIGHT: f32 = 22.;
 pub(super) const PAD: f32 = 6.;
 pub(super) const RADIUS: f32 = 6.;
+
+/// Built-in shortcuts only. Recorded global hotkeys keep their physical modifiers.
+pub(crate) fn shortcut<'a>(keys: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
+    binding(keys.into(), cfg!(target_os = "macos"))
+}
+
+fn binding(keys: Cow<'_, str>, mac: bool) -> Cow<'_, str> {
+    if mac {
+        if keys == "Ctrl" {
+            return "⌘".into();
+        }
+        if keys.contains("Ctrl+") {
+            return keys.replace("Ctrl+", "⌘ ").into();
+        }
+        if let Some(key) = keys.strip_prefix("Ctrl ") {
+            return format!("⌘ {key}").into();
+        }
+    }
+    keys
+}
 
 /// A slash between spaces separates alternatives. A slash or plus on its
 /// own is a physical key. Translated names like “Space bar” stay together.
@@ -146,4 +167,21 @@ fn a_key_can_be_plus_or_slash_and_a_long_hint_gives_way() {
     assert!(end(look, keys, narrow).is_some());
     assert!(end(look, keys, narrow - 1.).is_none());
     assert!(end(look, "Ctrl+Alt+Shift+Backspace", 118.).is_none());
+}
+
+#[test]
+fn mac_hints_use_the_same_command_key_as_the_shortcuts() {
+    for (keys, mac) in [
+        ("Ctrl+/", "⌘ /"),
+        ("Ctrl ←", "⌘ ←"),
+        ("Ctrl M", "⌘ M"),
+        ("Ctrl+Shift+L", "⌘ Shift+L"),
+        ("Alt+←", "Alt+←"),
+        ("Ctrl+Enter", "⌘ Enter"),
+        ("Press Ctrl+F.", "Press ⌘ F."),
+        ("Ctrl", "⌘"),
+    ] {
+        assert_eq!(binding(keys.into(), true), mac);
+        assert_eq!(binding(keys.into(), false), keys);
+    }
 }

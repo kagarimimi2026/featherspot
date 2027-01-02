@@ -100,6 +100,7 @@ Notable changes to featherplay, newest first. The format follows
 - On macOS, one unreadable Firefox cookie no longer stops sign-in.
 - On Linux, starting featherplay from another AppImage no longer puts that other app in featherplay's startup entry.
 - **Settings** says which key Last.fm refused and how many scrobbles are waiting. The warning clears when you switch to a working key.
+- On macOS, built-in shortcut hints show **⌘** for Command in menus, search, Settings and the player.
 
 ## [0.14.2] - 2027-01-02
 

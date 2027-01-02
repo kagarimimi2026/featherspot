@@ -170,7 +170,7 @@ pub(crate) fn told(look: &Look, base: El, say: Say<'_>) -> El {
         Can::No(why) if why == say.name => base,
         Can::No(why) => base.help_row(why),
         _ if say.hint.is_empty() => base,
-        _ => keys::help(base, say.hint),
+        _ => keys::help(base, &keys::shortcut(say.hint)),
     }
 }
 

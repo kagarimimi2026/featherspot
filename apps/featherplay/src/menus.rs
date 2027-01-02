@@ -945,7 +945,13 @@ pub(crate) fn shortcuts(s: &State) -> impl Iterator<Item = (String, String, bool
         "Ctrl+Shift+L" => crate::lyrics::desktop_offered(s),
         _ => true,
     })
-    .map(|(keys, does, playing)| (s.tr(keys), s.tr(does), playing))
+    .map(|(keys, does, playing)| {
+        (
+            crate::ui::parts::keys::shortcut(s.tr(keys)).into_owned(),
+            s.tr(does),
+            playing,
+        )
+    })
 }
 
 pub(crate) fn panel(s: &State, window: (f32, f32)) -> Option<El> {
