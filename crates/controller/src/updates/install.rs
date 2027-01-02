@@ -308,15 +308,6 @@ pub fn installs_packages(id: &str) -> bool {
     !archiver(id) && !archiver(last)
 }
 
-/// The installer among the desktop's defaults for a package's MIME types
-/// (`package_mime_types`, in order), if one installs packages (`installs_packages`).
-pub fn pick_handler(defaults: &[String]) -> Option<&str> {
-    defaults
-        .iter()
-        .map(|d| d.trim())
-        .find(|d| installs_packages(d))
-}
-
 /// `word` as one word for a POSIX shell: as it is when it has only letters, digits and
 /// `/._-+`, else in single quotes, a quote inside as `'\''`.
 pub fn shell_quote(word: &str) -> Cow<'_, str> {
@@ -384,7 +375,7 @@ impl std::fmt::Display for OpenError {
 }
 
 /// Hands the downloaded package (checked again first) to the desktop's installer: the
-/// default app for its MIME type, if that installs packages (`pick_handler`), opened with
+/// default app for its MIME type, if that installs packages (`installs_packages`), opened with
 /// `gio open` (`xdg-open` where there's no gio). Arguments only, no shell, and never root:
 /// the installer asks for what it needs. featherplay keeps running.
 #[cfg(target_os = "linux")]
@@ -393,16 +384,26 @@ pub fn open_package(cache: &Path, ready: &Ready, package: Package) -> Result<(),
 
     let (path, _held) =
         checked(cache, ready, super::Kind::Package(package)).map_err(OpenError::Gone)?;
-    let defaults: Vec<String> = package_mime_types(package)
+    hand_off(package, open::default_app, || open::with_default_app(&path))
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn hand_off(
+    package: Package,
+    default_app: impl Fn(&str) -> Option<String>,
+    open: impl FnOnce() -> Result<(), String>,
+) -> Result<(), OpenError> {
+    // The opener takes just the path. An alias can't override a known default.
+    let default = package_mime_types(package)
         .iter()
-        .filter_map(|mime| open::default_app(mime))
-        .collect();
-    let Some(handler) = pick_handler(&defaults) else {
-        log!("update: no installer for packages (defaults: {defaults:?})");
+        .copied()
+        .find_map(default_app);
+    let Some(handler) = default.as_deref().filter(|id| installs_packages(id)) else {
+        log!("update: no installer for packages (default: {default:?})");
         return Err(OpenError::NoInstaller);
     };
     log!("update: opening the package with {handler}");
-    open::with_default_app(&path).map_err(OpenError::Failed)
+    open().map_err(OpenError::Failed)
 }
 
 /// No package is installed outside Linux: the file is checked, and the command offered, as
@@ -1499,14 +1500,8 @@ pub(super) mod tests {
         }
     }
 
-    /// The desktop's default counts unless it's an archive manager, which would show the
-    /// package's files; the first default that installs wins.
     #[test]
     fn an_installer_is_any_default_but_an_archive_manager() {
-        let pick = |defaults: &[&str]| {
-            let defaults: Vec<String> = defaults.iter().map(|d| d.to_string()).collect();
-            pick_handler(&defaults).map(str::to_string)
-        };
         assert_eq!(package_mime_types(Package::Pisi), ["application/x-pisi"]);
         for installer in [
             "org.gnome.Software.desktop",
@@ -1519,7 +1514,7 @@ pub(super) mod tests {
             "captain.desktop",
             "some-new-installer.desktop",
         ] {
-            assert_eq!(pick(&[installer]).as_deref(), Some(installer));
+            assert!(installs_packages(installer), "{installer}");
         }
         for archiver in [
             "org.gnome.FileRoller.desktop",
@@ -1531,14 +1526,35 @@ pub(super) mod tests {
             "",
             "two words.desktop",
         ] {
-            assert_eq!(pick(&[archiver]), None, "{archiver:?}");
+            assert!(!installs_packages(archiver), "{archiver:?}");
         }
-        assert_eq!(
-            pick(&["org.gnome.FileRoller.desktop", "org.gnome.Software.desktop"]).as_deref(),
-            Some("org.gnome.Software.desktop"),
-            "the alias's installer"
-        );
-        assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn an_alias_cannot_override_the_default_that_opens_the_package() {
+        let archive = Some("org.gnome.FileRoller.desktop");
+        let installer = Some("org.gnome.Software.desktop");
+        for package in [Package::Deb, Package::Rpm] {
+            let primary = package_mime_types(package)[0];
+            for (default, alias, install) in [
+                (archive, installer, false),
+                (installer, archive, true),
+                (None, installer, true),
+                (None, None, false),
+            ] {
+                let mut opened = false;
+                let lookup = |mime: &str| {
+                    let id = if mime == primary { default } else { alias };
+                    id.map(str::to_owned)
+                };
+                let result = hand_off(package, lookup, || {
+                    opened = true;
+                    Ok(())
+                });
+                assert_eq!(result, install.then_some(()).ok_or(OpenError::NoInstaller));
+                assert_eq!(opened, install, "{package:?} {default:?} {alias:?}");
+            }
+        }
     }
 
     #[test]

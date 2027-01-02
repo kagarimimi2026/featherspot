@@ -1758,9 +1758,10 @@ app can't replace, downloads the newer package of its own format and architectur
 (`install::package_name`) the same way, into `{cache}/updates/`, and offers "Install update"
 in Settings. That hands the file to the desktop's installer
 (`install::open_package`): the default app for its MIME type (`xdg-mime query default`, or
-`gio mime`; an archive manager doesn't count, `install::pick_handler`), opened with `gio
+`gio mime`; an archive manager doesn't count, `install::installs_packages`), opened with `gio
 open` (`xdg-open` without gio), as arguments, never through a shell and never with sudo or
-pkexec. featherplay keeps running; the installer replaces it, and the next start (no longer
+pkexec. Only a missing default leads to a lookup by the MIME type's older alias.
+featherplay keeps running; the installer replaces it, and the next start (no longer
 older than the release) deletes the package as it deletes a used setup. With no installer, or
 one that fails, a question over whatever page is open shows `install::install_command`
 (`sudo apt install`, `sudo dnf install`, `sudo zypper install` or `sudo pisi install` and the path, quoted for a shell) with Copy
