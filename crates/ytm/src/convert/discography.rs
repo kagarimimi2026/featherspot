@@ -101,7 +101,7 @@ fn release(item: &Value) -> Option<(Release, bool)> {
     let kind = first
         .filter(|t| !t.is_empty() && album.year.as_deref() != Some(*t) && runs.len() > 1)
         .map(str::to_string);
-    let explicit = r.is_some_and(|r| has_explicit_badge(r, "subtitleBadges"));
+    let explicit = r.is_some_and(has_explicit_badge);
     Some((Release { album, kind }, explicit))
 }
 

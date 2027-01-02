@@ -380,6 +380,64 @@ proptest::proptest! {
     }
 }
 
+/// Search suggestions move an explicit ATV song ahead of a clean duplicate without dropping
+/// rows or reordering music videos.
+#[test]
+fn search_suggestions_moves_explicit_song_ahead_without_dropping() {
+    let song = |id: &str| {
+        json!({
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    column(json!([{"text":"Without Me"}])),
+                    column(json!([{"text":"Song"}, {"text":" • "}, {"text":"Eminem"}]))
+                ],
+                "navigationEndpoint": {
+                    "watchEndpoint": {
+                        "videoId": id,
+                        "watchEndpointMusicSupportedConfigs": {
+                            "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" }
+                        }
+                    }
+                }
+            }
+        })
+    };
+    let mut explicit = song("EXPLICIT_ID");
+    explicit["musicResponsiveListItemRenderer"]["badges"] =
+        json!([crate::convert::explicit_badge()]);
+    let raw = reply(vec![], vec![song("CLEAN_ID"), explicit]);
+    let sugg = convert::search_suggestions(&raw).expect("parse");
+    assert_eq!(sugg.results.len(), 2, "both editions kept");
+    let ids: Vec<_> = sugg
+        .results
+        .iter()
+        .map(|r| match &r.item {
+            HomeItem::Track(t) => (t.id.0.as_str(), t.explicit),
+            other => panic!("expected track, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(ids, [("EXPLICIT_ID", true), ("CLEAN_ID", false)]);
+}
+
+#[test]
+fn an_explicit_episode_in_the_top_card_is_skipped_when_advancing() {
+    use featherplay_core::filters::{Filtered, ListenFilters};
+    let mut page = crate::convert::fixture_json("search_all");
+    let card = page.pointer_mut("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicCardShelfRenderer").unwrap();
+    card["title"]["runs"][0]["navigationEndpoint"] =
+        browse("MPEDpart1", "MUSIC_PAGE_TYPE_PODCAST_EPISODE_DETAIL_PAGE");
+    card["onTap"] = json!({"watchEndpoint":{"videoId":"part1"}});
+    card["badges"] = json!([crate::convert::explicit_badge()]);
+    let Some(HomeItem::Track(t)) = search(&page.to_string(), SearchFilter::All).unwrap().top else {
+        panic!("missing episode")
+    };
+    let filters = ListenFilters {
+        skip_explicit: true,
+        ..Default::default()
+    };
+    assert_eq!(filters.why(&t), Some(Filtered::Explicit));
+}
+
 #[test]
 fn podcast_suggestions_keep_both_destinations_without_art() {
     let show = browse(

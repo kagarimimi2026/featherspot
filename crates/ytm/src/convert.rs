@@ -755,7 +755,7 @@ impl Extra {
                         .collect();
                     let thumbnail = best_raw(val.pointer(ROW_THUMBNAILS));
                     let library = library::row_library(val);
-                    let explicit = explicit::has_explicit_badge(val, "badges");
+                    let explicit = explicit::has_explicit_badge(val);
                     extra.rows.entry(key.to_string()).or_insert(Row {
                         artists,
                         thumbnail,

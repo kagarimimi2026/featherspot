@@ -108,10 +108,11 @@ fn search_songs(raw: &str, v: Value) -> Result<Vec<Track>, ApiError> {
             (track, explicit)
         })
         .collect();
-    let mut merged = merge_skipped("search songs", songs, skipped, search_song_row_explicit);
-    for (track, explicit) in &mut merged {
-        track.explicit |= *explicit;
-    }
+    let merged = merge_skipped("search songs", songs, skipped, |row| {
+        let track = search_song_row(row)?;
+        let explicit = track.explicit;
+        Some((track, explicit))
+    });
     Ok(prefer_explicit_songs(merged))
 }
 
@@ -155,14 +156,6 @@ fn search_song_row(item: &Value) -> Option<Track> {
             .and_then(parse_duration);
     }
     Some(track)
-}
-
-/// `search_song_row`, paired with whether the row carries `MUSIC_EXPLICIT_BADGE`.
-fn search_song_row_explicit(item: &Value) -> Option<(Track, bool)> {
-    let explicit = item
-        .get("musicResponsiveListItemRenderer")
-        .is_some_and(|r| has_explicit_badge(r, "badges"));
-    Some((search_song_row(item)?, explicit))
 }
 
 fn search_albums(raw: &str, v: Value) -> Result<Vec<AlbumSummary>, ApiError> {
@@ -256,7 +249,11 @@ pub fn search_suggestions(raw: &str) -> Result<SearchSuggestions, ApiError> {
         } else if let Some(r) = item.get("musicResponsiveListItemRenderer")
             && let Some(res) = suggested_result(r)
         {
-            results.push((res, has_explicit_badge(r, "badges")));
+            let explicit = match &res.item {
+                HomeItem::Track(track) => track.explicit,
+                _ => has_explicit_badge(r),
+            };
+            results.push((res, explicit));
         }
     }
     out.results = prefer_explicit(
@@ -334,7 +331,7 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
         if album.is_none() {
             album = byline(runs_of(flex_column(r, 2))).1;
         }
-        let mut track = watch_track(w, title, artists, album, thumbnail)?;
+        let mut track = watch_track(r, w, title, artists, album, thumbnail)?;
         if super::live_badge(r) && super::playlists::row_duration(r, track.video_type).is_none() {
             track.video_type = VideoType::Live;
         }
@@ -390,7 +387,7 @@ fn episode_result(row: &Value) -> Option<Track> {
         like_known: false,
         episode: Some(episode),
         counterpart: None,
-        explicit: has_explicit_badge(row, "badges"),
+        explicit: has_explicit_badge(row),
         library: None,
     })
 }
@@ -539,7 +536,7 @@ fn search_card(card: &Value) -> Option<HomeItem> {
         let w = card
             .pointer("/onTap/watchEndpoint")
             .or_else(|| card.pointer(PLAY_WATCH_ENDPOINT))?;
-        let mut t = watch_track(w, title, byline(by).0, None, art)?;
+        let mut t = watch_track(card, w, title, byline(by).0, None, art)?;
         if video != t.id.0 {
             return None;
         }
@@ -556,14 +553,13 @@ fn search_card(card: &Value) -> Option<HomeItem> {
         .pointer("/navigationEndpoint/watchEndpoint")
         .or_else(|| card.pointer("/onTap/watchEndpoint"))?;
     let (artists, album) = byline(by);
-    let mut track = watch_track(watch, title, artists, album, art)?;
+    let mut track = watch_track(card, watch, title, artists, album, art)?;
     if track.video_type == VideoType::Episode {
         track.episode = Some(episode_byline(by, &mut track.artists));
     }
     if track.episode.is_none() && super::live_badge(card) {
         track.video_type = VideoType::Live;
     }
-    track.explicit = has_explicit_badge(card, "badges");
     Some(HomeItem::Track(track))
 }
 

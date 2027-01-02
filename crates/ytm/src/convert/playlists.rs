@@ -860,7 +860,7 @@ fn listed_song(r: &Value, data: Option<&Value>) -> Option<Track> {
         like_known: rating.is_some(),
         episode,
         counterpart: None,
-        explicit: super::explicit::has_explicit_badge(r, "badges"),
+        explicit: super::explicit::has_explicit_badge(r),
         library: super::library::row_library(r),
     })
 }
@@ -942,7 +942,7 @@ pub(super) fn episode(r: &Value, artists: Vec<ArtistRef>) -> Option<Track> {
                 })
             }),
         counterpart: None,
-        explicit: false,
+        explicit: super::explicit::has_explicit_badge(r),
         library: None,
     })
 }
@@ -1928,6 +1928,7 @@ mod tests {
         // Episode play-button fallback when tap lacks videoId.
         let ep = json!({
             "title": { "runs": [{ "text": "Ep 1" }] },
+            "badges":[{"musicInlineBadgeRenderer":{"icon":{"iconType":"MUSIC_EXPLICIT_BADGE"}}}],
             "onTap": { "watchEndpoint": {} },
             "overlay": { "musicItemThumbnailOverlayRenderer": { "content": {
                 "musicPlayButtonRenderer": { "playNavigationEndpoint": {
@@ -1942,6 +1943,7 @@ mod tests {
         });
         let parsed = episode(&ep, Vec::new()).expect("episode");
         assert_eq!(parsed.id.0, "ep1");
+        assert!(parsed.explicit);
         assert_eq!(parsed.video_type, VideoType::Song);
     }
 

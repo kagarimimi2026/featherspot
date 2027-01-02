@@ -28,6 +28,7 @@ pub enum Liked {
     Video {
         artists: Vec<ArtistRef>,
         video_type: VideoType,
+        explicit: bool,
     },
     /// It is a song or a music video, or among the liked songs.
     Song,
@@ -171,9 +172,7 @@ pub fn liked_kinds(
         // A music video comes with its song, either of them first.
         let versions = every(entry, "playlistPanelVideoRenderer");
         let tracks: Vec<_> = versions.iter().filter_map(|r| panel_track(r)).collect();
-        if !tracks.iter().any(|track| track.id == *id) {
-            return Err(other());
-        }
+        let requested = tracks.iter().find(|t| t.id == *id).ok_or_else(other)?;
         let music = |t: &Track| matches!(t.video_type, VideoType::Song | VideoType::MusicVideo);
         let there = |t: &Track| songs.is_some_and(|songs| songs.contains(&t.id));
         if tracks.iter().any(|track| music(track) || there(track)) {
@@ -183,10 +182,8 @@ pub fn liked_kinds(
         if plays && songs.is_none() {
             return Ok(Liked::Unsure);
         }
-        let video_type = if tracks
-            .iter()
-            .any(|track| track.id == *id && track.video_type == VideoType::Episode)
-        {
+        let explicit = requested.explicit;
+        let video_type = if requested.video_type == VideoType::Episode {
             VideoType::Episode
         } else {
             VideoType::UserVideo
@@ -194,6 +191,7 @@ pub fn liked_kinds(
         let makers = tracks.into_iter().flat_map(|track| track.artists);
         Ok(Liked::Video {
             artists: makers.filter(|a| a.id.is_some()).collect(),
+            explicit,
             video_type,
         })
     };
@@ -332,6 +330,7 @@ mod tests {
             Liked::Video {
                 artists,
                 video_type,
+                ..
             } => Some((artists.len(), *video_type)),
             _ => None,
         };

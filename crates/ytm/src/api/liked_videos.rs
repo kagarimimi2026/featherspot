@@ -152,12 +152,14 @@ fn keep_liked(videos: Vec<Track>, kinds: Vec<Liked>) -> Vec<Track> {
         if let Liked::Video {
             artists,
             video_type,
+            explicit,
         } = kind
         {
             if !artists.is_empty() {
                 video.artists = artists;
             }
             video.video_type = video_type;
+            video.explicit = explicit;
             kept.push(video);
         }
     }
@@ -212,6 +214,7 @@ mod tests {
             json!({ "content": { "playlistPanelVideoRenderer": {
                 "videoId": id,
                 "title": { "runs": [{ "text": "A title" }] },
+                "badges": [{"musicInlineBadgeRenderer":{"icon":{"iconType": if id == "ep1" { "MUSIC_EXPLICIT_BADGE" } else { "OTHER" } }}}],
                 "longBylineText": { "runs": [maker] },
                 "navigationEndpoint": { "watchEndpoint": watch },
             } } })
@@ -239,9 +242,9 @@ mod tests {
             queue_entry("song1", Some("ATV"), Some(("UCsomeone", "MUSIC_PAGE_TYPE_ARTIST"))),
         ] })
         .to_string();
-        let songs = HashSet::new();
-        let kinds = convert::liked_kinds(&queue_raw, &ids, Some(&songs)).unwrap();
+        let kinds = convert::liked_kinds(&queue_raw, &ids, Some(&HashSet::new())).unwrap();
         let kept = keep_liked(page.videos, kinds);
+        assert!(kept[0].explicit && !kept[1].explicit);
         let summary: Vec<_> = kept
             .iter()
             .map(|t| (t.id.0.as_str(), t.video_type, t.artists[0].name.as_str()))

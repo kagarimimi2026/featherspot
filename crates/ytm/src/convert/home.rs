@@ -232,7 +232,7 @@ fn two_row_item(item: &Value, r: &Value, shows: bool) -> Option<HomeItem> {
     let nav = r.get("navigationEndpoint")?;
     if let Some(w) = nav.get("watchEndpoint") {
         let (artists, album) = byline(without_kind(subtitle));
-        return watch_track(w, title, artists, album, thumbnail).map(HomeItem::Track);
+        return watch_track(r, w, title, artists, album, thumbnail).map(HomeItem::Track);
     }
     let (id, page) = browse_target(r)?;
     let page = match page {
@@ -309,10 +309,11 @@ fn list_item(r: &Value) -> Option<HomeItem> {
     }
     let thumbnail = best_raw(r.pointer(ROW_THUMBNAILS));
     let title = text(column(0)).unwrap_or_default();
-    watch_track(w, title, artists, album, thumbnail).map(HomeItem::Track)
+    watch_track(r, w, title, artists, album, thumbnail).map(HomeItem::Track)
 }
 
 pub(super) fn watch_track(
+    renderer: &Value,
     w: &Value,
     title: String,
     artists: Vec<ArtistRef>,
@@ -339,7 +340,7 @@ pub(super) fn watch_track(
         like_known: false,
         episode: None,
         counterpart: None,
-        explicit: false,
+        explicit: super::explicit::has_explicit_badge(renderer),
         library: None,
     })
 }
