@@ -626,7 +626,7 @@ fn album_summary(a: SearchResultAlbum, extra: &Extra) -> AlbumSummary {
         thumbnail: best(&a.thumbnails),
         title: a.title,
         id: AlbumId(id),
-        single: false,
+        single: a.album_type == ytmapi_rs::common::AlbumType::Single,
         list: None,
     }
 }

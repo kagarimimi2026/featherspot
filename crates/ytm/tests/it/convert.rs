@@ -2592,6 +2592,13 @@ fn search_albums_and_artist_prefer_explicit_over_clean_duplicate() {
         "clean edition kept after explicit"
     );
 
+    let row = &mut search_rows(&mut v)[2]["musicResponsiveListItemRenderer"];
+    row["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"][0]["text"] =
+        json!("Single");
+    let albums = search(&v.to_string(), Albums).unwrap().albums;
+    assert_eq!(albums[0].id.0, clean_id, "a single is not an album edition");
+    assert!(albums[2].single);
+
     // Artist page: clean album card at 0, explicit twin at 1.
     let raw = fixture("artist");
     let before_artist = convert::artist(&raw).expect("parse").albums.len();

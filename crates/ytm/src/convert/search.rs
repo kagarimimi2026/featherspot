@@ -410,7 +410,7 @@ fn browse_result(
     runs: &[Value],
     thumbnail: Option<String>,
 ) -> Option<HomeItem> {
-    let (_, byline_runs) = split_kind(runs);
+    let (kind, byline_runs) = split_kind(runs);
     if id.starts_with("MPSP") && !public_show(id) {
         return None;
     }
@@ -421,7 +421,7 @@ fn browse_result(
             artists: byline(byline_runs).0,
             year: None,
             thumbnail,
-            single: false,
+            single: kind == Some(super::SINGLE),
             list: None,
         }),
         "MUSIC_PAGE_TYPE_ARTIST" => HomeItem::Artist(ArtistSummary {

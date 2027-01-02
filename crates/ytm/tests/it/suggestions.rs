@@ -241,6 +241,7 @@ fn all_keeps_album_artists_with_or_without_a_link() {
                 [2] = json!({"text":"LOVE NECT"});
         }
         let found = search(&page.to_string(), SearchFilter::All).unwrap();
+        assert!(found.albums[0].single);
         let artists = &found.albums[0].artists;
         assert_eq!(artists.len(), 1);
         assert_eq!(artists[0].name, "LOVE NECT");
