@@ -55,17 +55,45 @@ fn a_failed_read_explains_why_votes_and_post_are_disabled() {
     rt.step_headless(0.15);
     rt.ime(rune::Ime::Commit("A draft".into()));
     rt.frame(0.);
-    for key in ["comment-submit-", "comment-Like-0", "comment-Dislike-0"] {
+    let check = |rt: &rune::Runtime<State>, why| {
+        for key in ["comment-submit-", "comment-Like-0", "comment-Dislike-0"] {
+            let item = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
+                .expect(key);
+            assert!(item.disabled, "{key}");
+            assert_eq!(item.description.as_deref(), Some(why), "{key}");
+        }
+    };
+    check(&rt, "Offline. Check your connection.");
+    let mut reply = None;
+    rt.update(|s, _| {
+        reply = Some(s.hold_reply(|s| request(s, Read::Replies("one".into()))));
+    });
+    rt.frame(0.);
+    for key in ["comment-Like-0", "comment-Dislike-0"] {
+        let all = rt.elements();
+        let item = all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+        assert!(item.disabled, "{key}");
+        // Dimming for a short read would make every vote flash.
+        assert_eq!(rt.presented(key).unwrap().1, 1., "{key}");
+    }
+    rt.update(move |s, _| {
+        reply.unwrap()(s);
+        s.queue.comments.cooldown = Some(Instant::now() + Duration::from_secs(60));
+    });
+    rt.step_headless(0.15);
+    check(&rt, "Please wait before trying again.");
+    rt.update(|s, _| s.queue.comments.cooldown = Some(Instant::now()));
+    rt.step_headless(0.15);
+    for key in ["comment-Like-0", "comment-Dislike-0"] {
         let item = rt
             .elements()
             .into_iter()
-            .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
-            .expect(key);
-        assert!(item.disabled, "{key}");
-        assert_eq!(
-            item.description.as_deref(),
-            Some("Offline. Check your connection.")
-        );
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap();
+        assert!(!item.disabled, "{key}");
     }
 }
 

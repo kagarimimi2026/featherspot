@@ -420,10 +420,10 @@ fn press(s: &mut State, generation: u64, action: Action, id: Option<String>) {
     }
     let post = s.post();
     let d = &mut s.queue.comments;
-    let c = &mut d.compose;
-    if d.pending.is_some() || d.cooldown.is_some_and(|at| at > Instant::now()) {
+    if d.waiting() {
         return;
     }
+    let c = &mut d.compose;
     let Some(t) = d.thread.as_mut() else { return };
     if t.failed.is_some() {
         return;
@@ -1085,13 +1085,7 @@ pub(super) fn editor(s: &State, t: &Thread, page: &Page, at: Option<usize>) -> E
             Can::No(tr!("Write something before sending."))
         } else if unchanged {
             Can::No(tr!("Make a change before saving."))
-        } else if c.busy()
-            || s.queue.comments.pending.is_some()
-            || s.queue
-                .comments
-                .cooldown
-                .is_some_and(|at| at > Instant::now())
-        {
+        } else if c.busy() || s.queue.comments.waiting() {
             Can::No(tr!("Please wait before trying again."))
         } else {
             Can::Yes
@@ -1332,11 +1326,12 @@ pub(super) fn actions(s: &State, t: &Thread, page: &Page, n: usize, generation: 
     };
     let why = comment_hold(s).map(|id| s.tr(id));
     let failed = read_error(s, t);
-    let blocked = why.as_deref().or(failed.as_deref());
+    let cooling = s.queue.comments.cooling();
+    let waiting = cooling.then(|| tr!("Please wait before trying again."));
+    let blocked = why.as_deref().or(failed.as_deref()).or(waiting);
     let can = blocked.map_or(Can::Yes, Can::No);
     for up in [true, false] {
-        // Keep the same button through Sending and the change to Remove.
-        // Only the picture and name anticipate the server's answer.
+        // Keep the button in place. Only its picture and name anticipate the answer.
         let (action, ..) = choice(up, r.vote);
         let (_, label, glyph, on) = choice(up, vote);
         let count = if !up {
@@ -1357,7 +1352,7 @@ pub(super) fn actions(s: &State, t: &Thread, page: &Page, n: usize, generation: 
             } else {
                 icon(s, Say::new(&key, &name).can(can), glyph, on)
             };
-            if c.busy() {
+            if c.busy() || s.queue.comments.pending.is_some() {
                 button.aria_disabled(true).busy(true)
             } else if blocked.is_some() {
                 button

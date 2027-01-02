@@ -53,7 +53,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **Liked songs** and **Liked videos**, the heart appears when you point to a row or focus it.
 - Upcoming songs in a room use the same cover as **Up next** when the host sends no picture.
 - **Ctrl+C** copies the focused lyric line again.
-- After comments or replies fail to load, the vote and send buttons stay visible and tell you why they’re unavailable.
+- After comments or replies fail to load, the vote and send buttons tell you why they’re unavailable.
 - **Room details** still opens from the leave reminder after the host changes a setting or another listener joins.
 - Pressing **Play** while sitting out an unavailable song keeps you with the host, even while the next song waits to load.
 - Opening more replies than the discussion can hold keeps the original counts and leaves the other comments, votes and drafts available.

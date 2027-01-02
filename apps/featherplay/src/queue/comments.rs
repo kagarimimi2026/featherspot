@@ -411,6 +411,14 @@ pub(crate) fn visible(s: &State) -> bool {
 }
 
 impl Discussion {
+    fn waiting(&self) -> bool {
+        self.pending.is_some() || self.cooling()
+    }
+
+    fn cooling(&self) -> bool {
+        self.cooldown.is_some_and(|at| at > Instant::now())
+    }
+
     fn cancel_read(&mut self) {
         if self.pending.take().is_some() {
             // A result already posted to the window can still arrive after abort.
