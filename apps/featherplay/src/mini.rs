@@ -346,6 +346,7 @@ struct Frame {
     /// The level, and whether it is off.
     volume: (f32, bool),
     volume_output: u64,
+    reading: controls::VolumeReading,
     /// Where the song came from: 1 from the right, -1 from the left.
     side: f32,
     /// Time left until the words can enter after a quick second skip.
@@ -398,6 +399,7 @@ impl Frame {
             why_order: controls::why_order(s),
             volume: controls::volume_shows(s),
             volume_output: s.controls.volume_output,
+            reading: controls::VolumeReading::new(s),
             side: s.controls.names.from,
             lyrics_delay: (s.controls.names.due - s.clock).max(0.),
             pinned: s.mini.pinned,

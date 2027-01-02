@@ -650,6 +650,41 @@ pub(crate) fn turned(s: &mut State, turned: Turned) {
     }
 }
 
+/// The audible value can differ from the knob, which remembers the level before mute.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct VolumeReading {
+    value: f32,
+    muted: bool,
+    step: u8,
+}
+
+impl VolumeReading {
+    pub(crate) fn new(s: &State) -> Self {
+        Self {
+            value: level(s),
+            muted: muted(s),
+            step: s.settings.volume_step,
+        }
+    }
+
+    pub(crate) fn said(self) -> String {
+        if self.muted {
+            featherplay_core::tr!("Muted").to_owned()
+        } else {
+            percent(self.value)
+        }
+    }
+
+    pub(crate) fn range(self, said: &str) -> Range<'_> {
+        Range {
+            now: f64::from(self.value) * 100.,
+            end: 100.,
+            step: f64::from(self.step),
+            said,
+        }
+    }
+}
+
 /// The one in the capsule and the one in More do the same, and each remembers
 /// its own pointer and length. `cover` uncovers what is drawn of the first.
 pub(super) fn volume(
@@ -660,7 +695,7 @@ pub(super) fn volume(
     cover: Option<&dyn Fn(El) -> El>,
     still: bool,
 ) -> El {
-    let value = level(s);
+    let reading = VolumeReading::new(s);
     let (kind, line, get): (_, _, fn(&mut State) -> &mut Slide) = if cover.is_none() {
         (Kind::Volume, &s.controls.more_volume, |s| {
             &mut s.controls.more_volume
@@ -668,26 +703,20 @@ pub(super) fn volume(
     } else {
         (Kind::Level, &s.controls.volume, |s| &mut s.controls.volume)
     };
-    let muted = muted(s);
     let (hollow, at) = if kind == Kind::Level {
         (shows(s).1, s.controls.level.value())
     } else {
-        (muted, kept(s))
+        (reading.muted, kept(s))
     };
     line.set(at, &[]);
-    let said = if muted { s.tr("Muted") } else { percent(value) };
+    let said = reading.said();
     slide::slide(
         &s.look,
         inks,
         kind,
         Say::new(key, &volume::name(s)),
         width,
-        Range {
-            now: f64::from(value) * 100.,
-            end: 100.,
-            step: f64::from(s.settings.volume_step),
-            said: &said,
-        },
+        reading.range(&said),
         line,
         Shown {
             still,

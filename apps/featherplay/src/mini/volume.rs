@@ -10,7 +10,7 @@ use crate::ui::look::Look;
 use crate::ui::motion::{self, Followers, Swell, Trail, speed};
 use crate::ui::parts::button::{self, On, Spot};
 use crate::ui::parts::opening::{Follow, Opening};
-use crate::ui::parts::slide::{Kind, Range, Shown, Slid, Slide, slide};
+use crate::ui::parts::slide::{Kind, Shown, Slid, Slide, slide};
 use crate::ui::parts::{Inks, Say};
 
 const BUTTON: &str = "mini-volume";
@@ -234,7 +234,7 @@ impl Frame {
     ) -> El {
         let size = (36., self.layout.volume);
         let (level, off) = self.volume;
-        let percent = format!("{} %", (level * 100.).round());
+        let said = self.reading.said();
         let mut all = el().size(size.0, size.1);
         let from = [0., size.1 - size.0, size.0, size.0];
         let follow = Follow::new(followers, *at, |at: &At| at.volume);
@@ -272,7 +272,7 @@ impl Frame {
         // The capsule says more than a tip would.
         let button = button
             .help("")
-            .description(format!("{}, {percent}", super::view::tr("Volume")))
+            .description(format!("{}, {said}", super::view::tr("Volume")))
             .expanded(v.open)
             .absolute(0., size.1 - size.0)
             .on_hover_change(hover::<T>(0))
@@ -321,12 +321,7 @@ impl Frame {
             Kind::Level,
             Say::new(SLIDER, super::view::tr("Volume")),
             long,
-            Range {
-                now: f64::from(level * 100.),
-                end: 100.,
-                step: 1.,
-                said: &percent,
-            },
+            self.reading.range(&said),
             &v.slide,
             Shown {
                 muted: off,

@@ -935,6 +935,7 @@ mod tests {
         let _scope = HeadlessScopeGuard::enter();
         let mut rt = runtime(crate::probe::start("still-mini-player", true).unwrap());
         rt.update(|s, tx| {
+            s.settings.volume_step = 10;
             turn_volume(s, Turned::Set(0.5));
             turn_volume(s, Turned::Mute);
             s.mini.moves.volume.show(tx.clock());
@@ -943,6 +944,20 @@ mod tests {
         frames(&mut rt, 40);
         let before = volume_shows(&rt.state);
         assert_eq!(before, (0.5, true));
+        let tree = rt.accessibility_tree();
+        let (_, level) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("mini-level"))
+            .unwrap();
+        assert_eq!(
+            (
+                level.value(),
+                level.numeric_value(),
+                level.numeric_value_step()
+            ),
+            (Some("Muted"), Some(0.), Some(10.))
+        );
         let [x, y, w, h] = rt.presented("mini-level").unwrap().0;
         for closes in [false, true] {
             rt.update(|s, tx| {

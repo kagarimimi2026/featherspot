@@ -15,6 +15,7 @@ Notable changes to featherplay, newest first. The format follows
 - An import preview keeps time at its own playback speed, even when the paused podcast has a different speed.
 - Choosing another output on this PC in **Play on** moves the import preview there too.
 - Changing outputs during a mini player volume drag leaves the new output at its own level.
+- Screen readers now announce **Muted** and the chosen volume step in the mini player.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 

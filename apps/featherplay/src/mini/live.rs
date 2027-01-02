@@ -370,6 +370,7 @@ impl Displayed {
             && (frame.pinned, frame.offered) == (old.pinned, old.offered)
             && (frame.below, frame.away) == (old.below, old.away)
             && frame.volume_output == old.volume_output
+            && frame.reading == old.reading
             && (&frame.why, frame.volume) == (&old.why, old.volume)
             && (&frame.why_order, frame.order) == (&old.why_order, old.order)
             && frame.stage == old.stage
