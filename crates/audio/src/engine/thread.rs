@@ -1092,6 +1092,9 @@ impl Engine {
         name: Option<String>,
         resume: &dyn Fn(Option<&str>) -> bool,
     ) -> Result<bool, OpenError> {
+        // Settings keeps the choice even if the device can't open yet.
+        self.device = name;
+        let name = self.device.as_deref();
         let gen_ = self.sink_gen + 1;
         let tx = self.tx.clone();
         let on_error = move |e: devices::StreamError| {
@@ -1127,15 +1130,15 @@ impl Engine {
         let mut sink = match (&self.remote, &self.null) {
             (Some(out), _) => devices::open_remote(out, &self.controls),
             (None, Some(plugged)) if plugged.load(Ordering::SeqCst) => {
-                devices::open_null(name.as_deref(), &self.controls)
+                devices::open_null(name, &self.controls)
             }
             (None, Some(_)) => return Err(OpenError::NoDevice),
-            (None, None) => devices::open_output(name.as_deref(), on_error, &self.controls)?,
+            (None, None) => devices::open_output(name, on_error, &self.controls)?,
         };
         #[cfg(not(any(test, feature = "test-support")))]
         let mut sink = match &self.remote {
             Some(out) => devices::open_remote(out, &self.controls),
-            None => devices::open_output(name.as_deref(), on_error, &self.controls)?,
+            None => devices::open_output(name, on_error, &self.controls)?,
         };
         // The fading tracks' sources were on the old output.
         self.end_fades();
@@ -1151,7 +1154,6 @@ impl Engine {
         }
         self.sink_opened = Instant::now();
         self.sink = Some(sink);
-        self.device = name;
         match &active {
             crate::ActiveOutput::Local {
                 key, sample_rate, ..

@@ -8,6 +8,7 @@ Notable changes to featherplay, newest first. The format follows
 
 ### Fixed
 
+- If you choose **System default** while no output is available, **Play** uses the default when devices return.
 - **Settings > Sound** stops showing an unplugged output and its headphone tuning when there’s no device to play on.
 - On Windows and macOS, if the sound output fails several times in a row, **Play** gives it a fresh set of tries.
 - If YouTube asks you to sign in again or blocks your network on an age-restricted song, featherplay tells you which check failed.

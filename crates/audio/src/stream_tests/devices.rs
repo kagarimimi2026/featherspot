@@ -257,3 +257,30 @@ fn engine_says_no_device_when_a_picked_device_finds_none() {
     engine.set_device(Some("Speakers that went away"));
     wait_event(&events, Duration::from_secs(2), crate::AudioEvent::NoDevice);
 }
+
+#[test]
+fn play_uses_the_default_chosen_while_no_output_was_available() {
+    use crate::AudioEvent::{DeviceLost, NoDevice, OutputChanged};
+
+    let (engine, plugged) = unplugged();
+    let events = engine.events();
+    let timeout = Duration::from_secs(2);
+    let usb = ("usb", "Headphones");
+    let speakers = ("built-in", "Speakers");
+    engine.set_test_outputs(speakers, vec![usb, speakers]);
+    plugged.store(true, Ordering::SeqCst);
+    engine.set_device(Some(usb.0));
+    assert!(matches!(events.recv_timeout(timeout), Ok(OutputChanged(_))));
+    assert_eq!(engine.active_output().local_key(), Some(usb.0));
+
+    plugged.store(false, Ordering::SeqCst);
+    engine.lose_output();
+    wait_event(&events, timeout, DeviceLost);
+    engine.set_device(None);
+    wait_event(&events, timeout, NoDevice);
+
+    plugged.store(true, Ordering::SeqCst);
+    engine.play();
+    assert!(matches!(events.recv_timeout(timeout), Ok(OutputChanged(_))));
+    assert_eq!(engine.active_output().local_key(), Some(speakers.0));
+}
