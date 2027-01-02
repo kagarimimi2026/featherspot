@@ -443,6 +443,7 @@ fn home_parses_shelves_and_continuation_tokens() {
         "the fixture has it"
     );
     assert_home_shelves(&shelves);
+    assert!(matches!(&shelves[0].items[1], HomeItem::Track(t) if t.explicit));
 
     let first_feed = convert::home_feed(&pages[..1]).expect("first home feed");
     assert_eq!(first_feed.more.as_deref(), Some("FIRST_PAGE_TOKEN"));
@@ -625,12 +626,12 @@ fn home_page_of(cards: Vec<Value>) -> String {
     .to_string()
 }
 
-fn home_track_artists(page: String) -> Vec<String> {
+fn home_track(page: String) -> featherplay_core::model::Track {
     let shelves = convert::home(&[page]).expect("parse");
     let HomeItem::Track(t) = &shelves[0].items[0] else {
         panic!("not a track: {:?}", shelves[0].items[0]);
     };
-    t.artists.iter().map(|a| a.name.clone()).collect()
+    t.clone()
 }
 
 #[test]
@@ -690,11 +691,9 @@ fn a_song_cards_kind_word_is_not_an_artist() {
             "subtitle": { "runs": runs.clone() },
             "navigationEndpoint": { "watchEndpoint": { "videoId": "v1" } }
         } });
-        assert_eq!(
-            home_track_artists(home_page_of(vec![card])),
-            want,
-            "{runs:?}"
-        );
+        let track = home_track(home_page_of(vec![card]));
+        let artists: Vec<_> = track.artists.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(artists, want, "{runs:?}");
     }
 }
 
@@ -702,7 +701,7 @@ fn a_song_cards_kind_word_is_not_an_artist() {
 fn a_recorded_song_card_names_only_its_artist() {
     // The artist page's "From your library": `Song • Daft Punk`, as Listen again has them.
     let page = fixture_json("artist");
-    let card = page
+    let mut card = page
         .pointer("/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/5/musicCarouselShelfRenderer/contents/0")
         .unwrap()
         .clone();
@@ -710,7 +709,10 @@ fn a_recorded_song_card_names_only_its_artist() {
         card.pointer("/musicTwoRowItemRenderer/subtitle/runs/0/text"),
         Some(&json!("Song"))
     );
-    assert_eq!(home_track_artists(home_page_of(vec![card])), ["Daft Punk"]);
+    card["musicTwoRowItemRenderer"]["subtitleBadges"] = json!([explicit_badge()]);
+    let track = home_track(home_page_of(vec![card]));
+    assert!(matches!(track.artists.as_slice(), [a] if a.name == "Daft Punk"));
+    assert!(track.explicit);
 }
 
 /// The last page stands alone. Its first shelf has scrubbed creators, channels and photos.
@@ -2471,7 +2473,7 @@ proptest::proptest! {
     }
 }
 
-fn explicit_badge() -> Value {
+pub(crate) fn explicit_badge() -> Value {
     json!({
         "musicInlineBadgeRenderer": {
             "accessibilityData": { "accessibilityData": { "label": "Explicit" } },
@@ -2590,6 +2592,13 @@ fn search_albums_and_artist_prefer_explicit_over_clean_duplicate() {
         "clean edition kept after explicit"
     );
 
+    let row = &mut search_rows(&mut v)[2]["musicResponsiveListItemRenderer"];
+    row["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"][0]["text"] =
+        json!("Single");
+    let albums = search(&v.to_string(), Albums).unwrap().albums;
+    assert_eq!(albums[0].id.0, clean_id, "a single is not an album edition");
+    assert!(albums[2].single);
+
     // Artist page: clean album card at 0, explicit twin at 1.
     let raw = fixture("artist");
     let before_artist = convert::artist(&raw).expect("parse").albums.len();
@@ -2615,52 +2624,6 @@ fn search_albums_and_artist_prefer_explicit_over_clean_duplicate() {
     );
     assert_eq!(artist.albums[0].id.0, exp_card_id);
     assert_eq!(artist.albums[1].id.0, clean_card_id);
-}
-
-/// Search suggestions move an explicit ATV song ahead of a clean duplicate without dropping
-/// rows or reordering music videos.
-#[test]
-fn search_suggestions_moves_explicit_song_ahead_without_dropping() {
-    let song = |id: &str| {
-        json!({
-            "musicResponsiveListItemRenderer": {
-                "flexColumns": [
-                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Without Me" }] } } },
-                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
-                        { "text": "Song" }, { "text": " • " }, { "text": "Eminem" }
-                    ] } } }
-                ],
-                "navigationEndpoint": {
-                    "watchEndpoint": {
-                        "videoId": id,
-                        "watchEndpointMusicSupportedConfigs": {
-                            "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" }
-                        }
-                    }
-                }
-            }
-        })
-    };
-    let mut explicit = song("EXPLICIT_ID");
-    explicit["musicResponsiveListItemRenderer"]["badges"] = json!([explicit_badge()]);
-    let raw = json!({
-        "contents": [{
-            "searchSuggestionsSectionRenderer": {
-                "contents": [song("CLEAN_ID"), explicit]
-            }
-        }]
-    });
-    let sugg = convert::search_suggestions(&raw.to_string()).expect("parse");
-    assert_eq!(sugg.results.len(), 2, "both editions kept");
-    let ids: Vec<&str> = sugg
-        .results
-        .iter()
-        .map(|r| match &r.item {
-            HomeItem::Track(t) => t.id.0.as_str(),
-            other => panic!("expected track, got {other:?}"),
-        })
-        .collect();
-    assert_eq!(ids, ["EXPLICIT_ID", "CLEAN_ID"]);
 }
 
 /// Search (Songs) never reorders or drops music video (OMV) rows relative to song (ATV) rows;

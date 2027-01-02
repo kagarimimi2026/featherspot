@@ -164,31 +164,7 @@ fn credits() -> Vec<Credit> {
         "MIT License; MIT or Apache 2.0",
         None,
     ));
-    let platform: &[(&str, &str)] = if cfg!(windows) {
-        &[
-            (
-                "tray-icon, global-hotkey, keyring, windows-rs",
-                "MIT or Apache 2.0",
-            ),
-            (
-                "webview2-com, souvlaki, discord-rich-presence",
-                "MIT License",
-            ),
-        ]
-    } else {
-        &[
-            (
-                "global-hotkey, keyring, x11rb, arboard",
-                "MIT or Apache 2.0",
-            ),
-            ("zbus, discord-rich-presence", "MIT License"),
-            ("ksni", "The Unlicense"),
-            (
-                "rustls, AWS-LC",
-                "Apache 2.0, ISC or MIT; ISC, Apache 2.0, MIT and BSD 3-Clause",
-            ),
-        ]
-    };
+    let platform = platform_credits(std::env::consts::OS);
     all.extend(
         platform
             .iter()
@@ -298,4 +274,53 @@ pub(super) fn licences(f: &Form<'_>) -> El {
             f.note(&f.tr("featherspot is not affiliated with Spotify."))
                 .pt(8.),
         )
+}
+
+fn platform_credits(os: &str) -> &'static [(&'static str, &'static str)] {
+    const TLS: (&str, &str) = (
+        "rustls, AWS-LC",
+        "Apache 2.0, ISC or MIT; ISC, Apache 2.0, MIT and BSD 3-Clause",
+    );
+    if os == "windows" {
+        &[
+            (
+                "tray-icon, global-hotkey, keyring, windows-rs",
+                "MIT or Apache 2.0",
+            ),
+            (
+                "webview2-com, souvlaki, discord-rich-presence",
+                "MIT License",
+            ),
+        ]
+    } else if os == "macos" {
+        &[
+            (
+                "tray-icon, global-hotkey, keyring, arboard",
+                "MIT or Apache 2.0",
+            ),
+            ("souvlaki, discord-rich-presence, rusqlite", "MIT License"),
+            TLS,
+        ]
+    } else {
+        &[
+            (
+                "global-hotkey, keyring, x11rb, arboard",
+                "MIT or Apache 2.0",
+            ),
+            ("zbus, discord-rich-presence", "MIT License"),
+            ("ksni", "The Unlicense"),
+            TLS,
+        ]
+    }
+}
+
+#[test]
+fn mac_licences_cover_the_menu_bar_and_media_keys() {
+    let names = platform_credits("macos")
+        .iter()
+        .map(|p| p.0)
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(names.contains("tray-icon") && names.contains("souvlaki"));
+    assert!(!names.contains("x11rb") && !names.contains("zbus") && !names.contains("ksni"));
 }

@@ -32,7 +32,7 @@ pub(super) struct Services {
     pub(super) custom_keys: bool,
     pub(super) brainz: Option<ListenBrainzStatus>,
     changes_token: bool,
-    refused: bool,
+    builtin_refused: bool,
     waiting: Option<usize>,
 }
 
@@ -76,10 +76,10 @@ pub(super) fn event(s: &mut State, event: &UiEvent) {
     match event {
         UiEvent::Discord(v) => status.discord = Some(*v),
         UiEvent::LocalApi(notice) => status.local = Some(notice.clone()),
-        UiEvent::LastfmKeyRefused => status.refused = true,
+        UiEvent::LastfmKeyRefused => status.builtin_refused = true,
         UiEvent::AccountNotice(AccountEvent::LastfmKeys { custom }) => status.custom_keys = *custom,
         UiEvent::AccountNotice(AccountEvent::LastfmRefused { builtin, waiting }) => {
-            status.refused = *builtin;
+            status.builtin_refused = *builtin;
             status.waiting = *waiting;
         }
         UiEvent::AccountNotice(AccountEvent::Lastfm(v, message)) => {
@@ -207,21 +207,64 @@ pub(super) fn lastfm(f: &Form<'_>, e: &Entry) -> Row {
             }))
         }
     };
-    let row = row.turns();
-    if let Some(n) = services.waiting {
-        row.under([f.wrong(&trn!(
+    let mut row = row.turns();
+    let (why, count) = services.lastfm_warning();
+    if let Some(why) = why {
+        row.below.push(f.wrong(&f.tr(why)));
+    }
+    if let Some(n) = count {
+        row.below.push(f.wrong(&trn!(
             "Not sending · {n} scrobble waiting. Last.fm takes scrobbles up to 14 days old."
                 | "Not sending · {n} scrobbles waiting. Last.fm takes them up to 14 days old." % n
-        ))])
-    } else if services.refused {
-        row.under([f.wrong(&f.tr(if services.custom_keys {
+        )));
+    }
+    row
+}
+
+impl Services {
+    fn lastfm_warning(&self) -> (Option<&'static str>, Option<usize>) {
+        let reason = if self.custom_keys {
+            /* tr */
             "Last.fm refused your API key, so your scrobbles are kept here for now. Check it in Last.fm API settings or use ListenBrainz."
         } else {
+            /* tr */
             "Last.fm refused featherplay's key, so your scrobbles are kept here for now. Add your own key in Last.fm API settings or use ListenBrainz."
-        }))])
-    } else {
-        row
+        };
+        let stopped = self.lastfm == Some(LastfmStatus::SignedIn)
+            && if self.custom_keys {
+                self.waiting.is_some()
+            } else {
+                self.builtin_refused
+            };
+        if stopped {
+            (Some(reason), self.waiting.filter(|&n| n > 0))
+        } else {
+            (None, None)
+        }
     }
+}
+
+#[test]
+fn lastfm_explains_only_the_key_in_use_and_counts_only_waiting_scrobbles() {
+    let mut s = Services {
+        builtin_refused: true,
+        custom_keys: true,
+        ..Default::default()
+    };
+    assert_eq!(s.lastfm_warning(), (None, None));
+    s.lastfm = Some(LastfmStatus::SignedIn);
+    assert_eq!(s.lastfm_warning(), (None, None));
+    s.waiting = Some(0);
+    let (why, count) = s.lastfm_warning();
+    assert!(why.unwrap().contains("your API key"));
+    assert_eq!(count, None);
+    s.custom_keys = false;
+    s.waiting = Some(2);
+    let (why, count) = s.lastfm_warning();
+    assert!(why.unwrap().contains("featherplay's key"));
+    assert_eq!(count, Some(2));
+    s.lastfm = Some(LastfmStatus::SignedOut);
+    assert_eq!(s.lastfm_warning(), (None, None));
 }
 
 pub(super) fn lastfm_keys(f: &Form<'_>, _: &Entry) -> Row {

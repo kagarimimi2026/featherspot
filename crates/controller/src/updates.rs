@@ -16,9 +16,9 @@
 //!
 //! A newer release shows a toast once per version and a banner at the top of About. The
 //! installed copy, with "Download updates automatically" on, first downloads and checks the
-//! release's setup (`install`); a failed download is tried again an hour later, three times
-//! at most, a setup that doesn't match its checksum never. It then offers "Restart to
-//! update" in the toast and the banner, at every start until it's clicked. If the update
+//! release's setup (`install`). Ordinary failures get up to three attempts an hour apart.
+//! Verification failures are retried daily. A checked setup offers "Restart to update"
+//! in the toast and the banner at every start until it's clicked. If the update
 //! doesn't install (the setup fails silently), the next start says so. A copy Scoop
 //! installed is told the Scoop command instead; Scoop updates it. On Linux a copy that runs
 //! from an AppImage is the installed copy, and the release's AppImage its setup. A copy the
@@ -36,7 +36,6 @@ use std::pin::Pin;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use featherplay_core::tr;
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -119,15 +118,11 @@ pub struct Asset {
     pub url: String,
 }
 
-/// A link the "can't play" toast offers: the newer release, or the open issue.
+/// Playback help remembers the lookup, leaving update actions to the live status.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Help {
-    /// The toast's button: "Get it", "Restart to update" or "Details".
-    pub label: &'static str,
-    pub url: String,
-    /// The button starts the downloaded setup ("Restart to update"), or opens the package
-    /// ("Install update"), instead of opening `url`.
-    pub restart: bool,
+pub enum Help {
+    Update,
+    Issue(String),
 }
 
 /// `x.y.z`, `v` in front or not; `-…` marks a pre-release; `+…` (build data) is ignored.
@@ -389,10 +384,8 @@ impl Remote {
         #[cfg(any(test, feature = "update-test-server"))]
         if let Some(base) = &self.files {
             let mut plan = plan;
-            for asset in [&mut plan.setup, &mut plan.sums]
-                .into_iter()
-                .chain(plan.sig.as_mut())
-            {
+            let signed = plan.sums.iter_mut().chain(&mut plan.sig);
+            for asset in signed.chain([&mut plan.setup]) {
                 asset.url = format!("{base}/{}", asset.name);
             }
             return plan;
@@ -580,7 +573,7 @@ pub enum Banner {
     Ready,
     /// B4: the download didn't finish: "Try again".
     DownloadFailed,
-    /// B5: it can't be installed from here (checksum, no setup for this PC, a setup that
+    /// B5: it can't be installed from here (no setup for this PC, a setup that
     /// wouldn't start): "Get it".
     CannotInstall,
     /// B6: the last update didn't install: "Try again" starts the setup once more.
@@ -589,8 +582,7 @@ pub enum Banner {
     Scoop,
     /// B8: "Restart to update" clicked, before featherplay quits.
     Starting,
-    /// B9: the release's checksums weren't signed for it with featherplay's keys: nothing
-    /// downloaded; "Get it" opens the website, not the release page.
+    /// B9: verification failed. "Get it" opens the website.
     Unverified,
     /// B10: a package's copy, its newer package downloaded and checked: "Install update"
     /// hands it to the desktop's installer.
@@ -600,6 +592,15 @@ pub enum Banner {
 }
 
 impl Status {
+    fn set_stamp(&mut self, stamp: Stamp) {
+        // Both outcomes belong only to the file the listener tried to install.
+        if self.stamp.ready != stamp.ready || stamp.pending(CURRENT).is_none() {
+            self.handed = false;
+            self.launch_failed = false;
+        }
+        self.stamp = stamp;
+    }
+
     /// The setup "Restart to update" starts (the package "Install update" opens):
     /// downloaded and checked for the newer release, on a copy that downloads it, with
     /// "Download updates automatically" on.
@@ -607,6 +608,16 @@ impl Status {
         self.stamp
             .pending(CURRENT)
             .filter(|r| install_on && !self.launch_failed && self.kind.accepts(r))
+    }
+
+    pub fn release_url(&self, install_on: bool, notes: bool) -> Option<&str> {
+        let release = self.stamp.newer(CURRENT)?;
+        let url = match (self.banner(install_on), notes) {
+            (Banner::Unverified, _) => SITE,
+            (Banner::Get, false) => release.get_it(self.kind),
+            _ => &release.url,
+        };
+        (ours(url) || url == SITE).then_some(url)
     }
 
     pub fn banner(&self, install_on: bool) -> Banner {
@@ -637,14 +648,15 @@ impl Status {
         if self.launch_failed {
             return Banner::CannotInstall;
         }
-        if !self.kind.downloads() || !install_on {
-            return Banner::Get;
-        }
-        if self.downloading {
-            return Banner::Downloading;
-        }
+        let automatic = self.kind.downloads() && install_on;
         if self.stamp.unverified(CURRENT) {
             return Banner::Unverified;
+        }
+        if automatic && self.downloading {
+            return Banner::Downloading;
+        }
+        if !automatic {
+            return Banner::Get;
         }
         match self.stamp.fetch.as_ref() {
             Some(f) if f.version == newer.version && f.refused => Banner::CannotInstall,
@@ -708,7 +720,7 @@ pub struct Found {
     pub ready: Option<Ready>,
     /// `ready` was downloaded by this run (not at an earlier one).
     pub downloaded: bool,
-    /// This run refused the newer release's setup: its checksums weren't signed for it.
+    /// The newer release still has a verification warning.
     pub unverified: bool,
     pub failed_install: Option<String>,
     /// Seconds since 1970; 0 for at once.
@@ -761,32 +773,11 @@ async fn run_here(
     install_on: bool,
     remote: Remote,
 ) -> Found {
+    lock().kind = remote.kind;
     let path = stamp_path(&cache);
     let now = SystemTime::now();
     let mut stamp = Stamp::load(&path);
-    let mut changed = false;
-    if remote.kind.downloads()
-        && stamp
-            .ready
-            .as_ref()
-            .is_some_and(|r| !remote.kind.accepts(r))
-    {
-        stamp.ready = None;
-        stamp.launched = None;
-        changed = true;
-    }
-    // A refusal can be the only trace of a missing package. Older stamps
-    // without an asset name get a fresh attempt with all checks in place.
-    if remote.kind.downloads()
-        && let Some(fetch) = &stamp.fetch
-        && fetch.file
-            != remote
-                .kind
-                .update_name(&fetch.version, std::env::consts::ARCH)
-    {
-        stamp.fetch = None;
-        changed = true;
-    }
+    let mut changed = stamp.adapt_to(remote.kind);
     // The last "Restart to update": installed (this is that version or newer) or not.
     if let Some(v) = stamp.launched.clone() {
         if !is_newer(&v, CURRENT) {
@@ -817,10 +808,7 @@ async fn run_here(
     {
         let mut s = lock();
         s.checking = false;
-        if s.stamp.ready != stamp.ready {
-            s.handed = false;
-        }
-        s.stamp = stamp.clone();
+        s.set_stamp(stamp.clone());
     }
     let mut announce = None;
     if let Some(r) = stamp.to_announce(CURRENT) {
@@ -830,29 +818,27 @@ async fn run_here(
             announce = Some(r);
         }
     }
-    let mut ready = None;
+    let mut verified = false;
     let mut downloaded = false;
-    let mut unverified = false;
     if install_on && remote.kind.downloads() && (check_on || trigger.clicked()) {
         if let Some(r) = stamp.pending(CURRENT).cloned() {
             // Hashing up to 256 MB: off the async threads.
             let (check, dir) = (r.clone(), cache.clone());
-            let verified = crate::task::blocking(move || check.verified(&dir))
+            verified = crate::task::blocking(move || check.verified(&dir))
                 .await
                 .unwrap_or(false);
-            if verified {
-                ready = Some(r);
-            } else {
+            if !verified {
                 log!(
                     "update: the downloaded setup for {} is gone or changed",
                     r.version
                 );
                 stamp.ready = None;
+                lock().set_stamp(stamp.clone());
                 changed = true;
             }
         }
         let due = stamp.to_fetch(CURRENT, now, trigger.clicked()).cloned();
-        if let (None, Some(release)) = (&ready, due) {
+        if !verified && let Some(release) = due {
             changed = true;
             let name = remote
                 .kind
@@ -879,30 +865,28 @@ async fn run_here(
                                 r.version,
                                 began.elapsed().as_secs_f32()
                             );
-                            stamp.fetch_tried(&release.version, remote.kind, now, false);
-                            stamp.ready = Some(r.clone());
-                            ready = Some(r);
+                            stamp
+                                .fetch_tried(&release.version, remote.kind, now, false)
+                                .unverified = false;
+                            stamp.ready = Some(r);
+                            verified = true;
                             downloaded = true;
-                        }
-                        Err(FetchError::Unverified(e)) => {
-                            log!(
-                                "update: refusing {}, it couldn't be verified: {e}",
-                                release.version
-                            );
-                            stamp.fetch_unverified(&release.version, remote.kind, now);
-                            unverified = true;
                         }
                         Err(e) => {
                             log!("update download: {e}");
-                            let refused = matches!(e, FetchError::Refused(_));
-                            stamp.fetch_tried(&release.version, remote.kind, now, refused);
+                            if matches!(e, FetchError::Unverified(_)) {
+                                stamp.fetch_unverified(&release.version, remote.kind, now);
+                            } else {
+                                let refused = matches!(e, FetchError::Refused(_));
+                                stamp.fetch_tried(&release.version, remote.kind, now, refused);
+                            }
                         }
                     }
                 }
             }
         }
     }
-    if ready.is_some() {
+    if verified {
         announce = None;
     }
     // Nothing waits to install: the folder keeps no setup, whatever the switches say.
@@ -915,10 +899,6 @@ async fn run_here(
     if changed && let Err(e) = stamp.save(&path) {
         log!("saving the update check: {}", e.kind());
     }
-    let failed_install = stamp
-        .failed_install(CURRENT)
-        .filter(|v| ready.as_ref().is_some_and(|r| r.version == *v))
-        .map(str::to_string);
     let mut next_due = stamp.check_due_at();
     if install_on
         && remote.kind.downloads()
@@ -926,24 +906,23 @@ async fn run_here(
     {
         next_due = next_due.min(at);
     }
-    let found = Found {
-        newer: stamp.newer(CURRENT).cloned(),
-        announce,
-        ready,
-        downloaded,
-        unverified,
-        failed_install,
-        next_due,
-    };
-    {
-        let mut s = lock();
-        if s.stamp.ready != stamp.ready {
-            s.handed = false;
+    let found = edit_status(|s| {
+        s.set_stamp(stamp);
+        let ready = s.ready(install_on).filter(|_| verified);
+        Found {
+            newer: s.stamp.newer(CURRENT).cloned(),
+            announce,
+            ready: ready.cloned(),
+            downloaded,
+            unverified: s.stamp.unverified(CURRENT),
+            failed_install: s
+                .stamp
+                .failed_install(CURRENT)
+                .filter(|v| ready.is_some_and(|r| r.version == *v))
+                .map(str::to_string),
+            next_due,
         }
-        s.stamp = stamp;
-        // A setup downloaded since one wouldn't start is offered again.
-        s.launch_failed &= !downloaded;
-    }
+    });
     drop(running);
     found
 }
@@ -952,7 +931,7 @@ async fn run_here(
 /// unless one was made within a minute; on the installed copy, its setup downloaded as at
 /// startup), else the open "Playback broken" issue. If a run is going, it waits for that
 /// run's answer, which then needs no request of its own (`COOLDOWN`).
-pub async fn help(cache: PathBuf, install_on: bool) -> (Option<Help>, Option<Release>) {
+pub async fn help(cache: PathBuf, install_on: bool) -> Option<Help> {
     let running = loop {
         if let Some(running) = Running::begin(false) {
             break running;
@@ -962,41 +941,14 @@ pub async fn help(cache: PathBuf, install_on: bool) -> (Option<Help>, Option<Rel
     let kind = Kind::detect();
     let remote = Remote::github(kind);
     let found = run_here(running, cache, Trigger::Help, true, install_on, remote).await;
-    if let Some(r) = found.newer {
-        // A setup downloaded and checked: the banner's "Restart to update" (a package's:
-        // "Install update"). One that couldn't be verified: the website, not the release
-        // page.
-        let restart = found.ready.is_some();
-        let unverified = status().stamp.unverified(CURRENT);
-        let help = Help {
-            label: if restart && matches!(kind, Kind::Package(_)) {
-                tr!("Install update")
-            } else if restart {
-                tr!("Restart to update")
-            } else {
-                tr!("Get it")
-            },
-            url: if unverified {
-                SITE.into()
-            } else {
-                r.get_it(status().kind).to_string()
-            },
-            restart,
-        };
-        return (Some(help), Some(r));
+    if found.newer.is_some() {
+        return Some(Help::Update);
     }
     match find_issue().await {
-        Ok(issue) => (
-            issue.map(|url| Help {
-                label: tr!("Details"),
-                url,
-                restart: false,
-            }),
-            None,
-        ),
+        Ok(issue) => issue.map(Help::Issue),
         Err(e) => {
             log!("issue search: {e}");
-            (None, None)
+            None
         }
     }
 }

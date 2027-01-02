@@ -228,21 +228,26 @@ fn engine_reopens_an_output_after_any_stream_error_but_an_xrun() {
 
 #[test]
 fn engine_pauses_instead_of_reopening_an_output_lost_each_time_it_opens() {
-    let (engine, _plugged, events, _server) = playing_on_a_device(true);
-    for _ in 0..3 {
-        engine.fail_output(rodio::cpal::ErrorKind::DeviceBusy);
+    use crate::AudioEvent::DeviceLost;
+    use rodio::cpal::ErrorKind::DeviceBusy;
+
+    for pick_device in [false, true] {
+        let (engine, _plugged, events, _server) = playing_on_a_device(true);
+        for _ in 0..3 {
+            engine.fail_output(DeviceBusy);
+        }
+        wait_event(&events, Duration::from_secs(2), DeviceLost);
+        assert_eq!(engine.active_output(), crate::ActiveOutput::None);
+        let starts = engine.output_starts();
+        if pick_device {
+            engine.set_device(Some("Headphones"));
+        }
+        engine.play();
+        engine.fail_output(DeviceBusy);
+        assert!(plays_on(&engine), "first loss stopped the new play");
+        assert_eq!(engine.output_starts(), starts + 2);
+        assert!(!events.try_iter().any(|e| e == DeviceLost));
     }
-    wait_event(
-        &events,
-        Duration::from_secs(2),
-        crate::AudioEvent::DeviceLost,
-    );
-    // The next play opens one again.
-    engine.play();
-    // A fresh start gets its own attempts, even if the first stream fails again.
-    #[cfg(target_os = "linux")]
-    engine.fail_output(rodio::cpal::ErrorKind::DeviceBusy);
-    assert!(plays_on(&engine), "play didn't open a new output");
 }
 
 #[test]
@@ -251,4 +256,31 @@ fn engine_says_no_device_when_a_picked_device_finds_none() {
     let events = engine.events();
     engine.set_device(Some("Speakers that went away"));
     wait_event(&events, Duration::from_secs(2), crate::AudioEvent::NoDevice);
+}
+
+#[test]
+fn play_uses_the_default_chosen_while_no_output_was_available() {
+    use crate::AudioEvent::{DeviceLost, NoDevice, OutputChanged};
+
+    let (engine, plugged) = unplugged();
+    let events = engine.events();
+    let timeout = Duration::from_secs(2);
+    let usb = ("usb", "Headphones");
+    let speakers = ("built-in", "Speakers");
+    engine.set_test_outputs(speakers, vec![usb, speakers]);
+    plugged.store(true, Ordering::SeqCst);
+    engine.set_device(Some(usb.0));
+    assert!(matches!(events.recv_timeout(timeout), Ok(OutputChanged(_))));
+    assert_eq!(engine.active_output().local_key(), Some(usb.0));
+
+    plugged.store(false, Ordering::SeqCst);
+    engine.lose_output();
+    wait_event(&events, timeout, DeviceLost);
+    engine.set_device(None);
+    wait_event(&events, timeout, NoDevice);
+
+    plugged.store(true, Ordering::SeqCst);
+    engine.play();
+    assert!(matches!(events.recv_timeout(timeout), Ok(OutputChanged(_))));
+    assert_eq!(engine.active_output().local_key(), Some(speakers.0));
 }

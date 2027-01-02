@@ -33,7 +33,7 @@ fn far(h: &Clients, name: &str, check: Check) {
         check,
         reach: Reach::Far,
     };
-    h.checked(name, &url, probed, true);
+    h.checked(name, &url, probed, Some(1));
 }
 
 fn no_url() -> Result<ResolvedStream, NativeError> {
@@ -252,10 +252,10 @@ fn a_far_check_that_plays_makes_only_its_url_usable() {
     let h = Clients::load(None);
     h.set_urls_off("TVHTML5", REFUSED_FOR);
     assert!(h.far_check("TVHTML5") && !h.usable(TV_URL));
-    h.checked("TVHTML5", TV_URL, probed(Check::Refused, Reach::Far), false);
+    h.checked("TVHTML5", TV_URL, probed(Check::Refused, Reach::Far), None);
     assert!(!h.usable(TV_URL), "still off");
     let epoch = h.epoch();
-    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), false);
+    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), None);
     assert!(h.usable(TV_URL), "the URL that played");
     assert!(!h.usable(TV_OTHER_URL), "another of the client's URLs");
     assert!(!h.on("TVHTML5") && h.far_check("TVHTML5"));
@@ -278,7 +278,7 @@ fn ytdlp_urls_that_play_leave_an_off_native_client_off() {
     let epoch = h.epoch();
     for (i, url) in [TV_URL, TV_OTHER_URL].into_iter().enumerate() {
         assert!(h.far_check("TVHTML5"), "song {i}: its URL is read far");
-        h.checked("TVHTML5", url, probed(Check::Plays, Reach::Far), false);
+        h.checked("TVHTML5", url, probed(Check::Plays, Reach::Far), None);
         assert!(h.usable(url), "song {i}: its URL is handed over");
         assert!(!h.on("TVHTML5"), "song {i}: the native step doesn't ask it");
     }
@@ -292,11 +292,16 @@ fn ytdlp_urls_that_play_leave_an_off_native_client_off() {
 fn only_a_native_read_past_the_first_mib_ends_probation() {
     let h = Clients::load(None);
     h.refused_midstream("TVHTML5");
-    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Short), true);
+    h.checked(
+        "TVHTML5",
+        TV_URL,
+        probed(Check::Plays, Reach::Short),
+        Some(1),
+    );
     assert!(h.on_probation("TVHTML5"), "a short song's read");
-    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), false);
+    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), None);
     assert!(h.on_probation("TVHTML5"), "a yt-dlp URL's read");
-    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), true);
+    h.checked("TVHTML5", TV_URL, probed(Check::Plays, Reach::Far), Some(1));
     assert!(
         !h.on_probation("TVHTML5"),
         "a native URL read past its first MiB"

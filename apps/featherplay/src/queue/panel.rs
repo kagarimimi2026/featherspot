@@ -196,6 +196,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
     }
     let rail = room.height - top - room.end;
     let below = col()
+        .key("queue-below")
         .w_full()
         .grow(1.)
         .min_h(0.)
@@ -207,7 +208,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
             room.margin,
             rail,
         ));
-    let songs = travel::placed(songs.child(drops::lit(s, below)));
+    let songs = travel::placed(songs.child(drops::lit(s, below)), pinned);
     let songs = drops::on_list(songs, pinned);
     let pane = col()
         .w_full()
@@ -525,11 +526,15 @@ fn header(s: &State, source: &Arc<Source>) -> El {
         .map(|p| &p.queue.playing_from)
         .filter(|f| !f.label.is_empty());
     // The panel is built again for much that leaves the list as it is.
+    let language = featherplay_core::i18n::selected();
     let mut counted = s.queue.counted.borrow_mut();
-    if counted.as_ref().is_none_or(|(of, _)| *of != revision) {
-        *counted = Some((revision, player.and_then(length)));
+    if counted
+        .as_ref()
+        .is_none_or(|(of, lang, _)| *of != revision || *lang != language)
+    {
+        *counted = Some((revision, language, player.and_then(length)));
     }
-    let amount = counted.as_ref().and_then(|(_, amount)| amount.clone());
+    let amount = counted.as_ref().and_then(|(_, _, amount)| amount.clone());
     drop(counted);
     let action = |id: &str, name: &str, enabled: bool| {
         let can = if enabled { Can::Yes } else { Can::No("") };

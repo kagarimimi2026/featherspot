@@ -177,7 +177,7 @@ pub(super) fn panel_track(r: &Value) -> Option<Track> {
         like_known: false,
         episode: None,
         counterpart: None,
-        explicit: super::explicit::has_explicit_badge(r, "badges"),
+        explicit: super::explicit::has_explicit_badge(r),
         library: super::library::row_library(r),
     })
 }

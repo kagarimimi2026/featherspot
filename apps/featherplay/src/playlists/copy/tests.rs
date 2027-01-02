@@ -301,6 +301,35 @@ fn a_drag_that_is_broken_off_chooses_nothing() {
 }
 
 #[test]
+fn retrying_a_copy_read_does_not_require_a_valid_name() {
+    let _scope = HeadlessScopeGuard::enter();
+    let (mut rt, book, _) = page(Book::default());
+    for name in ["", "<>"] {
+        rt.update(|s, tx| {
+            asked_mut(s).unwrap().songs = Songs::Failed(ApiError::ConsentRequired);
+            s.playlists.draft = TextEdit::new(name);
+            tx.focus("playlist-name", true);
+        });
+        rt.frame(0.1);
+        assert!(!rt.find_by_role("button", "Try again").unwrap().disabled);
+        if name.is_empty() {
+            crate::probe::press(&mut rt, rune::Key::Enter);
+        } else {
+            rt.click("playlist-submit");
+        }
+        assert!(asked(&rt.state).unwrap().ready() != Ready::Again);
+        until(&mut rt, |s| asked(s).unwrap().ready() == Ready::Yes);
+        assert_eq!(rt.state.playlists.draft.text, name);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("playlist-submit") && e.disabled)
+        );
+    }
+    assert!(book.lock().unwrap().made.is_empty());
+}
+
+#[test]
 fn a_short_source_needs_a_second_read_before_copying() {
     let _scope = HeadlessScopeGuard::enter();
     let (mut rt, book, _) = page(Book::default());

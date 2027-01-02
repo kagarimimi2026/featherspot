@@ -7,8 +7,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::rc::Rc;
 
-use featherplay_core::tr;
+use featherplay_core::{i18n, tr};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, TRUE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
@@ -47,24 +48,41 @@ pub struct TaskbarButtons {
 /// The app's handler for a click (called from the window procedure).
 type OnClick = Box<dyn Fn(ThumbButton)>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Buttons {
+    playing: bool,
+    can_previous: bool,
+    can_next: bool,
+    language: &'static str,
+    light: bool,
+}
+
+impl Buttons {
+    fn change(&mut self, next: Self, icons: &mut Rc<Icons>) -> Result<bool, String> {
+        if self.light != next.light {
+            *icons = Rc::new(make_icons(next.light)?);
+        }
+        Ok(std::mem::replace(self, next) != next)
+    }
+}
+
 struct State {
     on_click: OnClick,
     created_msg: u32,
     list: RefCell<Option<ITaskbarList3>>,
     added: Cell<bool>,
-    playing: Cell<bool>,
-    can_previous: Cell<bool>,
-    can_next: Cell<bool>,
-    icons: [HICON; 4],
+    shown: Cell<Buttons>,
+    icons: RefCell<Rc<Icons>>,
     // Drop the ITaskbarList3 reference before balancing CoInitializeEx.
     _com: Com,
 }
 
-impl Drop for State {
+struct Icons([HICON; 4]);
+
+impl Drop for Icons {
     fn drop(&mut self) {
-        for icon in self.icons {
-            // SAFETY: make_icons created these non-shared handles. The subclass
-            // was removed before this drop or failed to install in the first place.
+        for icon in self.0 {
+            // SAFETY: make_icons created these handles and the last call using them returned.
             let _ = unsafe { DestroyIcon(icon) };
         }
     }
@@ -92,15 +110,20 @@ impl TaskbarButtons {
             let _ = ChangeWindowMessageFilterEx(hwnd, created_msg, MSGFLT_ALLOW, None);
             let _ = ChangeWindowMessageFilterEx(hwnd, WM_COMMAND, MSGFLT_ALLOW, None);
         }
-        let icons = make_icons()?;
+        let light = light_taskbar();
+        let icons = RefCell::new(Rc::new(make_icons(light)?));
         let state = State {
             on_click: Box::new(on_click),
             created_msg,
             list: RefCell::new(None),
             added: Cell::new(false),
-            playing: Cell::new(false),
-            can_previous: Cell::new(true),
-            can_next: Cell::new(true),
+            shown: Cell::new(Buttons {
+                playing: false,
+                can_previous: true,
+                can_next: true,
+                language: i18n::selected(),
+                light,
+            }),
             icons,
             _com: com,
         };
@@ -118,9 +141,14 @@ impl TaskbarButtons {
     pub fn set_playing(&self, playing: bool, can_previous: bool, can_next: bool) {
         // SAFETY: `state` lives until drop; only this thread touches it.
         let st = unsafe { &*self.state };
-        let changed = st.playing.replace(playing) != playing;
-        let changed = st.can_previous.replace(can_previous) != can_previous || changed;
-        let changed = st.can_next.replace(can_next) != can_next || changed;
+        let next = Buttons {
+            playing,
+            can_previous,
+            can_next,
+            language: i18n::selected(),
+            ..st.shown.get()
+        };
+        let changed = st.change(next);
         if !st.added.get() {
             // TaskbarButtonCreated came before the subclass was in place. By the first
             // state update (seconds after the window appeared) the taskbar button exists.
@@ -150,6 +178,20 @@ impl Drop for TaskbarButtons {
 }
 
 impl State {
+    fn change(&self, next: Buttons) -> bool {
+        let mut shown = self.shown.get();
+        match shown.change(next, &mut self.icons.borrow_mut()) {
+            Ok(changed) => {
+                self.shown.set(shown);
+                changed
+            }
+            Err(e) => {
+                log::warn!("[taskbar] icons: {e}");
+                false
+            }
+        }
+    }
+
     /// The COM pointer, cloned out so no borrow is held across a call that may pump
     /// messages back into `subclass_proc`.
     fn taskbar(&self) -> Result<ITaskbarList3, String> {
@@ -170,34 +212,41 @@ impl State {
 
     fn add(&self, hwnd: HWND) -> Result<(), String> {
         let list = self.taskbar()?;
-        // SAFETY: the buttons are a temporary that lives across the call, which copies
-        // them; their icons belong to `self` and are destroyed only when it is dropped.
-        unsafe { list.ThumbBarAddButtons(hwnd, &self.buttons()) }
+        // COM may pump a theme change. Keep the original icons alive and
+        // catch up with any change that arrived before the buttons existed.
+        let added = self.shown.get();
+        let icons = self.icons.borrow().clone();
+        // SAFETY: the temporary buttons and their icons live until the call returns.
+        unsafe { list.ThumbBarAddButtons(hwnd, &self.buttons(&icons)) }
             .map_err(|e| format!("ThumbBarAddButtons: {e}"))?;
         self.added.set(true);
+        if self.shown.get() != added {
+            self.update(hwnd)?;
+        }
         Ok(())
     }
 
     fn update(&self, hwnd: HWND) -> Result<(), String> {
         let list = self.taskbar()?;
-        // SAFETY: as in `add`: the buttons outlive the call, and their icons outlive `self`.
-        unsafe { list.ThumbBarUpdateButtons(hwnd, &self.buttons()) }
+        let icons = self.icons.borrow().clone();
+        // SAFETY: the temporary buttons and their icons live until the call returns.
+        unsafe { list.ThumbBarUpdateButtons(hwnd, &self.buttons(&icons)) }
             .map_err(|e| format!("ThumbBarUpdateButtons: {e}"))
     }
 
-    fn buttons(&self) -> [THUMBBUTTON; 3] {
-        let [prev, play, pause, next] = self.icons;
-        let (pp_icon, pp_tip) = if self.playing.get() {
+    fn buttons(&self, icons: &Icons) -> [THUMBBUTTON; 3] {
+        let [prev, play, pause, next] = icons.0;
+        let (pp_icon, pp_tip) = if self.shown.get().playing {
             (pause, tr!("Pause"))
         } else {
             (play, tr!("Play"))
         };
         let mut previous = button(ID_PREVIOUS, prev, tr!("Previous"));
-        if !self.can_previous.get() {
+        if !self.shown.get().can_previous {
             previous.dwFlags = THBF_DISABLED;
         }
         let mut next = button(ID_NEXT, next, tr!("Next"));
-        if !self.can_next.get() {
+        if !self.shown.get().can_next {
             next.dwFlags = THBF_DISABLED;
         }
         [previous, button(ID_PLAY_PAUSE, pp_icon, pp_tip), next]
@@ -232,8 +281,19 @@ unsafe extern "system" fn subclass_proc(
 ) -> LRESULT {
     // SAFETY: `data` is the `State` from `attach`; it outlives the subclass.
     let st = unsafe { &*(data as *const State) };
-    if msg == st.created_msg {
-        st.button_created(hwnd);
+    if msg == st.created_msg || window::displays_changed(msg) {
+        let changed = st.change(Buttons {
+            light: light_taskbar(),
+            ..st.shown.get()
+        });
+        if msg == st.created_msg {
+            st.button_created(hwnd);
+        } else if changed
+            && st.added.get()
+            && let Err(e) = st.update(hwnd)
+        {
+            log::warn!("[taskbar] update: {e}");
+        }
     } else if msg == WM_COMMAND && (wparam.0 >> 16) as u32 & 0xffff == THBN_CLICKED {
         let button = match (wparam.0 & 0xffff) as u32 {
             ID_PREVIOUS => Some(ThumbButton::Previous),
@@ -272,10 +332,10 @@ fn button(id: u32, icon: HICON, tip: &str) -> THUMBBUTTON {
 }
 
 /// Previous, play, pause, next, in the small-icon size, dark glyphs on a light taskbar.
-fn make_icons() -> Result<[HICON; 4], String> {
+fn make_icons(light: bool) -> Result<Icons, String> {
     // SAFETY: an integer index in, an integer out; no memory is involved.
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
-    let color = if light_taskbar() {
+    let color = if light {
         [0x1c, 0x1c, 0x1c]
     } else {
         [0xff, 0xff, 0xff]
@@ -295,7 +355,7 @@ fn make_icons() -> Result<[HICON; 4], String> {
             }
         }
     }
-    Ok(out)
+    Ok(Icons(out))
 }
 
 /// `SystemUsesLightTheme` (the taskbar's theme); dark when it can't be read. The app's
@@ -387,6 +447,39 @@ fn hicon(rgba: &[u8], size: u32) -> Result<HICON, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PAUSED: Buttons = Buttons {
+        playing: false,
+        can_previous: true,
+        can_next: false,
+        language: "",
+        light: false,
+    };
+
+    #[test]
+    fn a_paused_preview_follows_the_taskbar_theme() {
+        let mut shown = PAUSED;
+        let old = Rc::new(make_icons(false).unwrap());
+        let mut icons = old.clone();
+        let light = Buttons {
+            light: true,
+            ..PAUSED
+        };
+        assert!(shown.change(light, &mut icons).unwrap());
+        assert_ne!(old.0, icons.0);
+    }
+
+    #[test]
+    fn a_paused_preview_updates_its_translated_tips() {
+        let mut shown = PAUSED;
+        let mut icons = Rc::new(make_icons(false).unwrap());
+        let translated = Buttons {
+            language: "it",
+            ..PAUSED
+        };
+        assert!(shown.change(translated, &mut icons).unwrap());
+        assert!(!shown.change(translated, &mut icons).unwrap());
+    }
 
     #[test]
     fn hicon_rejects_pixels_that_dont_fill_the_icon() {

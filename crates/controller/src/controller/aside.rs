@@ -29,6 +29,7 @@ pub struct Aside {
     /// Where it was when this was sent. It goes on from there while it `sounds`.
     pub at: Duration,
     pub sounds: bool,
+    pub speed: f32,
 }
 
 pub(super) enum News {
@@ -58,6 +59,7 @@ impl Drop for Voice {
 impl Controller {
     pub(super) fn listen(&mut self, track: Track) {
         if track.is_live() || self.together.in_room() {
+            self.show_aside();
             return;
         }
         let now = SystemTime::now();
@@ -91,12 +93,13 @@ impl Controller {
                 track,
                 at: Duration::ZERO,
                 sounds: false,
+                speed: super::playback_speed(&self.settings),
             },
             audio: None,
             asked,
             goes_on,
         });
-        self.show_aside();
+        self.aside_changed();
         if let Some(stream) = here {
             self.aside_plays(stream);
         }
@@ -118,7 +121,14 @@ impl Controller {
     /// Something else plays or pauses now.
     pub(super) fn aside_over(&mut self) {
         if self.aside.take().is_some() {
-            self.show_aside();
+            self.aside_changed();
+        }
+    }
+
+    fn aside_changed(&mut self) {
+        self.show_aside();
+        if self.speakers.active() {
+            self.push_state();
         }
     }
 
@@ -136,9 +146,16 @@ impl Controller {
         self.aside.as_ref()?.audio.as_ref()
     }
 
-    pub(super) fn aside_volume(&self, value: f32) {
-        if let Some(audio) = self.aside_audio() {
-            audio.set_volume(value);
+    pub(super) fn sync_aside_speed(&mut self) {
+        let Some(aside) = &mut self.aside else { return };
+        let speed = f32::from(self.preview_speed.unwrap_or(self.settings.playback_speed)) / 100.;
+        if aside.shown.speed != speed {
+            aside.shown.speed = speed;
+            if let Some(audio) = &aside.audio {
+                aside.shown.at = audio.position();
+                audio.set_speed(speed);
+                self.show_aside();
+            }
         }
     }
 
@@ -148,15 +165,15 @@ impl Controller {
     }
 
     fn aside_plays(&mut self, stream: StreamSource) {
-        let Some(number) = self.aside.as_ref().map(|aside| aside.number) else {
+        let Some(aside) = &self.aside else {
             return;
         };
-        match self.beside(number) {
+        match self.beside(aside.number) {
             Ok(audio) => {
                 self.headphones.install_profiles(&audio);
                 audio.prepare_output();
                 audio.set_volume(self.slider_volume());
-                self.sound_like_settings(&audio);
+                self.sound_like_settings(&audio, aside.shown.speed);
                 audio.load(stream, Duration::ZERO);
                 audio.play();
                 if let Some(aside) = &mut self.aside {
@@ -189,7 +206,12 @@ impl Controller {
 
     /// The same failure would affect the queue. Leave it paused for Play.
     fn aside_stopped(&mut self, why: &'static str) {
-        self.aside_over();
+        // A refusal before a voice exists still has to answer the pending preview.
+        if self.aside.is_none() {
+            self.show_aside();
+        } else {
+            self.aside_over();
+        }
         (self.ui.events)(UiEvent::ToastError(why));
     }
 
@@ -368,8 +390,44 @@ mod tests {
                 "resumed after 429, preview={on_preview}"
             );
             assert_eq!(c.player.queue().current().unwrap().id, song);
+            let (send, received) = std::sync::mpsc::channel();
+            c.ui.events = Box::new(move |event| send.send(event).unwrap());
+            c.listen(track(if on_preview { "preview" } else { "song" }));
+            assert!(
+                received
+                    .try_iter()
+                    .any(|e| matches!(e, UiEvent::Aside(None))),
+                "the refused preview still looks active"
+            );
             c.session_file.flush();
         }
+    }
+
+    #[tokio::test]
+    async fn changing_output_moves_the_import_preview() {
+        use crate::controller::{AccountAction, Action, Change};
+
+        let home = crate::test_home("preview-output");
+        let mut c = preview(&home).await;
+        let audio = c.beside(c.asides).unwrap();
+        audio.set_test_outputs(("desk", "Desk"), vec![("usb", "Headphones")]);
+        audio.prepare_output();
+        c.aside.as_mut().unwrap().audio = Some(audio);
+        c.action(Action::Account(AccountAction::Set(Change::OutputDevice(
+            Some("usb".into()),
+        ))));
+        c.action(Action::Account(AccountAction::Set(Change::PlaybackSpeed(
+            125,
+        ))));
+        assert_eq!(c.aside.as_ref().unwrap().shown.speed, 1.25);
+        let audio = c.aside_audio().unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while audio.active_output().local_key() != Some("usb") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("preview never moved to the headphones");
     }
 
     #[tokio::test]

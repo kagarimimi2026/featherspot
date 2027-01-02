@@ -30,20 +30,32 @@ pub struct Listened {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListensPage {
     pub listens: Vec<Listened>,
+    /// Pagination includes incomplete listens, even when none can be imported.
+    pub received: usize,
+    pub oldest: Option<i64>,
     pub wait: Option<Duration>,
     pub limited: bool,
 }
 
 /// The listens in a reply's body: `{"payload": {"listens": [...]}}`. A listen without a
 /// time, an artist or a title is passed over.
-pub fn parse_listens(body: &str) -> Result<Vec<Listened>, ListenBrainzError> {
+pub fn parse_listens(body: &str) -> Result<ListensPage, ListenBrainzError> {
     let reply: Value = serde_json::from_str(body)
         .map_err(|e| ListenBrainzError::BadResponse(format!("listens: {e}")))?;
     let listens = reply
         .pointer("/payload/listens")
         .and_then(Value::as_array)
         .ok_or_else(|| ListenBrainzError::BadResponse("listens: no payload.listens".into()))?;
-    Ok(listens.iter().filter_map(listened).collect())
+    Ok(ListensPage {
+        received: listens.len(),
+        oldest: listens.iter().filter_map(timestamp).min(),
+        listens: listens.iter().filter_map(listened).collect(),
+        ..Default::default()
+    })
+}
+
+fn timestamp(item: &Value) -> Option<i64> {
+    item.get("listened_at")?.as_i64()
 }
 
 fn listened(item: &Value) -> Option<Listened> {
@@ -63,7 +75,7 @@ fn listened(item: &Value) -> Option<Listened> {
         .and_then(|s| u32::try_from(s).ok())
         .filter(|&s| s > 0);
     Some(Listened {
-        listened_at: item.get("listened_at")?.as_i64()?,
+        listened_at: timestamp(item)?,
         artist: text(meta.get("artist_name"))?,
         track: text(meta.get("track_name"))?,
         album: text(meta.get("release_name")),
@@ -119,7 +131,7 @@ mod tests {
             {"listened_at":1763990000,"track_metadata":{"artist_name":"B","track_name":"U"}},
             {"track_metadata":{"artist_name":"C","track_name":"V"}}
         ]}}"#;
-        let l = parse_listens(body).expect("listens");
+        let l = parse_listens(body).expect("listens").listens;
         assert_eq!(l.len(), 2);
         assert_eq!(l[0].video_id.as_deref(), Some("abcDEF12345"));
         assert_eq!(

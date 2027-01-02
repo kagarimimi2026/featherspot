@@ -236,6 +236,8 @@ pub(crate) fn scan_devices(s: &mut State) {
     playback::scan(s);
 }
 
+pub(crate) use headphones::output_name;
+
 pub(crate) fn devices(s: &State) -> &[featherplay_audio::OutputDevice] {
     &s.preferences.devices
 }
@@ -420,7 +422,7 @@ pub(crate) fn save(s: &mut State, change: Change) -> bool {
         change,
         Change::CheckForUpdates(true) | Change::InstallUpdates(true)
     ) {
-        update::resume(s);
+        update::enabled(s);
     }
     match change {
         #[cfg(not(feature = "probe"))]

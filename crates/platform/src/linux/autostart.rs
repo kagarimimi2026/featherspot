@@ -144,10 +144,7 @@ impl Autostart {
 /// The program featherplay's entry should start: the AppImage this copy runs from, or else
 /// this binary.
 pub fn launch_path() -> Result<PathBuf, String> {
-    if let Some(image) = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-    {
+    if let Some((image, _)) = crate::linux::installer::running_appimage() {
         return Ok(image);
     }
     std::env::current_exe().map_err(|e| format!("the binary's path: {e}"))
@@ -234,6 +231,23 @@ fn turned_off(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_ignores_an_appimage_inherited_from_another_program() {
+        let exe = std::env::current_exe().unwrap();
+        if std::env::var_os("FEATHERPLAY_TEST_INHERITED").is_some() {
+            assert_eq!(launch_path().unwrap(), exe);
+            return;
+        }
+        let status = std::process::Command::new(exe)
+            .arg("login_ignores_an_appimage_inherited_from_another_program")
+            .env("FEATHERPLAY_TEST_INHERITED", "1")
+            .env("APPIMAGE", "/bin/sh")
+            .env("APPDIR", "/usr/bin")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     fn exec_quotes_the_path() {

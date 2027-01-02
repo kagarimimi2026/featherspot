@@ -169,11 +169,11 @@ impl ListenBrainz {
         );
         if response.status().as_u16() == 429 {
             return Ok(ListensPage {
-                listens: Vec::new(),
                 wait: Some(wait.unwrap_or(Duration::from_secs(
                     reset_in.and_then(|r| r.trim().parse().ok()).unwrap_or(10),
                 ))),
                 limited: true,
+                ..Default::default()
             });
         }
         let status = response.status();
@@ -185,9 +185,8 @@ impl ListenBrainz {
             });
         }
         Ok(ListensPage {
-            listens: parse_listens(&body)?,
             wait,
-            limited: false,
+            ..parse_listens(&body)?
         })
     }
 

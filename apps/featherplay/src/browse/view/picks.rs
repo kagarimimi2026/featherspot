@@ -675,6 +675,60 @@ mod tests {
     }
 
     #[test]
+    fn a_held_library_press_cannot_transfer_to_a_different_song() {
+        let _scope = HeadlessScopeGuard::enter();
+        for (part, between) in [
+            ("track", None),
+            ("menu", None),
+            ("row", None),
+            ("row", Some(false)),
+            ("row", Some(true)),
+        ] {
+            let mut rt = opened("songs");
+            let mut sent = rt.state.transport.capture_actions();
+            let key = format!("browse-{part}-0-1");
+            let (x, y) = rt.find(&key).unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(0.25);
+            if between.is_some() {
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(0.05);
+                assert!(song_picked(&rt.state, 1));
+            }
+            let picked = rt.state.browse.shelf.picks.ids.clone();
+            if between != Some(true) {
+                rt.pointer_down(x, y);
+            }
+            rt.update(|s, _| {
+                let crate::browse::Rows::Tracks(tracks) = &mut s.browse.content.groups[0].rows
+                else {
+                    unreachable!()
+                };
+                Arc::make_mut(tracks).remove(0);
+                s.browse.reorder();
+            });
+            rt.frame(0.);
+            if between == Some(true) {
+                rt.pointer_down(x, y);
+            }
+            rt.pointer_up(x, y);
+            rt.frame(0.);
+            assert!(!menus::popup_open(&rt.state), "{part} opened the next menu");
+            assert!(
+                !std::iter::from_fn(|| sent.try_recv().ok())
+                    .any(|a| matches!(a, PlayerAction::QueueFrom(..) | PlayerAction::Toggle)),
+                "{part} played the next song, change between clicks: {between:?}"
+            );
+            if between == Some(true) {
+                assert!(song_picked(&rt.state, 1), "the second click was lost");
+            } else {
+                assert_eq!(rt.state.browse.shelf.picks.ids, picked, "{part}");
+            }
+        }
+    }
+
+    #[test]
     fn a_library_song_behind_the_bar_takes_no_space() {
         let _scope = HeadlessScopeGuard::enter();
         let mut rt = opened("songs");
@@ -690,6 +744,28 @@ mod tests {
         assert!(y + h <= bar);
         type_key(&mut rt, Key::Text(" ".into()), Mods::NONE);
         assert!(rt.state.browse.shelf.picks.any());
+    }
+
+    #[test]
+    fn a_on_a_focused_playlist_adds_every_song() {
+        use featherplay_controller::controller::QueueAction;
+        let _scope = HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("library", true).unwrap();
+        let f = s.transport.catalog.fixtures().unwrap();
+        let song = f.radio().unwrap().remove(0);
+        f.answer_liked_videos(Ok(vec![song; 401]));
+        let id = featherplay_ytm::convert::LIKED_VIDEOS;
+        let mut list = f.library_playlists().unwrap().remove(0);
+        list.id.0 = id.into();
+        crate::browse::synced(&mut s, |items| *items = vec![HomeItem::Playlist(list)]);
+        let mut sent = s.transport.capture_actions();
+        let reply = s.hold_reply(|s| enqueue(s, id, &mut Tx::default()));
+        reply(&mut s);
+        let PlayerAction::QueueFrom(QueueAction::Enqueue(songs), ..) = sent.try_recv().unwrap()
+        else {
+            panic!("missing queue edit");
+        };
+        assert_eq!(songs.len(), 401);
     }
 
     #[test]

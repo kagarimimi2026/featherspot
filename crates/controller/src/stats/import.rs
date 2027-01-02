@@ -60,22 +60,30 @@ pub async fn bring_in(
             continue;
         }
         refused = 0;
-        let Some(oldest) = page.listens.iter().map(|l| l.listened_at).min() else {
-            break;
-        };
-        let rows: Vec<PlayRecord> = page.listens.iter().map(|l| record(l, tz)).collect();
-        let to = dir.to_path_buf();
-        let cancelled = stop.clone();
-        let added = rows.len() as u32;
-        if !off_worker(move || super::save_unless_stopped(&to, &rows, Some(&cancelled))).await? {
+        let more = page.received >= count as usize;
+        if more
+            && page
+                .oldest
+                .is_none_or(|t| max_ts.is_some_and(|before| t >= before))
+        {
+            return Err("ListenBrainz returned no earlier timestamp for the next page".into());
+        }
+        if !page.listens.is_empty() {
+            let rows: Vec<PlayRecord> = page.listens.iter().map(|l| record(l, tz)).collect();
+            let to = dir.to_path_buf();
+            let cancelled = stop.clone();
+            let added = rows.len() as u32;
+            if !off_worker(move || super::save_unless_stopped(&to, &rows, Some(&cancelled))).await?
+            {
+                break;
+            }
+            brought += added;
+            progress(brought);
+        }
+        if !more {
             break;
         }
-        brought += added;
-        progress(brought);
-        if page.listens.len() < count as usize {
-            break;
-        }
-        max_ts = Some(oldest);
+        max_ts = page.oldest;
         if let Some(wait) = page.wait {
             tokio::time::sleep(wait).await;
         }
@@ -146,13 +154,13 @@ mod tests {
             asked.push(max_ts);
             if self.limit_first && asked.len() == 1 {
                 return Ok(ListensPage {
-                    listens: Vec::new(),
                     wait: Some(Duration::from_millis(1)),
                     limited: true,
+                    ..Default::default()
                 });
             }
             let top = max_ts.map_or(1000, |m| m - 1);
-            let listens = (0..i64::from(count))
+            let listens: Vec<_> = (0..i64::from(count))
                 .map(|i| top - i)
                 .filter(|&t| t > 1000 - self.n)
                 .map(|t| Listened {
@@ -165,10 +173,80 @@ mod tests {
                 })
                 .collect();
             Ok(ListensPage {
+                received: listens.len(),
+                oldest: listens.last().map(|l| l.listened_at),
                 listens,
-                wait: None,
-                limited: false,
+                ..Default::default()
             })
+        }
+    }
+
+    struct Replies {
+        asked: Mutex<Vec<Option<i64>>>,
+        replies: Vec<&'static str>,
+    }
+
+    impl Pages for Replies {
+        async fn page(&self, max_ts: Option<i64>, _: u32) -> Result<ListensPage, String> {
+            let mut asked = self.asked.lock().unwrap();
+            let body = self.replies[asked.len()];
+            asked.push(max_ts);
+            let mut page =
+                featherplay_listenbrainz::parse_listens(body).map_err(|e| e.to_string())?;
+            page.wait = Some(Duration::from_secs(2));
+            Ok(page)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn incomplete_listens_do_not_hide_older_pages() {
+        let pages = Replies {
+            asked: Mutex::default(),
+            replies: vec![
+                r#"{"payload":{"listens":[
+                    {"listened_at":30,"track_metadata":{"artist_name":"A","track_name":"T"}},
+                    {"listened_at":20,"track_metadata":{"artist_name":" ","track_name":"T"}}
+                ]}}"#,
+                r#"{"payload":{"listens":[{"listened_at":17},{"listened_at":15}]}}"#,
+                r#"{"payload":{"listens":[
+                    {"listened_at":10,"track_metadata":{"artist_name":"B","track_name":"U"}}
+                ]}}"#,
+            ],
+        };
+        let dir = crate::test_home("stats-incomplete");
+        let mut said = Vec::new();
+        let start = tokio::time::Instant::now();
+        let n = bring_in(&pages, &dir, 2, 0, &Arc::default(), |n| said.push(n))
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(*pages.asked.lock().unwrap(), [None, Some(20), Some(15)]);
+        assert_eq!(said, [1, 2]);
+        assert!(start.elapsed() >= Duration::from_secs(4));
+        let mut times: Vec<_> = stats::load(&dir, 0, 100).iter().map(|r| r.start).collect();
+        times.sort();
+        assert_eq!(times, [10, 30]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_full_page_without_an_older_time_stops_the_import() {
+        let full = r#"{"payload":{"listens":[
+            {"listened_at":30,"track_metadata":{"artist_name":"A","track_name":"T"}},
+            {"listened_at":20,"track_metadata":{"artist_name":"B","track_name":"U"}}
+        ]}}"#;
+        for replies in [vec![r#"{"payload":{"listens":[{},{}]}}"#], vec![full, full]] {
+            let dir = crate::test_home("stats-stuck");
+            let pages = Replies {
+                asked: Mutex::default(),
+                replies,
+            };
+            let result = bring_in(&pages, &dir, 2, 0, &Arc::default(), |_| {}).await;
+            assert!(result.is_err(), "reported a complete history: {result:?}");
+            assert_eq!(pages.asked.lock().unwrap().len(), pages.replies.len());
+            assert_eq!(
+                stats::load(&dir, 0, 100).len(),
+                2 * (pages.replies.len() - 1)
+            );
         }
     }
 

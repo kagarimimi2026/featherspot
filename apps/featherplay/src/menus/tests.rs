@@ -283,6 +283,25 @@ fn remembered_choices_are_bounded_and_forgotten_together() {
 }
 
 #[test]
+fn unblocking_keeps_the_whole_artist_name_on_one_line() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("home", true).unwrap();
+    let artist = ArtistRef {
+        name: "Dr. Dre".into(),
+        id: None,
+    };
+    s.filters.artists.push(artist.clone());
+    block_artist(&mut s, artist, false);
+    let mut rt = crate::probe::reduced(s, (1100., 760.));
+    browse::tests::wait_for(&mut rt, "unblocked", |rt| messages::read(rt).is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Unblocked Dr. Dre"))
+    );
+}
+
+#[test]
 fn blocking_by_keyboard_returns_to_more_and_undo_names_the_same_artist() {
     let _scope = HeadlessScopeGuard::enter();
     let mut state = crate::probe::start("playlist", true).unwrap();

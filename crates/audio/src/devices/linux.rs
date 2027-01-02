@@ -114,8 +114,8 @@ pub(super) fn sink_pcms<'a>(sink: &str, plugins: impl IntoIterator<Item = &'a st
 pub(crate) use os::StreamError;
 #[cfg(target_os = "linux")]
 pub(super) use os::{
-    default_device_with_info, default_sink_identity, find_devices_with_info, output_devices,
-    stream_errors,
+    default_device_with_info, default_sink_identity, endpoint_missing, find_devices_with_info,
+    output_devices, stream_errors,
 };
 
 /// A menu refresh and the audio thread can ask for sinks at the same time. A stalled
@@ -243,6 +243,16 @@ mod os {
 
     fn id(d: &Device) -> Option<String> {
         d.id().ok().map(|id| id.id().to_owned())
+    }
+
+    pub fn endpoint_missing(key: &str) -> bool {
+        let different = |d: &Device| id(d).is_some_and(|id| !id.is_empty() && id != key);
+        if super::hardware_rank(key).is_some() {
+            return alsa()
+                .and_then(|host| host.devices().ok())
+                .is_some_and(|mut devices| devices.all(|d| different(&d)));
+        }
+        sinks().is_some_and(|list| list.iter().all(different))
     }
 
     pub fn output_devices() -> Vec<OutputDevice> {

@@ -19,8 +19,7 @@ the same options. For the older layout, see
   (the arrow beside it) for the rest. On Linux this can include Firefox and browsers
   installed as Snaps or Flatpaks. If a policy blocks a browser, featherplay names it
   and offers only the browsers you can use.
-  If there's no usable browser, choose **Paste from any browser**. On Linux and macOS its
-  steps are then already open.
+  If there's no usable browser, choose **Paste from any browser**.
 
   The browser opens in a temporary profile with its own address bar. You can use passkeys
   and, on Windows, Windows Hello. **Close the browser window once you're signed in.**

@@ -1,20 +1,23 @@
 //! A chart response owns both the picker and its shelves. A country change
 //! keeps the previous pair on screen until the service supplies the new one.
 
-use featherplay_ytm::{Charts, HomeItem, HomeShelf};
+use featherplay_core::tr;
+use featherplay_ytm::{Charts, HomeItem, HomeShelf, Trend};
 #[cfg(all(test, feature = "probe"))]
 use rune::Key;
-use rune::{Align, El};
+use rune::{Align, El, row};
 use tokio::task::JoinHandle;
 
 use super::{State, Tab, clean_explore, origin, request};
 use crate::ui::parts::{Can, Say, dropdown};
+use crate::ui::{Icon, figures, tokens::Type};
 
 const ANCHOR: &str = "chart-country";
 
 #[derive(Default)]
 pub(super) struct ChartTab {
     pub data: Option<Charts>,
+    places: Vec<Rank>,
     pub offsets: super::Offsets,
     pub task: Option<(u64, JoinHandle<()>)>,
     pub open: bool,
@@ -29,20 +32,72 @@ impl ChartTab {
 
     pub fn accept(&mut self, mut charts: Charts) {
         clean_explore(&mut charts.shelves);
-        if !charts.artists.is_empty() {
+        let (items, places): (Vec<_>, Vec<_>) = std::mem::take(&mut charts.artists)
+            .into_iter()
+            .map(|a| {
+                let rank = Rank {
+                    place: a.rank,
+                    trend: a.trend,
+                };
+                (HomeItem::Artist(a.artist), rank)
+            })
+            .unzip();
+        self.places = places;
+        if !items.is_empty() {
             charts.shelves.push(HomeShelf {
                 title: "Top artists".into(),
                 strapline: None,
-                items: std::mem::take(&mut charts.artists)
-                    .into_iter()
-                    .map(|a| HomeItem::Artist(a.artist))
-                    .collect(),
+                items,
             });
         }
         self.requested.clone_from(&charts.country);
         self.data = Some(charts);
         self.offsets.get_mut().clear();
         self.open = false;
+    }
+}
+
+pub(super) struct Rank {
+    place: u32,
+    trend: Trend,
+}
+
+/// Only the shelf appended by accept has a place for each artist.
+pub(super) fn places(s: &State, shelf: usize) -> &[Rank] {
+    let charts = &s.home.charts;
+    if s.home.tab == Tab::Charts && shelf + 1 == charts.shelves().len() {
+        &charts.places
+    } else {
+        &[]
+    }
+}
+
+impl Rank {
+    pub(super) fn label(&self, name: &str) -> String {
+        match self.trend {
+            Trend::Up => tr!("{0}. {1}, up", self.place, name),
+            Trend::Down => tr!("{0}. {1}, down", self.place, name),
+            Trend::Same => format!("{}. {name}", self.place),
+        }
+    }
+
+    pub(super) fn line(&self, s: &State) -> El {
+        let ink = s.theme.dim;
+        let arrow = match self.trend {
+            Trend::Up => Some(Icon::Up),
+            Trend::Down => Some(Icon::Down),
+            Trend::Same => None,
+        };
+        row()
+            .w_full()
+            .center()
+            .a11y_hidden()
+            .child(figures::label(
+                &self.place.to_string(),
+                Type::SecondLine,
+                ink,
+            ))
+            .children(arrow.map(|icon| icon.element(16., ink)))
     }
 }
 
@@ -152,6 +207,42 @@ mod tests {
         };
         assert_eq!(first.author, None);
         assert_eq!(second.author.as_deref(), Some("Listener"));
+    }
+
+    #[cfg(feature = "probe")]
+    #[test]
+    fn top_artists_show_and_announce_the_reported_place_and_movement() {
+        use featherplay_ytm::Trend;
+        let _scope = rune::tooling::HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("recorded-explore", true).unwrap();
+        super::super::page_sample(&mut s, "charts", "");
+        let mut charts = s.transport.catalog.fixtures().unwrap().charts().unwrap();
+        let mut expected = Vec::new();
+        let moves = [
+            (Trend::Up, ", up"),
+            (Trend::Down, ", down"),
+            (Trend::Same, ""),
+        ];
+        for (i, (trend, suffix)) in moves.into_iter().enumerate() {
+            let artist = &mut charts.artists[i];
+            artist.rank = 8 + i as u32;
+            artist.trend = trend;
+            let label = format!("{}. {}{suffix}", artist.rank, artist.artist.name);
+            expected.push((artist.rank.to_string(), label));
+        }
+        s.home.charts.accept(charts);
+        let shelf = s.home.charts.shelves().len() - 1;
+        let rt = crate::probe::reduced(s, (1280., 1200.));
+        let tree = rt.accessibility_tree();
+        let all = rt.elements();
+        for (i, (rank, label)) in expected.iter().enumerate() {
+            let key = format!("home-card-{shelf}-{i}");
+            let mut nodes = tree.nodes.iter();
+            let button = nodes.find(|(_, n)| n.author_id() == Some(&key)).unwrap();
+            assert_eq!(button.1.label(), Some(label.as_str()));
+            let mut parts = all.iter().filter(|e| e.path.contains(&key));
+            assert!(parts.any(|e| e.text.as_ref() == Some(rank)));
+        }
     }
 
     #[cfg(feature = "probe")]

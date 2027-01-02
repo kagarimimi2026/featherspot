@@ -211,6 +211,7 @@ fn all_connected_guests_share_the_queue_even_when_paused_or_allowed_to_skip() {
                 assert_eq!(rooms.route(&Action::SeekTo(seek)), Route::Seek(seek));
                 assert_eq!(
                     rooms.route(&Action::SetVolume {
+                        speaker: None,
                         value: 0.4,
                         save: true,
                         asked: 0,
@@ -413,6 +414,13 @@ fn blocked_song_stays_in_the_playlist_until_details_are_requested() {
     rt.update(refused);
     rt.frame(0.);
     blocked(&rt, "room change");
+    rt.update(|s, _| {
+        let mut update = s.rooms.view.clone().unwrap();
+        update.settings.locked = !update.settings.locked;
+        s.event(UiEvent::Together(Some(update)));
+    });
+    rt.frame(0.);
+    blocked(&rt, "settings update");
     rt.click("room-details");
     rt.frame(0.25);
     assert_eq!(rt.state.page, Page::Room);

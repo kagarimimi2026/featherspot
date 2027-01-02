@@ -50,7 +50,7 @@ const LIMIT: usize = 50;
 pub(crate) struct Queue {
     pub(crate) revision: u64,
     /// How much the list of this revision has.
-    counted: RefCell<Option<(u64, Option<String>)>>,
+    counted: RefCell<Option<(u64, &'static str, Option<String>)>>,
     previous: Previous,
     login: Option<u64>,
     /// The number of the last edit that was asked for.
@@ -119,7 +119,7 @@ pub(crate) fn side_lyrics(s: &State) -> bool {
 }
 
 pub(crate) fn side_notes(s: &State) -> bool {
-    !s.hidden && s.queue_visible() && tab(s) == Tab::Details && crate::browse::listening::episode(s)
+    !s.hidden && there(s) && tab(s) == Tab::Details && crate::browse::listening::episode(s)
 }
 
 /// Whether something is dragged over the list, from there or from a page.

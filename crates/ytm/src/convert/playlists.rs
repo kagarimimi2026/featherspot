@@ -860,7 +860,7 @@ fn listed_song(r: &Value, data: Option<&Value>) -> Option<Track> {
         like_known: rating.is_some(),
         episode,
         counterpart: None,
-        explicit: super::explicit::has_explicit_badge(r, "badges"),
+        explicit: super::explicit::has_explicit_badge(r),
         library: super::library::row_library(r),
     })
 }
@@ -942,7 +942,7 @@ pub(super) fn episode(r: &Value, artists: Vec<ArtistRef>) -> Option<Track> {
                 })
             }),
         counterpart: None,
-        explicit: false,
+        explicit: super::explicit::has_explicit_badge(r),
         library: None,
     })
 }
@@ -1689,12 +1689,11 @@ fn show_order(page: &Value, id: &PlaylistId) -> Option<crate::ShowOrder> {
     let items = chip
         .pointer("/navigationEndpoint/openPopupAction/popup/menuPopupRenderer/items")?
         .as_array()?;
-    let target = |label: &str| {
+    let selected = text(chip.get("text"))?;
+    let target = |oldest: bool| {
         items.iter().find_map(|item| {
             let row = item.get("menuNavigationItemRenderer")?;
-            if text(row.get("text"))? != label {
-                return None;
-            }
+            let label = text(row.get("text"))?;
             let command = row.pointer("/navigationEndpoint/browseSectionListReloadEndpoint")?;
             let token = command
                 .pointer("/continuation/reloadContinuationData/continuation")?
@@ -1703,16 +1702,20 @@ fn show_order(page: &Value, id: &PlaylistId) -> Option<crate::ShowOrder> {
             if target.id != id.0 {
                 return None;
             }
-            target.params.filter(|p| !p.is_empty())
+            let params = target.params.filter(|p| !p.is_empty())?;
+            let earlier = match label.as_str() {
+                "Latest" => false,
+                "Oldest" => true,
+                _ => super::discography::oldest_first(&params)?,
+            };
+            (earlier == oldest).then_some((params, selected == label))
         })
     };
-    let oldest_first = match text(chip.get("text"))?.as_str() {
-        "Latest" => false,
-        "Oldest" => true,
-        _ => return None,
-    };
-    let newest = target("Latest")?;
-    let oldest = target("Oldest")?;
+    let (newest, newest_first) = target(false)?;
+    let (oldest, oldest_first) = target(true)?;
+    if newest_first == oldest_first {
+        return None;
+    }
     (oldest != newest).then_some(crate::ShowOrder {
         oldest_first,
         newest,
@@ -1928,6 +1931,7 @@ mod tests {
         // Episode play-button fallback when tap lacks videoId.
         let ep = json!({
             "title": { "runs": [{ "text": "Ep 1" }] },
+            "badges":[{"musicInlineBadgeRenderer":{"icon":{"iconType":"MUSIC_EXPLICIT_BADGE"}}}],
             "onTap": { "watchEndpoint": {} },
             "overlay": { "musicItemThumbnailOverlayRenderer": { "content": {
                 "musicPlayButtonRenderer": { "playNavigationEndpoint": {
@@ -1942,6 +1946,7 @@ mod tests {
         });
         let parsed = episode(&ep, Vec::new()).expect("episode");
         assert_eq!(parsed.id.0, "ep1");
+        assert!(parsed.explicit);
         assert_eq!(parsed.video_type, VideoType::Song);
     }
 

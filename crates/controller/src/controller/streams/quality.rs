@@ -2,11 +2,19 @@
 //! the old choice, including an answer still in flight, can supply the next load.
 
 use super::{Controller, Streams, stop_where};
+use featherplay_core::model::Track;
 use featherplay_core::player::Input;
 use featherplay_store::StreamingQuality;
 use featherplay_streams::{Quality, Via, premium_format};
 
 impl Streams {
+    // A preference change leaves earlier queue entries and the playing voice alone.
+    pub(in crate::controller) fn loaded_track<'a>(&self, t: &'a Track) -> &'a Track {
+        t.song_version()
+            .filter(|s| self.loaded_for(&s.id).is_some())
+            .unwrap_or(t)
+    }
+
     pub(in crate::controller) fn using_premium(&self) -> bool {
         self.quality == StreamingQuality::Premium
     }
@@ -321,4 +329,168 @@ async fn premium_replaces_preloads_only_while_available() {
     assert_eq!(c.streams.quality, StreamingQuality::High);
     assert!(c.streams.get(&next).is_none());
     assert_eq!(c.settings.streaming_quality, StreamingQuality::Premium);
+}
+
+#[cfg(all(test, feature = "test-support"))]
+fn wait_for_scrobblers(c: &mut Controller) {
+    use crate::scrobbler::Service;
+    c.settings.scrobbling = true;
+    c.settings.lastfm_enabled = true;
+    c.settings.listenbrainz_enabled = true;
+    c.settings.alternative_titles = true;
+    c.settings.alternative_artists = true;
+    c.scrobblers.set_options(&c.settings);
+    for service in [Service::Lastfm, Service::ListenBrainz] {
+        c.scrobblers
+            .begin(service, &c.settings, &c.paths, std::sync::Arc::new(|_| {}))
+            .unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+fn pending_room_play(c: &mut Controller, mut room: Track) {
+    use featherplay_core::{model::VideoType, player::Effect, scrobble::Alternates};
+    use std::time::{Instant, SystemTime};
+    room.video_type = VideoType::Room;
+    assert_eq!(
+        c.room_songs.ask([&room].into_iter(), Instant::now()),
+        Some(room.id.clone())
+    );
+    let tags = Alternates::new(Some("Video"), Some("Director"));
+    c.scrobblers.now_playing(&room, tags, None);
+    c.effect(Effect::Scrobble(room, SystemTime::now()));
+}
+
+#[cfg(all(test, feature = "test-support"))]
+fn finish_room_lookup(c: &mut Controller, video: &Track) {
+    use crate::{controller::Msg, scrobbler::Service};
+    c.message(Msg::TogetherFilled(
+        video.id.clone(),
+        Ok(Some(video.clone())),
+    ));
+    for service in [Service::Lastfm, Service::ListenBrainz] {
+        let [room, now] = c.scrobblers.waiting_pair(service);
+        assert_eq!(
+            (room.video_id.as_deref(), room.duration_s),
+            (Some("v"), Some(200))
+        );
+        assert_eq!((&*room.track, &*room.artist), ("Video", "Director"));
+        assert_eq!(now.video_id.as_deref(), Some("s"));
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+fn check_scrobbles(c: &mut Controller, video: &Track, duration: u32) {
+    use crate::scrobbler::Service;
+    use featherplay_core::player::Effect;
+    c.effect(Effect::Scrobble(
+        video.clone(),
+        std::time::SystemTime::now(),
+    ));
+    for service in [Service::Lastfm, Service::ListenBrainz] {
+        for entry in c.scrobblers.waiting_pair(service) {
+            assert_eq!((&*entry.track, &*entry.artist), ("Song", "Artist"));
+            assert_eq!(
+                (entry.video_id.as_deref(), entry.duration_s),
+                (Some("s"), Some(duration))
+            );
+        }
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[tokio::test]
+async fn previous_uses_the_loaded_songs_tags_and_ignores_the_videos_skips() {
+    use super::tests::{HOURS, id, stream};
+    use crate::controller::{
+        Msg, Segment, TogetherAction, source, stream_info,
+        tests::{offline, track},
+    };
+    use featherplay_core::{model::VideoType, player::Effect};
+    use std::time::Duration;
+
+    let home = crate::test_home("previous-song");
+    let mut c = offline(featherplay_store::Paths::from_home(&home)).await;
+    wait_for_scrobblers(&mut c);
+    c.settings.notifications = false;
+    c.settings.sponsorblock = true;
+    // A guest defers the lookup, so even a mistaken request never leaves the test.
+    c.settings.listen_together_relay = "http://127.0.0.1:1".into();
+    c.together_action(TogetherAction::Join("ABCD-2345".into()));
+    assert!(c.together.guest_in_room());
+    let mut video = track("v");
+    video.video_type = VideoType::MusicVideo;
+    pending_room_play(&mut c, track("v"));
+    let mut song = track("s");
+    song.duration = Some(Duration::from_secs(155));
+    video.counterpart = Some(Box::new(song));
+    let mut prefs = c.playback_prefs();
+    prefs.prefer_song_versions = false;
+    c.player.handle(Input::SetPrefs(prefs));
+    c.player.handle(Input::PlayTracks {
+        tracks: vec![video.clone(), track("b")],
+        start: 0,
+        radio: false,
+    });
+    let mut v = stream(HOURS);
+    v.video_title = Some("Video".into());
+    v.first_tag = Some("Director".into());
+    let mut s = stream(HOURS);
+    s.url.push_str("/song");
+    s.video_title = Some("Song".into());
+    s.first_tag = Some("Artist".into());
+    c.streams.done(&id("v"), Some(&v), &[]);
+    c.streams.done(&id("s"), Some(&s), &[]);
+    c.loaded(id("v"), source(&v), false);
+    let session = c.player.session();
+    c.player.handle(Input::Next);
+    prefs.prefer_song_versions = true;
+    c.player.handle(Input::SetPrefs(prefs));
+    for restore in [false, true] {
+        if restore {
+            s.duration = Some(Duration::from_secs(156));
+            c.player = featherplay_core::player::Player::new(prefs);
+            c.player.handle(Input::Restore(session.clone()));
+            c.player.handle(Input::Toggle);
+        } else {
+            c.player.handle(Input::Previous);
+        }
+        let effects = c.player.handle(Input::Resolved {
+            id: id("s"),
+            result: Ok(stream_info(&s)),
+        });
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::Load { id: loaded, .. } if loaded == &id("s"))),
+            "{effects:?}"
+        );
+        if !restore {
+            assert_eq!(c.streams.loaded_track(&video).id, id("v"));
+        }
+        c.loaded(id("s"), source(&s), false);
+        let started = c
+            .player
+            .handle(Input::AudioStarted)
+            .into_iter()
+            .find(|e| matches!(e, Effect::TrackStarted(_)))
+            .unwrap();
+        c.effect(started);
+        if !restore {
+            finish_room_lookup(&mut c, &video);
+        }
+        assert_eq!(c.player.queue().current().unwrap().id, id("v"));
+        let skipped = vec![Segment {
+            start: Duration::ZERO,
+            end: Duration::from_secs(8),
+        }];
+        c.message(Msg::Segments(id("v"), Ok(skipped.clone())));
+        assert!(!c.segments_later, "queued a lookup for the video");
+        assert!(c.segments.is_none(), "accepted the video's late reply");
+        c.segments = Some((id("v"), skipped));
+        c.skip_segment(Duration::ZERO);
+        assert_eq!(c.player.position(), Duration::ZERO);
+        c.loaded(id("v"), source(&v), false);
+        check_scrobbles(&mut c, &video, if restore { 156 } else { 155 });
+    }
 }

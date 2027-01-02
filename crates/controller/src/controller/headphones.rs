@@ -564,7 +564,7 @@ impl Controller {
             .filter(|t| !t.is_live())
             .and_then(|t| self.streams.loaded_for(&self.player.play_id(t)));
         let song = current.map(|t| SoundPathSong {
-            title: t.title.clone(),
+            title: t.display_title().into_owned(),
             format: loaded.and(self.streams.loaded_format),
             sample_rate_hz: if t.is_live() {
                 self.audio.track_sample_rate(None)
@@ -656,4 +656,19 @@ impl Controller {
     pub(super) fn push_sound_path(&self) {
         (self.ui.events)(UiEvent::SoundPath(Box::new(self.sound_path())));
     }
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[tokio::test]
+async fn sound_path_shows_the_player_bars_video_title() {
+    use super::tests::{offline, track};
+    use featherplay_core::{model::VideoType, player::Input};
+
+    let home = crate::test_home("sound-path-title");
+    let mut c = offline(featherplay_store::Paths::from_home(&home)).await;
+    let mut video = track("video");
+    video.video_type = VideoType::MusicVideo;
+    video.title = "Song (Official Video)".into();
+    c.player.handle(Input::Enqueue(vec![video]));
+    assert_eq!(c.sound_path().song.unwrap().title, "Song");
 }

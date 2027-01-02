@@ -40,9 +40,10 @@ pub(super) fn toggle(s: &mut State, track: &Track) {
         ends(s);
         return;
     }
-    s.imports.listens.asked = Some(track.id.clone());
-    s.imports.page.version += 1;
-    s.send(Action::Listen(track.clone()));
+    if s.send(Action::Listen(track.clone())) {
+        s.imports.listens.asked = Some(track.id.clone());
+        s.imports.page.version += 1;
+    }
 }
 
 /// Back to what was playing.
@@ -80,14 +81,13 @@ const TIME: rune::WakeKey = rune::WakeKey::new(u64::from_be_bytes(*b"impListn"))
 pub(crate) struct Heard<'a> {
     pub track: &'a Track,
     pub at: Duration,
+    pub speed: Option<f64>,
 }
 
 pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
     let (aside, since) = s.imports.listens.now.as_ref()?;
     let on = if aside.sounds {
-        since
-            .elapsed()
-            .mul_f32(s.player.as_ref().map_or(1., |p| p.speed))
+        since.elapsed().mul_f32(aside.speed)
     } else {
         Duration::ZERO
     };
@@ -95,5 +95,24 @@ pub(crate) fn bar(s: &State) -> Option<Heard<'_>> {
     Some(Heard {
         track: &aside.track,
         at: (aside.at + on).min(end),
+        speed: aside.sounds.then_some(f64::from(aside.speed)),
     })
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn the_preview_clock_ignores_the_paused_shows_speed() {
+    let mut s = crate::probe::start("still-queue", true).unwrap();
+    s.player.as_mut().unwrap().speed = 1.5;
+    s.settings.playback_speed = 100;
+    let aside = Aside {
+        track: s.current().unwrap().clone(),
+        at: Duration::ZERO,
+        sounds: true,
+        speed: 1.,
+    };
+    let elapsed = Duration::from_secs(10);
+    s.imports.listens.now = Some((aside, Instant::now() - elapsed));
+    let at = bar(&s).unwrap().at;
+    assert_eq!(at.as_secs(), 10);
 }

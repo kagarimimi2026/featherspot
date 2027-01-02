@@ -4853,6 +4853,22 @@ fn podcast_hide_played_keeps_paging_and_restores_the_visit() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn the_keyboard_brings_a_hidden_episode_back_above_the_bar() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-podcast", true).unwrap();
+    long_songs(&mut s);
+    let list = crate::scene::list(&s);
+    let slot = format!("show-{}-0-20-fixture-20", s.browse.visit);
+    let mut rt = still(s, (1100., 600.));
+    let key = "browse-row-0-20";
+    let bar = behind_bar(&mut rt, &list, key, &slot);
+    type_key(&mut rt, rune::Key::ContextMenu, rune::Mods::NONE);
+    let [_, y, _, h] = rt.presented(key).unwrap().0;
+    assert!(y + h <= bar, "episode still behind the player");
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn keyboard_sort_and_load_more_keep_the_filtered_episode_in_reach() {
     use rune::{Key, Mods, tooling::HeadlessScopeGuard};
     use std::time::{Duration, Instant};

@@ -189,7 +189,12 @@ pub(crate) fn view(s: &State, panel: bool, ink: Color, bottom: f32) -> El {
                 None,
             )
             .on_press(move |s: &mut State| {
-                if still_playing(s, &id) {
+                if !still_playing(s, &id) {
+                    return;
+                }
+                if matches!(&*s.source(), Source::Unreachable) {
+                    s.send(featherplay_controller::controller::Action::Reconnect);
+                } else {
                     s.browse.listening = None;
                     sync(s);
                 }
@@ -316,6 +321,34 @@ mod tests {
     use crate::browse::tests::{still, wait_for};
     use featherplay_controller::controller::{Action, UiEvent};
     use rune::tooling::HeadlessScopeGuard;
+
+    #[test]
+    fn retrying_offline_episode_notes_reconnects_and_loads_the_chapters() {
+        let _scope = HeadlessScopeGuard::enter();
+        let s = crate::probe::start("still-listening-now-playing-lyrics", true).unwrap();
+        let online = s.transport.catalog.source();
+        let mut rt = still(s, (1100., 760.));
+        let mut actions = rt.state.transport.capture_actions();
+        rt.update(|s, _| {
+            s.transport.catalog.set(Source::Unreachable);
+            s.event(UiEvent::Unreachable);
+            // The probe drops replies from every source except fixtures.
+            s.browse.listening.as_mut().unwrap().answer = Answer::Failed;
+        });
+        rt.step_headless(0.25);
+        assert!(rt.find("playing-notes-retry").is_some());
+        rt.click("playing-notes-retry");
+        assert!(
+            std::iter::from_fn(|| actions.try_recv().ok()).any(|a| matches!(a, Action::Reconnect))
+        );
+        rt.update(|s, _| {
+            s.transport.catalog.set(online);
+            s.event(UiEvent::Account { signed_in: true });
+        });
+        wait_for(&mut rt, "chapters", |rt| {
+            rt.find("playing-time-0").is_some()
+        });
+    }
 
     #[test]
     fn failed_episode_notes_stay_open_and_retry_when_the_panel_reopens() {

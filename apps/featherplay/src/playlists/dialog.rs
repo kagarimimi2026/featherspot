@@ -585,6 +585,11 @@ pub(super) fn submit(s: &mut State) {
     if editor::asked(s).is_some() {
         return editor::submit(s);
     }
+    match copy::asked(s).map(copy::Copy::ready) {
+        Some(copy::Ready::Waits) => return,
+        Some(copy::Ready::Again) => return copy::read(s),
+        Some(copy::Ready::Yes) | None => {}
+    }
     let title = s.playlists.draft.text.trim().to_owned();
     if title.is_empty() {
         s.tell(s.tr("Enter a playlist name."));
@@ -592,11 +597,6 @@ pub(super) fn submit(s: &mut State) {
     }
     if playlist_write::bad_name(&title).is_some() {
         return;
-    }
-    match copy::asked(s).map(copy::Copy::ready) {
-        Some(copy::Ready::Waits) => return,
-        Some(copy::Ready::Again) => return copy::read(s),
-        Some(copy::Ready::Yes) | None => {}
     }
     if s.playlists.copying.is_some()
         && s.playlists

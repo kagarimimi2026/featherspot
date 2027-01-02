@@ -974,13 +974,13 @@ impl State {
                 let source = self.source();
                 return menus::rate(self, &id, rating, source);
             }
-            Action::SetVolume { value, save, .. } => {
-                self.volume_asked += 1;
-                let asked = self.volume_asked;
-                Action::SetVolume { value, save, asked }
-            }
             other => other,
         };
+        if let Action::SetVolume { asked, value, .. } = &mut action {
+            self.volume_asked += 1;
+            *asked = self.volume_asked;
+            self.controls.pending_volume = Some(*value);
+        }
         if let Action::QueueFrom(edit, ..) | Action::Queue(edit) = &mut action
             && let QueueAction::PlayFrom { from, .. }
             | QueueAction::RadioFrom { from, .. }
@@ -1293,10 +1293,10 @@ impl State {
         let event = match event {
             UiEvent::Player(mut next) => {
                 // It may have been sent before the player heard of the last change here.
-                if next.volume_asked < self.volume_asked
-                    && let Some(shown) = &self.player
-                {
-                    next.volume = shown.volume;
+                if next.volume_asked >= self.volume_asked {
+                    self.controls.pending_volume = None;
+                } else if let Some(level) = self.controls.pending_volume {
+                    next.volume = level;
                 }
                 let Some(next) = self.project_player(next, Instant::now()) else {
                     return;

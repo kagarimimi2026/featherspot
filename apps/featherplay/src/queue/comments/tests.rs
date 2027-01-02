@@ -46,6 +46,58 @@ fn offline_comment_retry_wakes_the_account_and_reloads_when_connected() {
 }
 
 #[test]
+fn a_failed_read_explains_why_votes_and_post_are_disabled() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-comments", true).unwrap();
+    compose::moment(&mut s, "blocked").unwrap();
+    let mut rt = crate::probe::reduced(s, (1100., 1200.));
+    rt.click("comment-add");
+    rt.step_headless(0.15);
+    rt.ime(rune::Ime::Commit("A draft".into()));
+    rt.frame(0.);
+    let check = |rt: &rune::Runtime<State>, why| {
+        for key in ["comment-submit-", "comment-Like-0", "comment-Dislike-0"] {
+            let item = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
+                .expect(key);
+            assert!(item.disabled, "{key}");
+            assert_eq!(item.description.as_deref(), Some(why), "{key}");
+        }
+    };
+    check(&rt, "Offline. Check your connection.");
+    let mut reply = None;
+    rt.update(|s, _| {
+        reply = Some(s.hold_reply(|s| request(s, Read::Replies("one".into()))));
+    });
+    rt.frame(0.);
+    for key in ["comment-Like-0", "comment-Dislike-0"] {
+        let all = rt.elements();
+        let item = all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+        assert!(item.disabled, "{key}");
+        // Dimming for a short read would make every vote flash.
+        assert_eq!(rt.presented(key).unwrap().1, 1., "{key}");
+    }
+    rt.update(move |s, _| {
+        reply.unwrap()(s);
+        s.queue.comments.cooldown = Some(Instant::now() + Duration::from_secs(60));
+    });
+    rt.step_headless(0.15);
+    check(&rt, "Please wait before trying again.");
+    rt.update(|s, _| s.queue.comments.cooldown = Some(Instant::now()));
+    rt.step_headless(0.15);
+    for key in ["comment-Like-0", "comment-Dislike-0"] {
+        let item = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap();
+        assert!(!item.disabled, "{key}");
+    }
+}
+
+#[test]
 fn a_slow_read_reserves_the_editor_without_exposing_controls_or_moving_them() {
     let _scope = rune::tooling::HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-comments", true).unwrap();
@@ -522,6 +574,12 @@ fn a_full_window_keeps_the_new_post_and_the_parent_of_a_new_reply() {
         id: i.to_string(),
         ..Default::default()
     }));
+    let replies = s.hold_reply(|s| request(s, Read::Replies("one".into())));
+    replies(&mut s);
+    let t = s.queue.comments.thread.as_mut().unwrap();
+    assert!(t.failed.is_none(), "full thread blocked votes and posts");
+    assert!(t.row("reply").is_none());
+    assert!(t.cursor(&Read::Replies("one".into())).is_none());
     assert!(t.insert_created(Comment {
         id: "reply-at-end".into(),
         parent: Some("499".into()),
@@ -601,11 +659,39 @@ fn comments_stay_reachable_with_or_without_lyrics() {
 }
 
 #[test]
+fn confirmed_comment_links_use_the_browser_opener() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-comments", true).unwrap();
+    let url = "https://example.org/song";
+    let thread = s.queue.comments.thread.as_mut().unwrap();
+    thread.open = Some(("one".into(), url.into()));
+    let mut rt = crate::probe::reduced(s, (1100., 1050.));
+    assert!(crate::preferences::take_opened_link().is_none());
+    rt.click("open-link");
+    assert_eq!(crate::preferences::take_opened_link().as_deref(), Some(url));
+    assert!(
+        rt.state
+            .queue
+            .comments
+            .thread
+            .as_ref()
+            .unwrap()
+            .open
+            .is_none()
+    );
+}
+
+#[test]
 fn no_channel_keeps_the_thread_without_public_actions() {
     let _scope = rune::tooling::HeadlessScopeGuard::enter();
     let s = crate::probe::start("still-comments-no-channel", true).unwrap();
-    let rt = crate::probe::reduced(s, (1100., 760.));
+    let mut rt = crate::probe::reduced(s, (1100., 760.));
     assert!(rt.presented("comment-create-channel").is_some());
+    rt.click("comment-create-channel");
+    assert_eq!(
+        crate::preferences::take_opened_link().as_deref(),
+        Some("https://www.youtube.com/")
+    );
     assert!(rt.presented("comment-replies-0").is_some());
     for key in [
         "comment-add",

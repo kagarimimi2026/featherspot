@@ -245,6 +245,26 @@ fn creating_with_a_playlist_is_atomic_and_undo_restores_its_original_slot() {
 }
 
 #[test]
+fn an_unsaved_folder_is_not_a_find_result() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = still(crate::probe::start("folders", true).unwrap(), (1100., 900.));
+    click(&mut rt, "library-find");
+    type_key(&mut rt, Key::Text("tram".into()), Mods::NONE);
+    let count = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .find(|t| t.contains(" of "))
+            .unwrap()
+    };
+    let before = count(&rt);
+    click(&mut rt, "library-create");
+    click(&mut rt, "library-new-folder");
+    assert!(rt.find("folder-name").is_some());
+    assert_eq!(count(&rt), before);
+}
+
+#[test]
 fn searching_finds_a_pinned_member_and_sorting_never_writes_its_order() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = still(
@@ -295,6 +315,67 @@ fn searching_finds_a_pinned_member_and_sorting_never_writes_its_order() {
     assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
 }
 
+fn move_to_edge_and_back(rt: &mut Runtime<State>, place: Place, id: &FolderId) {
+    rt.update(|_, tx| tx.focus(place.key(id), true));
+    rt.frame(0.);
+    let left = KeyEvent {
+        key: Key::Left,
+        mods: Mods::ALT,
+    };
+    // Holding the key at the edge must not go Back.
+    for _ in 0..2 {
+        rt.key(left.clone());
+        rt.frame(0.1);
+        assert_eq!(&list(&rt.state)[0].id, id);
+        assert_eq!(rt.state.page, crate::Page::Library);
+    }
+    rt.key_up(left);
+    type_key(rt, Key::Right, Mods::ALT);
+    assert_eq!(&list(&rt.state)[1].id, id);
+}
+
+#[test]
+fn sorted_and_filtered_folders_leave_alt_arrows_to_page_history() {
+    use crate::{Page, browse, probe};
+
+    let _scope = HeadlessScopeGuard::enter();
+    for (find, member) in [(false, false), (true, false), (true, true)] {
+        let mut s = probe::start("library", true).unwrap();
+        s.navigate(Page::Settings);
+        s.back();
+        probe::wait(&mut s, browse::perf_ready).unwrap();
+        browse::preview_folders(&mut s).unwrap();
+        let mut rt = still(s, (1100., 1120.));
+        let before = rt.state.folders.data.clone();
+        let id = &before.folders()[1].id;
+        let folder = Place::Library.key(id);
+        if member {
+            click(&mut rt, &folder);
+        }
+        let (key, page) = if find {
+            click(&mut rt, "library-find");
+            let query = if member { "tram" } else { "home" };
+            type_key(&mut rt, Key::Text(query.into()), Mods::NONE);
+            (Key::Right, Page::Settings)
+        } else {
+            move_to_edge_and_back(&mut rt, Place::Library, id);
+            click(&mut rt, "browse-sort");
+            click(&mut rt, "library-Title-Ascending");
+            move_to_edge_and_back(&mut rt, Place::Sidebar, id);
+            (Key::Left, Page::Home)
+        };
+        let target = if member { "card-PLfolder3" } else { &folder };
+        rt.update(|_, tx| tx.focus(target, true));
+        rt.frame(0.);
+        assert_eq!(rt.presented_focus_key(), Some(target));
+        assert!(!rt.state.browse.manual_folders());
+        assert!(rt.state.can_back() && rt.state.can_forward());
+        type_key(&mut rt, key, Mods::ALT);
+        assert_eq!(rt.state.page, page);
+        assert_eq!(rt.state.folders.data, before);
+    }
+}
+
 #[test]
 fn the_plain_shelf_becomes_the_saved_shelf_only_for_its_account() {
     let _scope = HeadlessScopeGuard::enter();
@@ -331,6 +412,25 @@ fn the_plain_shelf_becomes_the_saved_shelf_only_for_its_account() {
     assert!(rt.find(&name).is_none());
 }
 
+fn delete_by_keyboard(rt: &mut Runtime<State>, target: &str, open: bool) {
+    if open {
+        click(rt, target);
+        rt.update(|_, tx| tx.focus("folder-tools", true));
+        rt.frame(0.);
+        type_key(rt, Key::Enter, Mods::NONE);
+    } else {
+        rt.update(|_, tx| tx.focus(target, true));
+        rt.frame(0.);
+        type_key(rt, Key::Function(10), Mods::SHIFT);
+    }
+    rt.frame(0.25);
+    rt.update(|_, tx| tx.focus("folder-delete", true));
+    rt.frame(0.);
+    type_key(rt, Key::Enter, Mods::NONE);
+    rt.frame(0.25);
+    assert!(rt.find(target).is_none());
+}
+
 #[test]
 fn keyboard_deletion_focuses_the_following_row() {
     let _scope = HeadlessScopeGuard::enter();
@@ -348,23 +448,25 @@ fn keyboard_deletion_focuses_the_following_row() {
         let mut rt = still(s, (1100., 1120.));
         let target = place.key(&list(&rt.state)[index].id);
         let next = place.key(&list(&rt.state)[1].id);
-        if open {
-            click(&mut rt, &target);
-            rt.update(|_, tx| tx.focus("folder-tools", true));
-            rt.frame(0.);
-            type_key(&mut rt, Key::Enter, Mods::NONE);
-        } else {
-            rt.update(|_, tx| tx.focus(&target, true));
-            rt.frame(0.);
-            type_key(&mut rt, Key::Function(10), Mods::SHIFT);
-        }
-        rt.frame(0.25);
-        rt.update(|_, tx| tx.focus("folder-delete", true));
-        rt.frame(0.);
-        type_key(&mut rt, Key::Enter, Mods::NONE);
-        rt.frame(0.25);
-        assert!(rt.find(&target).is_none());
+        delete_by_keyboard(&mut rt, &target, open);
         assert_eq!(rt.presented_focus_key(), Some(next.as_str()));
+    }
+    for (collapsed, next) in [(false, "sidebar-new-folder"), (true, "sidebar-create")] {
+        let mut s = crate::probe::start("folders", true).unwrap();
+        s.settings.sidebar_collapsed = collapsed;
+        let cards = s.home.playlist_preview();
+        crate::home::pin_card(&mut s, &cards[3], false);
+        s.home.playlist_cards(&[], true, Some(Instant::now()));
+        let mut folders = AccountFolders::default();
+        let id = folders.create("Sunday", None).unwrap();
+        finish_load(&mut s, Ok(folders), None);
+        let mut rt = still(s, (1100., 1120.));
+        rt.frame(0.25);
+        assert!(rt.state.home.after_folder(&id).is_none());
+        assert_eq!(rt.find("sidebar-new-folder").is_none(), collapsed);
+        delete_by_keyboard(&mut rt, &Place::Sidebar.key(&id), false);
+        assert!(list(&rt.state).is_empty());
+        assert_eq!(rt.presented_focus_key(), Some(next));
     }
 }
 

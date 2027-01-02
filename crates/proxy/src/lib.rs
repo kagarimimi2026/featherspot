@@ -196,9 +196,11 @@ fn parse_custom(value: &str) -> Result<Option<CustomProxy>, String> {
     if rest.is_empty() {
         return Err("Enter a proxy host and port, e.g. socks5://127.0.0.1:1080.".into());
     }
-    // Validate the authority strictly with `http://` (a special scheme in `url`), so SOCKS
-    // URLs reject opaque-host garbage like spaces, semicolons, or malformed domains.
-    let http_check = Url::parse(&format!("http://{rest}")).map_err(|_| {
+    // Validate SOCKS hosts with HTTP's strict rules. Keep HTTPS as HTTPS so
+    // URL normalization only removes the right scheme's default port.
+    let is_socks = default_socks_port(&scheme).is_some();
+    let check_scheme = if is_socks { "http" } else { &scheme };
+    let http_check = Url::parse(&format!("{check_scheme}://{rest}")).map_err(|_| {
         "Enter a valid proxy address, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080."
             .to_string()
     })?;
@@ -225,7 +227,6 @@ fn parse_custom(value: &str) -> Result<Option<CustomProxy>, String> {
     }
 
     let secret = !http_check.username().is_empty() || http_check.password().is_some();
-    let is_socks = default_socks_port(&scheme).is_some();
     let rest_no_slash = rest.strip_suffix('/').unwrap_or(rest);
     let mut raw = if is_socks {
         let mut u = Url::parse(&format!("{scheme}://{rest_no_slash}")).map_err(|_| {
@@ -236,10 +237,7 @@ fn parse_custom(value: &str) -> Result<Option<CustomProxy>, String> {
         }
         u
     } else {
-        let mut u = http_check.clone();
-        u.set_scheme(&scheme)
-            .map_err(|_| "Invalid proxy scheme.".to_string())?;
-        u
+        http_check.clone()
     };
     if !is_socks {
         raw.set_path("/");
@@ -1286,6 +1284,11 @@ mod tests {
                 "http://proxy.example",
                 "http://proxy.example:80",
                 Some("http://proxy.example/"),
+            ),
+            (
+                "https://tls.example:80",
+                "https://tls.example:80",
+                Some("https://tls.example:80/"),
             ),
             (
                 "https://tls.example:8443",

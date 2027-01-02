@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use featherplay_core::model::{Track, TrackId, VideoType};
 use featherplay_core::player::{Effect, Input, Status};
-use featherplay_core::scrobble::eligible;
+use featherplay_core::scrobble::{Alternates, eligible};
 use featherplay_integrations::notify_track;
 
 use super::room_songs::{Waiting, Word};
@@ -146,13 +146,9 @@ impl Controller {
                         notify_track(&np)
                     });
                 }
-                let id = self.player.play_id(&t);
-                if let Some(s) = self.streams.get(&id) {
-                    crate::diagnostics::song_started(s.via.label());
-                }
-                self.fetch_segments(&t);
-                let alt = self.alternates(&t.id);
-                self.scrobblers.now_playing(self.room_songs.named(&t), alt);
+                let played = self.streams.loaded_track(&t);
+                self.start_scrobbling(&t, played);
+                self.fetch_segments(played);
                 self.play_started();
                 self.hint_queue();
                 (self.ui.events)(UiEvent::TrackStarted(Box::new(t)));
@@ -214,6 +210,24 @@ impl Controller {
             }
         }
         None
+    }
+
+    fn start_scrobbling(&mut self, queued: &Track, played: &Track) {
+        let alt = match self.streams.get(&played.id) {
+            Some(s) => {
+                crate::diagnostics::song_started(s.via.label());
+                Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref())
+            }
+            None => Alternates::default(),
+        };
+        let song = (played.id != queued.id).then(|| {
+            let mut song = Box::new(played.clone());
+            let stream = self.streams.loaded_for(&song.id);
+            song.duration = stream.and_then(|s| s.duration).or(song.duration);
+            song
+        });
+        self.scrobblers
+            .now_playing(self.room_songs.named(queued), alt, song);
     }
 
     /// `Effect::Scrobble`: a room's song by the catalogue's words, once they're there, and

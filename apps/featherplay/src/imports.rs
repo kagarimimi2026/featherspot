@@ -274,7 +274,10 @@ fn stand(s: &State, job: &Job, at: usize) -> Stand {
         return Stand::Other;
     }
     let counts = wish.counts();
-    if let Some(writing) = &wish.writing {
+    if counts.waits == 0 {
+        let Some(writing) = &wish.writing else {
+            return Stand::Done;
+        };
         let of = counts
             .ready
             .min(featherplay_controller::playlist_write::MOST);
@@ -287,12 +290,7 @@ fn stand(s: &State, job: &Job, at: usize) -> Stand {
         if wish.lacks() != Some(0) {
             return Stand::Half(wish.sent(), of);
         }
-        if counts.waits == 0 {
-            return Stand::Written;
-        }
-    }
-    if counts.waits == 0 {
-        return Stand::Done;
+        return Stand::Written;
     }
     match i.run.as_ref().filter(|run| run.job == job.id) {
         Some(Run {
@@ -636,24 +634,25 @@ fn ended(s: &mut State, number: u64, end: Result<(), ApiError>) {
         changed(s);
         return;
     }
-    let shown = s.library() == Page::Import && s.imports.shows == Shows::Job(id);
+    let shown = s.page == Page::Import
+        && s.imports
+            .shown()
+            .is_some_and(|(job, at)| (job.id, at) == (id, list));
     let Some(wish) = s.imports.job(id).map(|job| &job.lists[list]) else {
         return;
     };
-    let follows = wish.follows;
-    if !wish.exact() && follows.is_none() && !(shown && s.imports.at.get(&id) == Some(&list)) {
+    if !shown && !wish.exact() && wish.follows.is_none() {
         let counts = wish.counts();
         let found = words::part(counts.ready, counts.all);
-        let covers: Vec<_> = wish.songs.iter().filter_map(Item::track).cloned().collect();
         let message = Message::of(wish.name.as_str(), tr!("{} songs found", found));
-        let message = message.done().songs(s, &covers);
-        if !shown {
-            let open = move |s: &mut State| {
-                s.imports.at.insert(id, list);
-                open_job(s, id, false);
-            };
-            s.tell(message.act(s.tr("Open"), open));
-        }
+        let message = message
+            .done()
+            .songs(s, wish.songs.iter().filter_map(Item::track));
+        let open = move |s: &mut State| {
+            s.imports.at.insert(id, list);
+            open_job(s, id, false);
+        };
+        s.tell(message.act(s.tr("Open"), open));
     }
     write::next(s);
     run(s, id);

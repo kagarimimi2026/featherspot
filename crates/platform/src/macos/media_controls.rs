@@ -73,15 +73,29 @@ impl MediaControls {
         })
     }
 
-    /// Shows `np` in Now Playing.
-    pub fn update(&mut self, np: MediaState) {
-        let same_track = self.shown.as_ref().is_some_and(|s| {
-            s.title == np.title
-                && s.artist == np.artist
-                && s.album == np.album
-                && s.art_url == np.art_url
-                && s.duration == np.duration
-        });
+    fn clear(&mut self) {
+        use objc2::{class, msg_send, runtime::AnyObject};
+
+        self.shown = None;
+        self.playing.store(false, Ordering::Relaxed);
+        if let Err(e) = self.controls.set_playback(MediaPlayback::Stopped) {
+            log::warn!("now playing: stop: {e:?}");
+        }
+        // Invalidate any artwork still loading in souvlaki before clearing its dictionary.
+        if let Err(e) = self.controls.set_metadata(MediaMetadata::default()) {
+            log::warn!("now playing: clear metadata: {e:?}");
+        }
+        // SAFETY: souvlaki links MediaPlayer. The shared center accepts nil to end Now Playing.
+        unsafe {
+            let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
+            let _: () = msg_send![center, setNowPlayingInfo: std::ptr::null::<AnyObject>()];
+        }
+    }
+
+    /// Shows the current song, or clears Now Playing when the queue is cleared.
+    pub fn update(&mut self, np: Option<MediaState>) {
+        let Some(np) = np else { return self.clear() };
+        let same_track = self.shown.as_ref().is_some_and(|s| s.same_metadata(&np));
         if !same_track {
             let res = self.controls.set_metadata(MediaMetadata {
                 title: Some(&np.title),

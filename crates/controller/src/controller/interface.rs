@@ -99,6 +99,8 @@ pub enum Action {
     /// The 0..1 slider value. `save` (on release) also stores it in the settings.
     /// `asked` comes back as `PlayerState::volume_asked`. 0 is none of the window's.
     SetVolume {
+        /// The speaker the slider controlled when moved, or None for local volume.
+        speaker: Option<String>,
         value: f32,
         save: bool,
         asked: u64,
@@ -470,8 +472,6 @@ pub enum UiEvent {
     HelpersFailed(&'static str),
     /// Keep each file warning until it's dismissed.
     FilesHeld(FileProblem),
-    /// A fresh update check found a newer release (About's banner).
-    Release(updates::Release),
     /// A plain toast: a song waits for the helpers' first download.
     Toast(&'static str),
     /// An age-restricted song that was to play was passed over; `signed_in`: the account's

@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSScreen};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 pub use crate::common::tray::*;
@@ -63,11 +65,24 @@ fn image() -> Result<Icon, String> {
     Icon::from_rgba(rgba, px, px).map_err(|e| format!("tray icon image: {e}"))
 }
 
-/// Where a click on the icon at `position` (its top-left corner) of `size` counts as made:
-/// the middle of its bottom edge, a pixel up so it's still on the menu bar.
-fn click_point(position: (f64, f64), size: (u32, u32)) -> (i32, i32) {
-    let x = position.0 + f64::from(size.0) / 2.0;
-    let y = position.1 + f64::from(size.1) - 1.0;
+/// tray-icon scales the global origin by the clicked screen's scale. Use the
+/// event window in desktop points, measured down from the primary screen's top.
+fn menu_bar_point() -> Option<(i32, i32)> {
+    let mtm = MainThreadMarker::new()?;
+    let event = NSApplication::sharedApplication(mtm).currentEvent()?;
+    let frame = event.window(mtm)?.frame();
+    let height = NSScreen::screens(mtm).iter().next()?.frame().size.height;
+    Some(click_point(
+        frame.origin.x,
+        frame.origin.y,
+        frame.size.width,
+        height,
+    ))
+}
+
+fn click_point(left: f64, bottom: f64, width: f64, primary_height: f64) -> (i32, i32) {
+    let x = left + width / 2.;
+    let y = primary_height - bottom - 1.;
     (x.round() as i32, y.round() as i32)
 }
 
@@ -93,19 +108,14 @@ impl Tray {
         let on_tray = on_event.clone();
         TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
             if let TrayIconEvent::Click {
-                rect,
                 button,
                 button_state,
                 ..
             } = ev
             {
                 match (button, button_state) {
-                    // Under the icon's middle (physical pixels), for the mini player.
                     (MouseButton::Left, MouseButtonState::Up) => {
-                        let (x, y) = click_point(
-                            (rect.position.x, rect.position.y),
-                            (rect.size.width, rect.size.height),
-                        );
+                        let (x, y) = menu_bar_point().unwrap_or_default();
                         on_tray(TrayEvent::Click { x, y });
                     }
                     // The menu opens: the mini player closes.
@@ -164,7 +174,8 @@ mod tests {
 
     #[test]
     fn a_click_counts_under_the_icons_middle() {
-        assert_eq!(click_point((2000.0, 0.0), (44, 48)), (2022, 47));
+        assert_eq!(click_point(2000., 934., 44., 982.), (2022, 47));
+        assert_eq!(click_point(2949., 958., 22., 982.), (2960, 23));
     }
 
     #[test]

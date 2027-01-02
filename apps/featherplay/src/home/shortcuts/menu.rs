@@ -11,6 +11,16 @@ use featherplay_controller::controller::{PlayingFrom, QueueAction};
 use featherplay_controller::link::Link;
 use rune::{PointerPress, Tx};
 
+impl Entry {
+    pub(super) fn credit(&self) -> &str {
+        if self.subtitle.is_empty() {
+            &self.by
+        } else {
+            &self.subtitle
+        }
+    }
+}
+
 /// What the menu is of, and where it was asked for.
 #[derive(Clone)]
 pub(super) enum Of {
@@ -77,7 +87,8 @@ impl Of {
             Self::Album(source) => {
                 let album = album_actions::active(s, source)?;
                 let mut entry = Entry::new(Kind::Album, &album.id.0, album.title);
-                entry.by = album.by.to_owned();
+                entry.subtitle = album.by.to_owned();
+                entry.single = album.single;
                 entry.thumbnail = album.cover.map(str::to_owned);
                 Some(entry)
             }
@@ -241,16 +252,13 @@ pub(super) fn close_button(s: &State, key: &str) -> El {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Pick {
+enum Pick {
     Play,
     Shuffle,
     Open,
-    Radio,
-    Next,
-    Enqueue,
+    Card(CardAction),
     Add,
     CopyAll,
-    Copy,
     Pin,
     Folder,
     Unpin,
@@ -262,14 +270,8 @@ pub(super) enum Pick {
     Remove,
 }
 
-fn view(s: &State, menu: &Menu) -> Option<El> {
-    use Pick::*;
-    let of = &menu.of;
-    let entry = of.entry(s)?;
-    let pin = pinned(s, entry.kind, &entry.id);
-    let look = &s.look;
-    let t = &s.theme;
-    let (key, label, trigger) = match of {
+fn anchor(s: &State, of: &Of, entry: &Entry) -> (&'static str, String, String) {
+    match of {
         Of::Playlist(..) => (
             "playlist-menu",
             s.tr("Playlist menu"),
@@ -290,10 +292,20 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
             (
                 "sidebar-menu",
                 label,
-                sidebar::row_key(sidebar_list(s), &entry),
+                sidebar::row_key(sidebar_list(s), entry),
             )
         }
-    };
+    }
+}
+
+fn view(s: &State, menu: &Menu) -> Option<El> {
+    use Pick::*;
+    let of = &menu.of;
+    let entry = of.entry(s)?;
+    let pin = pinned(s, entry.kind, &entry.id);
+    let look = &s.look;
+    let t = &s.theme;
+    let (key, label, trigger) = anchor(s, of, &entry);
     // Keep room for Copy even before the songs arrive. Album ratings can be
     // longer in translation, especially the two “Not for me” commands.
     let ratings = match of {
@@ -336,16 +348,11 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
         let corner = if entry.kind == Kind::Artist { 20. } else { 4. };
         entry_art(s, &entry, 40., corner)
     };
-    let by = if entry.subtitle.is_empty() {
-        &entry.by
-    } else {
-        &entry.subtitle
-    };
     let nameless = entry.title.is_empty();
     let head = if nameless {
         menu::about(s, picture, &label, "")
     } else {
-        menu::about(s, picture, &entry.title, by)
+        menu::about(s, picture, &entry.title, entry.credit())
     };
 
     let action = |pick, key: &str, name: &str, icon: Icon| {
@@ -402,6 +409,16 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
     let mut start = ratings;
     let mut queue = Vec::new();
     let mut place = Vec::new();
+    let shared = |(_, name, icon, pick)| {
+        let key = match pick {
+            CardAction::Radio => "radio",
+            CardAction::Next => "next",
+            CardAction::Enqueue => "queue",
+            CardAction::Copy => "link",
+            CardAction::Block(_) => "block",
+        };
+        action(Card(pick), key, &tr(name), icon)
+    };
     if !matches!(of, Of::Album(_)) && player && !nameless {
         if songs && !beside[0] {
             start.push(action(Play, "play", &tr("Play"), Icon::Play));
@@ -409,12 +426,14 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
         if songs && !beside[1] {
             start.push(action(Shuffle, "shuffle", &tr("Shuffle"), Icon::Shuffle));
         }
-        if playlist && songs && !podcast && !matches!(of, Of::Liked(_)) {
-            start.push(action(Radio, "radio", &tr("Start radio"), Icon::Radio));
-        }
-        if playlist && shows {
-            queue.push(action(Next, "next", &tr("Play next"), Icon::Next));
-            queue.push(action(Enqueue, "queue", &tr("Add to queue"), Icon::Queue));
+        let radio = entry.kind == Kind::Artist
+            || playlist && songs && !podcast && !matches!(of, Of::Liked(_));
+        for choice in CardAction::playback(radio) {
+            if choice.3 == CardAction::Radio {
+                start.push(shared(choice));
+            } else if shows {
+                queue.push(shared(choice));
+            }
         }
     }
     if !playlist && !of.page() {
@@ -426,7 +445,7 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
         start.push(action(Open, "open", &go, Icon::Open));
     }
     if matches!(of, Of::Liked(_) | Of::Album(_)) || playlist && !account_playlist(&entry.id) {
-        place.push(action(Copy, "link", &tr("Copy link"), Icon::Open));
+        place.push(shared(CardAction::LINK));
     }
     if !matches!(of, Of::Liked(_)) && !podcast && !nameless && shows {
         place.push(action(Add, "add", &tr("Add to playlist"), Icon::Plus));
@@ -456,6 +475,10 @@ fn view(s: &State, menu: &Menu) -> Option<El> {
                 stopped(row, tr("Waiting for your library to refresh."))
             });
         }
+    }
+
+    if !playlist && !of.page() {
+        place.extend(CardAction::links(s, &entry.item()).map(shared));
     }
 
     let now = of.ends(s, &entry);
@@ -525,8 +548,8 @@ fn act(s: &mut State, tx: &mut Tx, of: &Of, entry: Entry, pick: Pick, keys: bool
     // What a page shows is there already, and in the order that it shows.
     if let Of::Playlist(origin, true) = of {
         let bulk = match pick {
-            Next => Some(playlists::Bulk::Next),
-            Enqueue => Some(playlists::Bulk::Queue),
+            Card(CardAction::Next) => Some(playlists::Bulk::Next),
+            Card(CardAction::Enqueue) => Some(playlists::Bulk::Queue),
             Add => Some(playlists::Bulk::Add),
             _ => None,
         };
@@ -568,10 +591,7 @@ fn act(s: &mut State, tx: &mut Tx, of: &Of, entry: Entry, pick: Pick, keys: bool
                 playlists::copy::ask(s, tx, source, list, (None, false));
             }
         }
-        Copy if entry.kind == Kind::Album => {
-            menus::copy_link(s, tx, &Link::Album(AlbumId(entry.id)));
-        }
-        Radio | Next | Enqueue | Copy => playlist_action(s, tx, &entry, pick),
+        Card(action) => item_action(s, tx, &entry, action),
         Rename | Delete => playlists::sidebar_edit(s, &entry.id, pick == Delete),
         Save => {
             let item = s.home.shortcuts.card_of(&entry);
@@ -602,17 +622,28 @@ fn act(s: &mut State, tx: &mut Tx, of: &Of, entry: Entry, pick: Pick, keys: bool
     }
 }
 
-pub(super) fn playlist_action(s: &mut State, tx: &mut Tx, entry: &Entry, pick: Pick) {
-    let Place::Playlist(id) = entry.place() else {
-        return;
-    };
+pub(super) fn item_action(s: &mut State, tx: &mut Tx, entry: &Entry, pick: CardAction) {
     let source = s.source();
-    let liked = id.0 == "LM";
     if !same_source(s, &source) || crate::account::pending(s) {
         return;
     }
+    if entry.kind != Kind::Playlist {
+        return pick.apply(s, tx, &entry.item(), source);
+    }
+    playlist_action(s, tx, entry, pick, source);
+}
+
+fn playlist_action(
+    s: &mut State,
+    tx: &mut Tx,
+    entry: &Entry,
+    pick: CardAction,
+    source: Arc<Source>,
+) {
+    let id = PlaylistId(entry.id.clone());
+    let liked = id.0 == "LM";
     // A link needs only the id, also before the page has said its name.
-    if pick == Pick::Copy {
+    if pick == CardAction::Copy {
         if liked || !id.0.is_empty() && !account_playlist(&id.0) {
             menus::copy_link(s, tx, &Link::Playlist(id));
         }
@@ -626,7 +657,7 @@ pub(super) fn playlist_action(s: &mut State, tx: &mut Tx, entry: &Entry, pick: P
         return;
     }
     let catalog = &s.transport.catalog;
-    if pick == Pick::Radio {
+    if pick == CardAction::Radio {
         if liked || podcast_playlist(&id.0) {
             return;
         }
@@ -667,7 +698,7 @@ pub(super) fn playlist_action(s: &mut State, tx: &mut Tx, entry: &Entry, pick: P
         );
         return;
     }
-    if !matches!(pick, Pick::Next | Pick::Enqueue) {
+    if !matches!(pick, CardAction::Next | CardAction::Enqueue) {
         return;
     }
     let queue = catalog.play_id();
@@ -700,7 +731,7 @@ pub(super) fn playlist_action(s: &mut State, tx: &mut Tx, entry: &Entry, pick: P
                         s.tell(message.glyph(Glyph::Note));
                         return;
                     }
-                    let action = if pick == Pick::Next {
+                    let action = if pick == CardAction::Next {
                         QueueAction::PlayNextAll(p.tracks)
                     } else {
                         QueueAction::Enqueue(p.tracks)

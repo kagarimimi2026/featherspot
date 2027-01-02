@@ -420,10 +420,10 @@ fn press(s: &mut State, generation: u64, action: Action, id: Option<String>) {
     }
     let post = s.post();
     let d = &mut s.queue.comments;
-    let c = &mut d.compose;
-    if d.pending.is_some() || d.cooldown.is_some_and(|at| at > Instant::now()) {
+    if d.waiting() {
         return;
     }
+    let c = &mut d.compose;
     let Some(t) = d.thread.as_mut() else { return };
     if t.failed.is_some() {
         return;
@@ -594,6 +594,7 @@ fn finish(s: &mut State, valid: &Arc<AtomicBool>, result: Outcome, created: Opti
                 t.removed.push_back(id.clone());
                 t.posted.retain(|id| !deleted.contains(id));
                 t.expanded.retain(|id| !deleted.contains(id));
+                t.limited.retain(|id| !deleted.contains(id));
                 t.long.retain(|id| !deleted.contains(id));
                 d.generation = d.generation.wrapping_add(1);
             }
@@ -814,8 +815,8 @@ pub(super) fn composer(s: &State, t: &Thread, page: &Page, narrow: bool) -> El {
                         None,
                     )
                     .on_press(move |s: &mut State| {
-                        if current(s, generation) && !cfg!(feature = "probe") {
-                            let _ = featherplay_platform::open::url("https://www.youtube.com/");
+                        if current(s, generation) {
+                            crate::preferences::open_link(s, "https://www.youtube.com/");
                         }
                     }),
                 );
@@ -987,6 +988,13 @@ pub(super) fn rest(s: &State, actor: Option<&Actor>) -> El {
         .child(face)
         .child(add)
 }
+
+fn read_error(s: &State, t: &Thread) -> Option<String> {
+    t.failed
+        .as_ref()
+        .map(|(_, reason)| super::view::failure(s, *reason))
+}
+
 pub(super) fn editor(s: &State, t: &Thread, page: &Page, at: Option<usize>) -> El {
     let c = &s.queue.comments.compose;
     let generation = s.queue.comments.generation;
@@ -1061,14 +1069,15 @@ pub(super) fn editor(s: &State, t: &Thread, page: &Page, at: Option<usize>) -> E
         } else {
             String::new()
         };
-        let can_send = !other && draft.matches(page) && !page.paused && t.failed.is_none();
+        let can_send = !other && draft.matches(page) && !page.paused;
+        let failed = read_error(s, t);
         let submitting = c.sending.as_ref().is_some_and(|send| send.key == key);
         let length_warning = (draft.edit.text.encode_utf16().count() > 10000)
             .then(|| tr!("Shorten your comment to 10,000 characters."));
         let unchanged = draft.edit.text == draft.original;
         let send = if submitting {
             Can::Busy
-        } else if let Some(why) = why.as_deref() {
+        } else if let Some(why) = why.as_deref().or(failed.as_deref()) {
             Can::No(why)
         } else if let Some(reason) = length_warning {
             Can::No(reason)
@@ -1076,13 +1085,7 @@ pub(super) fn editor(s: &State, t: &Thread, page: &Page, at: Option<usize>) -> E
             Can::No(tr!("Write something before sending."))
         } else if unchanged {
             Can::No(tr!("Make a change before saving."))
-        } else if c.busy()
-            || s.queue.comments.pending.is_some()
-            || s.queue
-                .comments
-                .cooldown
-                .is_some_and(|at| at > Instant::now())
-        {
+        } else if c.busy() || s.queue.comments.waiting() {
             Can::No(tr!("Please wait before trying again."))
         } else {
             Can::Yes
@@ -1284,7 +1287,8 @@ pub(super) fn editor(s: &State, t: &Thread, page: &Page, at: Option<usize>) -> E
     }
 }
 
-pub(super) fn actions(s: &State, page: &Page, r: &Comment, n: usize, generation: u64) -> El {
+pub(super) fn actions(s: &State, t: &Thread, page: &Page, n: usize, generation: u64) -> El {
+    let r = &page.rows[n];
     let c = &s.queue.comments.compose;
     let vote = c
         .sending
@@ -1321,10 +1325,13 @@ pub(super) fn actions(s: &State, page: &Page, r: &Comment, n: usize, generation:
         ),
     };
     let why = comment_hold(s).map(|id| s.tr(id));
-    let can = why.as_deref().map_or(Can::Yes, Can::No);
+    let failed = read_error(s, t);
+    let cooling = s.queue.comments.cooling();
+    let waiting = cooling.then(|| tr!("Please wait before trying again."));
+    let blocked = why.as_deref().or(failed.as_deref()).or(waiting);
+    let can = blocked.map_or(Can::Yes, Can::No);
     for up in [true, false] {
-        // Keep the same button through Sending and the change to Remove.
-        // Only the picture and name anticipate the server's answer.
+        // Keep the button in place. Only its picture and name anticipate the answer.
         let (action, ..) = choice(up, r.vote);
         let (_, label, glyph, on) = choice(up, vote);
         let count = if !up {
@@ -1345,9 +1352,9 @@ pub(super) fn actions(s: &State, page: &Page, r: &Comment, n: usize, generation:
             } else {
                 icon(s, Say::new(&key, &name).can(can), glyph, on)
             };
-            if c.busy() {
+            if c.busy() || s.queue.comments.pending.is_some() {
                 button.aria_disabled(true).busy(true)
-            } else if why.is_some() {
+            } else if blocked.is_some() {
                 button
             } else {
                 let id = r.id.clone();
@@ -1379,6 +1386,7 @@ pub(super) fn actions(s: &State, page: &Page, r: &Comment, n: usize, generation:
     if !page.paused && actor(page).is_some_and(|a| r.allows(a, Action::Reply)) {
         let id = r.id.clone();
         let label = s.tr(/* tr */ "Reply");
+        let can = why.as_deref().map_or(Can::Yes, Can::No);
         let reply = action(s, Say::new(&format!("comment-reply-{n}"), &label).can(can));
         line = line.child(
             motion::rests(reply, why.is_some(), 0., s.wheel.reduced.get())
@@ -1408,9 +1416,8 @@ fn like(s: &State, say: Option<Say<'_>>, on: On, count: &str) -> El {
     let counted = !matches!(count, "" | "0");
     let live = say.is_some_and(|say| say.live());
     let mut base = if let Some(say) = say {
-        let base = parts::target(&s.look, say, true)
-            .checked(lit)
-            .help(say.name);
+        let base = parts::target(&s.look, say, true).checked(lit);
+        let base = parts::told(&s.look, base, say);
         match say.can {
             Can::Yes if !counted => parts::felt(base, 0.96).no_focus_ring().child(
                 rune::el()
@@ -1421,7 +1428,7 @@ fn like(s: &State, say: Option<Say<'_>>, on: On, count: &str) -> El {
                     .focus_ring_for(say.key, 2., -2., s.look.ink),
             ),
             Can::Yes => parts::felt(base, 0.96).hover_fill(s.look.hover),
-            Can::No(why) => base.help_row(why).opacity(0.42),
+            Can::No(_) => base.opacity(0.42),
             Can::Busy => base,
         }
     } else {

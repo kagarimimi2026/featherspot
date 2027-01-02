@@ -23,7 +23,7 @@ pub(crate) enum DropAt {
     Outside,
 }
 
-fn manual(s: &State, place: Place) -> bool {
+pub(super) fn manual(s: &State, place: Place) -> bool {
     place == Place::Sidebar || s.browse.manual_folders()
 }
 

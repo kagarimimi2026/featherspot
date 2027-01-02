@@ -25,6 +25,8 @@ pub enum MediaEvent {
 /// The current track and playback state, as the media controls show them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaState {
+    /// Distinguishes two copies of the same song even before their details arrive.
+    pub entry: Option<featherplay_core::queue::EntryId>,
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
@@ -35,4 +37,14 @@ pub struct MediaState {
     pub position: Duration,
     /// The playback speed: the position advances this much per second (1.0 is normal).
     pub speed: f32,
+}
+
+impl MediaState {
+    pub(crate) fn same_metadata(&self, next: &Self) -> bool {
+        self.title == next.title
+            && self.artist == next.artist
+            && self.album == next.album
+            && self.art_url == next.art_url
+            && self.duration == next.duration
+    }
 }

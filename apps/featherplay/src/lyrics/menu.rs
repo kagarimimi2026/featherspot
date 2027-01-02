@@ -313,58 +313,59 @@ fn looks(s: &State) -> El {
     let look = &s.look;
     let ready = s.lyrics.karaoke_ready();
     let words = super::showing(s);
-    let why = s.tr("Needs synced lyrics");
     let bar =
         |x: f32, y: f32, w: f32, h: f32, c| el().absolute(x, y).size(w, h).radius(h * 0.5).fill(c);
     let sleeve =
         |x: f32, y: f32, side: f32, c| el().absolute(x, y).size(side, side).radius(2.5).fill(c);
-    let choice =
-        |key: &'static str, name: &'static str, on: bool, can: bool, act: fn(&mut State)| {
-            let live = can;
-            let can = if can { Can::Yes } else { Can::No(&why) };
-            let c = if live {
-                navigation::ink(look, on)
-            } else {
-                look.ink3
-            };
-            let picture = el().size(44., 26.);
-            let picture = match key {
-                "lyrics-look-both" => picture
-                    .child(sleeve(1., 5., 16., c))
-                    .child(bar(23., 7., 16., 2.2, c))
-                    .child(bar(23., 12., 20., 2.2, c))
-                    .child(bar(23., 17., 12., 2.2, c)),
-                "lyrics-look-alone" => picture
-                    .child(bar(10., 5., 24., 2.8, c))
-                    .child(bar(6., 12., 32., 2.8, c))
-                    .child(bar(13., 19., 18., 2.8, c)),
-                _ => picture.child(sleeve(11., 2., 22., c)),
-            };
-            let name = s.tr(name);
-            let base = parts::target(look, Say::new(key, &name).can(can), false)
-                .role("menuitemradio")
-                .checked(on)
-                .focus_selected(on)
-                .grow(1.)
-                .h(64.);
-            let base = tabs::surface(
-                look,
-                base,
-                &name,
-                on,
-                tabs::Kind::Compact,
-                s.wheel.reduced.get(),
-                live,
-            );
-            let base = base.child(
-                col()
-                    .center()
-                    .gap(7.)
-                    .child(picture)
-                    .child(parts::say(&name, Type::Label, c).help_when_truncated(&name)),
-            );
-            if live { base.on_press(act) } else { base }
+    let choice = |key: &str,
+                  name: &'static str,
+                  on: bool,
+                  reason: Option<&'static str>,
+                  act: fn(&mut State)| {
+        let why = reason.map(|text| s.tr(text));
+        let live = why.is_none();
+        let can = why.as_deref().map_or(Can::Yes, Can::No);
+        let c = if live {
+            navigation::ink(look, on)
+        } else {
+            look.ink3
         };
+        let picture = el().size(44., 26.);
+        let picture = match key {
+            "lyrics-look-both" => picture
+                .child(sleeve(1., 5., 16., c))
+                .child(bar(23., 7., 16., 2.2, c))
+                .child(bar(23., 12., 20., 2.2, c))
+                .child(bar(23., 17., 12., 2.2, c)),
+            "lyrics-look-alone" => picture
+                .child(bar(10., 5., 24., 2.8, c))
+                .child(bar(6., 12., 32., 2.8, c))
+                .child(bar(13., 19., 18., 2.8, c)),
+            _ => picture.child(sleeve(11., 2., 22., c)),
+        };
+        let name = s.tr(name);
+        let base = parts::target(look, Say::new(key, &name).can(can), false)
+            .role("menuitemradio")
+            .checked(on)
+            .focus_selected(on)
+            .grow(1.)
+            .h(64.);
+        let base = tabs::surface(
+            look,
+            base,
+            &name,
+            on,
+            tabs::Kind::Compact,
+            s.wheel.reduced.get(),
+            live,
+        );
+        let caption = parts::say(&name, Type::Label, c);
+        let (base, caption) = match why {
+            Some(why) => (base.help(s.theme.tooltip(&name)).help_row(&*why), caption),
+            None => (base.on_press(act), caption.help_when_truncated(&name)),
+        };
+        base.child(col().center().gap(7.).child(picture).child(caption))
+    };
     let alone = words && s.lyrics.karaoke;
     row()
         .focus_group()
@@ -378,27 +379,30 @@ fn looks(s: &State) -> El {
             "lyrics-look-both",
             /* tr */ "Cover and words",
             words && !alone,
-            true,
+            super::none(s).then(super::missing),
             |s| set_look(s, true, false),
         ))
         .child(choice(
             "lyrics-look-alone",
             /* tr */ "Words alone",
             alone,
-            ready,
+            (!ready).then_some(/* tr */ "Needs synced lyrics"),
             |s| set_look(s, true, true),
         ))
         .child(choice(
             "lyrics-look-cover",
             /* tr */ "Cover",
             !words,
-            true,
+            None,
             |s| set_look(s, false, false),
         ))
 }
 
 pub(super) fn set_look(s: &mut State, words: bool, alone: bool) {
     s.lyrics.karaoke = alone;
+    if words && super::status(s) == super::Match::Failed {
+        return super::toggle(s);
+    }
     let page = if words {
         Page::Lyrics
     } else {
@@ -422,7 +426,7 @@ fn sizes(s: &State) -> El {
             .size(32., 28.)
             .radius(14.)
             .hover(look.hover)
-            .help(&*label);
+            .help(s.theme.tooltip(&label));
         let base = if on { base.fill(look.solid) } else { base };
         base.child(parts::say(short, Type::Button, ink))
             .on_press(move |s: &mut State| change(s, Change::LyricsSize(size)))
@@ -839,4 +843,64 @@ pub(crate) fn chooser(s: &State, (w, h): (f32, f32)) -> Vec<El> {
     let dialog = dialog.modal(true, |s: &mut State| s.lyrics.picker.close());
     let layer = crate::chrome::below(layer, dialog.hit(), 0.);
     motion::over(layer, s.wheel.reduced.get())
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn plain_lines_offer_copy_without_seeking() {
+    use super::{Sheet, install, regressions::line_key};
+    use std::sync::Arc;
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-lyrics", true).unwrap();
+    s.settings.nowplaying_side_open = false;
+    let mut plain = Sheet::default();
+    plain.plain.push("Untimed".into());
+    install(&mut s, Arc::new(plain), true);
+    let mut rt = crate::probe::reduced(s, (1100., 760.));
+    let line = line_key(&rt).unwrap();
+    let (x, y) = rt.find(&line).unwrap();
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(0.01);
+    assert!(rt.find("line-copy").is_some());
+    assert!(rt.find("line-copy-all").is_some());
+    assert!(rt.find("line-play").is_none());
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn cover_and_words_explains_a_miss_and_retries_a_failure() {
+    use super::regressions::{arrive, more_open, wait_lines};
+    use super::{Sheet, destination, install, showing};
+    use std::sync::Arc;
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let both_key = "lyrics-look-both";
+    let mut rt = more_open((1100., 760.));
+    rt.update(|s, _| {
+        s.settings.tooltips = false;
+        s.update_theme();
+        install(s, Arc::new(Sheet::default()), true);
+    });
+    arrive(&mut rt);
+    let tree = rt.accessibility_tree();
+    let mut nodes = tree.nodes.iter();
+    let (_, both) = nodes
+        .find(|(_, n)| n.author_id() == Some(both_key))
+        .unwrap();
+    assert!(both.is_disabled());
+    assert_eq!(both.description(), Some("No lyrics for this song"));
+    let tile = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(both_key))
+        .unwrap();
+    assert_eq!(tile.help.as_deref(), Some("No lyrics for this song"));
+    rt.click(both_key);
+    assert_eq!(destination(&rt.state), Page::Lyrics);
+    rt.update(|s, _| install(s, Arc::new(Sheet::failed()), true));
+    arrive(&mut rt);
+    rt.click(both_key);
+    wait_lines(&mut rt);
+    assert!(showing(&rt.state));
 }

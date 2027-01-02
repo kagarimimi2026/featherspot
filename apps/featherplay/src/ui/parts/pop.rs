@@ -51,8 +51,8 @@ pub(crate) struct Presses {
     run: Cell<u64>,
     /// The run that brought what a menu shows now. A key has none.
     brought: Cell<Option<u64>>,
-    /// What the button was for that the last one went down on.
-    aimed: Cell<Option<u64>>,
+    /// Targets at the start of the previous and current presses.
+    aimed: Cell<[Option<u64>; 2]>,
     /// Input waits for the news of this frame to be taken.
     waits: Cell<bool>,
     /// The buttons as that news found them. It is for the input of this frame only.
@@ -214,20 +214,32 @@ pub(crate) fn after_news(s: &State) {
 /// A button or a row that can come to be for something else while the pointer is down on it,
 /// such as the place of the next song. The press is for what it was for when it began, or for
 /// nothing. A key acts at once, and the focus stays on the place.
-pub(crate) trait Aimed {
-    fn on_aimed_press<T: Hash>(
-        self,
-        what: impl Fn(&State) -> T + 'static,
-        act: impl Fn(&mut State, &mut Tx) + 'static,
-    ) -> El;
-}
-
-impl Aimed for El {
+pub(crate) trait Aimed: Sized {
     fn on_aimed_press<T: Hash>(
         self,
         what: impl Fn(&State) -> T + 'static,
         act: impl Fn(&mut State, &mut Tx) + 'static,
     ) -> El {
+        let (el, aimed) = self.aim(what);
+        el.on_press(move |s: &mut State, tx: &mut Tx| {
+            if aimed(s, tx, false) {
+                act(s, tx);
+            }
+        })
+    }
+
+    /// A row with separate click and double-click handlers shares one target.
+    fn aim<T: Hash>(
+        self,
+        what: impl Fn(&State) -> T + 'static,
+    ) -> (El, impl Fn(&State, &Tx, bool) -> bool + Clone + 'static);
+}
+
+impl Aimed for El {
+    fn aim<T: Hash>(
+        self,
+        what: impl Fn(&State) -> T + 'static,
+    ) -> (El, impl Fn(&State, &Tx, bool) -> bool + Clone + 'static) {
         let what: Rc<What> = Rc::new(move |s| {
             let mut hash = DefaultHasher::new();
             what(s).hash(&mut hash);
@@ -245,7 +257,7 @@ impl Aimed for El {
         }
         let begins = what.clone();
         // Others may want to know of the same press, such as what reads a page ahead.
-        self.chain_on_pressing_change_handler(BoolHandler::new(
+        let el = self.chain_on_pressing_change_handler(BoolHandler::new(
             move |s: &mut State, pressed, tx: &mut Tx| {
                 tx.live_only();
                 if pressed {
@@ -253,14 +265,15 @@ impl Aimed for El {
                     let before = s.presses.before.borrow();
                     let before = key.as_ref().and_then(|key| before.get(key));
                     let aimed = before.map_or(now, |button| button.pressed(s, now));
-                    s.presses.aimed.set(Some(aimed));
+                    let targets = &s.presses.aimed;
+                    targets.set([targets.get()[1], Some(aimed)]);
                 }
             },
-        ))
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            if tx.press_point().is_none() || s.presses.aimed.get() == Some(what(s)) {
-                act(s, tx);
-            }
+        ));
+        (el, move |s: &State, tx: &Tx, double: bool| {
+            let [previous, current] = s.presses.aimed.get();
+            tx.press_point().is_none()
+                || current == Some(what(s)) && (!double || previous == current)
         })
     }
 }

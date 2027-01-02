@@ -302,7 +302,9 @@ fn play_on_respects_discovery_and_distinguishes_speakers_with_the_same_name() {
     let sent = actions(&mut rt, |rt| press(rt, Key::Enter));
     assert!(sent.is_empty(), "{sent:?}");
     assert!(rt.find_by_role("dialog", &label).is_ok());
-    assert!(rt.find_all_by_role("menuitemradio", "Kitchen").is_empty());
+    // Discovery is off: only the speaker that plays is listed.
+    assert_eq!(rt.find_all_by_role("menuitemradio", "Kitchen").len(), 1);
+    assert!(rt.find("play-speaker-uuid:two").is_some());
     press(&mut rt, Key::Escape);
     assert!(rt.find("bar-popup").is_none());
     assert_eq!(rt.presented_focus_key(), Some("word-out"));
@@ -812,6 +814,10 @@ fn window_shortcuts_list_includes_sizing_playlist_and_escape_keys_at_maximum_zoo
         "Alt+Home / End",
         &rt.state.tr("Esc"),
     ] {
+        #[cfg(target_os = "macos")]
+        let binding = binding.replace("Ctrl+", "⌘ ");
+        #[cfg(target_os = "macos")]
+        let binding = binding.as_str();
         assert!(
             elements.iter().any(|e| e.path.contains("/shortcut-list/")
                 && e.text.as_deref() == Some(binding)
@@ -896,6 +902,10 @@ fn desktop_lyrics_shortcut_matches_help_and_only_toggles_once() {
         press(&mut rt, command('/'));
         let elements = rt.elements();
         for binding in ["Ctrl+Shift+L", "Ctrl+L", "Ctrl+= / + / - / 0"] {
+            #[cfg(target_os = "macos")]
+            let binding = binding.replace("Ctrl+", "⌘ ");
+            #[cfg(target_os = "macos")]
+            let binding = binding.as_str();
             let listed = elements.iter().any(|e| e.text.as_deref() == Some(binding));
             assert_eq!(listed, offered, "{binding}");
         }

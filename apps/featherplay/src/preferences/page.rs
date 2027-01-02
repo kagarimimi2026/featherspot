@@ -768,7 +768,9 @@ fn setting_row(
         "Settings file" if of.text.is_some() && f.col < 560. => f.col,
         _ => 200.,
     };
-    let said = of.text.unwrap_or_else(|| s.tr(e.text));
+    let said = of
+        .text
+        .unwrap_or_else(|| parts::keys::shortcut(s.tr(e.text)).into_owned());
     let mark = found.map(|found| found.needle);
     let ink = if f.needs.is_some() {
         look.ink2
@@ -1071,7 +1073,7 @@ fn find(f: &Form<'_>, section: &'static Section, needle: &Query) -> Rows {
     let title = s.tr(section.name);
     let whole = needle.matches(&[&title]);
     let hit = |e: &'static Entry, label: &str, group: &str| {
-        let said = s.tr(e.text);
+        let said = parts::keys::shortcut(s.tr(e.text)).into_owned();
         let more = s.tr(e.more);
         // A query can span the heading, the explanation and a choice.
         // Only ask the control for its choices if the words alone miss.

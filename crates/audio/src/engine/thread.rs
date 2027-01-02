@@ -18,6 +18,8 @@ use crate::head::{self, HeadCache};
 use crate::voice::{self, Controls, DECLICK, Fade, VoiceShared};
 use crate::{AudioEvent, StreamSource};
 
+#[cfg(test)]
+mod output_tests;
 mod wake;
 
 /// How long the ring must stay empty before `Buffering(true)` goes out. Shorter gaps (a seek
@@ -405,9 +407,7 @@ impl Engine {
             Msg::DefaultChecked(generation, identity) => {
                 self.checking_default = false;
                 if generation == self.sink_gen {
-                    let (key, name) = identity
-                        .unwrap_or_else(|| (String::new(), "Default Audio Device".to_owned()));
-                    self.default_changed(key, name);
+                    self.default_changed(identity);
                 }
             }
             #[cfg(any(test, feature = "test-support"))]
@@ -416,19 +416,11 @@ impl Engine {
                     self.output_lost(false);
                 }
             }
-            Msg::SetDevice(name) => match self.open_output(name) {
-                Ok(()) => {}
-                Err(OpenError::NoDevice) => {
-                    self.controls.paused.store(true, Ordering::SeqCst);
-                    if self.sink.is_none() {
-                        self.controls.bus.clear_local_output(false);
-                        self.publish_active_output(crate::ActiveOutput::None);
-                    }
-                    self.emit(AudioEvent::NoDevice);
+            Msg::SetDevice(name) => {
+                if let Err(e) = self.open_output(name) {
+                    self.output_failed(e);
                 }
-                // The old output, if any, is still there; the app pauses and says so.
-                Err(e) => self.emit(AudioEvent::OutputFailed(e.to_string())),
-            },
+            }
             Msg::Remote { out, lost } => {
                 self.remote = out;
                 // The old output's mix is let go of before the new one opens.
@@ -438,13 +430,7 @@ impl Engine {
                     return;
                 }
                 if let Err(e) = self.open_output(self.device.clone()) {
-                    self.controls.paused.store(true, Ordering::SeqCst);
-                    self.controls.bus.clear_local_output(false);
-                    self.publish_active_output(crate::ActiveOutput::None);
-                    self.emit(match e {
-                        OpenError::NoDevice => AudioEvent::NoDevice,
-                        _ => AudioEvent::OutputFailed(e.to_string()),
-                    });
+                    self.output_failed(e);
                 }
             }
             // Not known yet whether the output was unplugged: nothing plays on the new one. The
@@ -464,24 +450,16 @@ impl Engine {
                 if started {
                     return;
                 }
-                match self.open_output(self.device.clone()) {
-                    Ok(()) => {}
-                    Err(OpenError::NoDevice) => {
-                        // Nothing to hear it on, so it doesn't play on silently.
-                        self.controls.paused.store(true, Ordering::SeqCst);
-                        self.emit(AudioEvent::NoDevice);
-                    }
-                    Err(e) => {
-                        // A new one wouldn't open: the old one, late, is better than none.
-                        let resumed = reopen
-                            && self
-                                .sink
-                                .as_mut()
-                                .is_some_and(|s| s.set_playing(true).is_ok());
-                        if !resumed {
-                            self.controls.paused.store(true, Ordering::SeqCst);
-                            self.emit(AudioEvent::OutputFailed(e.to_string()));
-                        }
+                if let Err(e) = self.open_output(self.device.clone()) {
+                    // A new one wouldn't open: the old one, late, is better than none.
+                    let resumed = reopen
+                        && matches!(e, OpenError::Failed(_))
+                        && self
+                            .sink
+                            .as_mut()
+                            .is_some_and(|s| s.set_playing(true).is_ok());
+                    if !resumed {
+                        self.output_failed(e);
                     }
                 }
             }
@@ -648,12 +626,34 @@ impl Engine {
         }
     }
 
+    fn output_failed(&mut self, error: OpenError) {
+        let unavailable = self
+            .sink
+            .as_ref()
+            .is_none_or(|s| s.unavailable(&self.controls));
+        if unavailable || matches!(error, OpenError::NoDevice) {
+            self.controls.paused.store(true, Ordering::SeqCst);
+        }
+        if unavailable {
+            self.sink = None;
+            self.no_output();
+        }
+        self.emit(match error {
+            OpenError::NoDevice => AudioEvent::NoDevice,
+            OpenError::Failed(message) => AudioEvent::OutputFailed(message),
+        });
+    }
+
+    // Automatic retries have stopped. The next play or device choice starts fresh.
+    fn no_output(&mut self) {
+        self.quick_losses = 0;
+        self.controls.bus.clear_local_output(false);
+        self.publish_active_output(crate::ActiveOutput::None);
+    }
+
     fn refresh_output(&mut self) {
         let Some(sink) = &self.sink else { return };
-        let crate::ActiveOutput::Local { fallback, .. } = sink.active_output() else {
-            return;
-        };
-        if self.device.is_some() && !fallback {
+        if !sink.follows_default {
             return;
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -664,9 +664,7 @@ impl Engine {
                 .lock_or_recover()
                 .as_ref()
                 .map(|outputs| outputs.default.clone());
-            if let Some((key, name)) = identity {
-                self.default_changed(key, name);
-            }
+            self.default_changed(identity);
             return;
         }
         #[cfg(target_os = "linux")]
@@ -683,9 +681,7 @@ impl Engine {
         }
         #[cfg(not(target_os = "linux"))]
         if cfg!(target_os = "macos") {
-            let (key, name) = devices::current_default_identity()
-                .unwrap_or_else(|| (String::new(), "Default Audio Device".to_owned()));
-            self.default_changed(key, name);
+            self.default_changed(devices::current_default_identity());
         } else if let Some((key, _)) = devices::current_default_identity()
             && sink.active_output().local_key() != Some(key.as_str())
         {
@@ -693,8 +689,10 @@ impl Engine {
         }
     }
 
-    fn default_changed(&mut self, key: String, name: String) {
-        let Some(sink) = &mut self.sink else { return };
+    fn default_changed(&mut self, identity: Option<(String, String)>) {
+        let (Some(sink), Some((key, name))) = (&mut self.sink, identity) else {
+            return;
+        };
         if sink.update_local_identity(key.clone(), name) {
             let active = sink.active_output().clone();
             if let crate::ActiveOutput::Local { sample_rate, .. } = active {
@@ -760,8 +758,7 @@ impl Engine {
             }
         }
         if self.sink.is_none() {
-            self.controls.bus.clear_local_output(false);
-            self.publish_active_output(crate::ActiveOutput::None);
+            self.no_output();
         }
         self.tell_lost(AudioEvent::DeviceLost);
     }
@@ -984,7 +981,7 @@ impl Engine {
         }
         if self.fading.len() >= MAX_FADING {
             // Stopping ramps it out over a few ms.
-            self.fading.remove(0).shared.stop();
+            self.finish_fade(0);
         }
         for f in &self.fading {
             f.shared.fade_out_within(fade);
@@ -996,11 +993,8 @@ impl Engine {
     /// Stops the tracks fading out (each ramps out over a few ms), then starts a preload
     /// that waited for them.
     fn end_fades(&mut self) {
-        for v in self.fading.drain(..) {
-            v.shared.stop();
-        }
-        if let Some((src, episode)) = self.deferred_preload.take() {
-            self.preload(src, episode);
+        while !self.fading.is_empty() {
+            self.finish_fade(0);
         }
     }
 
@@ -1009,6 +1003,11 @@ impl Engine {
         let Some(i) = self.fading.iter().position(|v| v.shared.id == id) else {
             return false;
         };
+        self.finish_fade(i);
+        true
+    }
+
+    fn finish_fade(&mut self, i: usize) {
         let v = self.fading.remove(i);
         v.shared.stop();
         if v.prefetch {
@@ -1019,7 +1018,6 @@ impl Engine {
         {
             self.preload(src, episode);
         }
-        true
     }
 
     fn spawn_voice(&mut self, src: voice::Source) -> Voice {
@@ -1083,8 +1081,6 @@ impl Engine {
     /// current voice onto it.
     fn open_output(&mut self, name: Option<String>) -> Result<(), OpenError> {
         self.replace_output(name, &|_| true)?;
-        // After giving up, the next Play gets fresh attempts. Automatic retries
-        // go straight to replace_output and keep the count.
         #[cfg(target_os = "linux")]
         {
             self.quick_losses = 0;
@@ -1099,6 +1095,9 @@ impl Engine {
         name: Option<String>,
         resume: &dyn Fn(Option<&str>) -> bool,
     ) -> Result<bool, OpenError> {
+        // Settings keeps the choice even if the device can't open yet.
+        self.device = name;
+        let name = self.device.as_deref();
         let gen_ = self.sink_gen + 1;
         let tx = self.tx.clone();
         let on_error = move |e: devices::StreamError| {
@@ -1134,15 +1133,15 @@ impl Engine {
         let mut sink = match (&self.remote, &self.null) {
             (Some(out), _) => devices::open_remote(out, &self.controls),
             (None, Some(plugged)) if plugged.load(Ordering::SeqCst) => {
-                devices::open_null(name.as_deref(), &self.controls)
+                devices::open_null(name, &self.controls)
             }
             (None, Some(_)) => return Err(OpenError::NoDevice),
-            (None, None) => devices::open_output(name.as_deref(), on_error, &self.controls)?,
+            (None, None) => devices::open_output(name, on_error, &self.controls)?,
         };
         #[cfg(not(any(test, feature = "test-support")))]
         let mut sink = match &self.remote {
             Some(out) => devices::open_remote(out, &self.controls),
-            None => devices::open_output(name.as_deref(), on_error, &self.controls)?,
+            None => devices::open_output(name, on_error, &self.controls)?,
         };
         // The fading tracks' sources were on the old output.
         self.end_fades();
@@ -1158,7 +1157,6 @@ impl Engine {
         }
         self.sink_opened = Instant::now();
         self.sink = Some(sink);
-        self.device = name;
         match &active {
             crate::ActiveOutput::Local {
                 key, sample_rate, ..
@@ -1589,6 +1587,21 @@ mod carries_on_tests {
             next.position() > at,
             "the second song stayed silent at {at:?}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missing_default_reply_keeps_the_last_known_output() {
+        let mut engine = test_engine(Arc::new(Controls::new()));
+        engine.open_output(None).unwrap();
+        let generation = engine.sink_gen;
+        let headphones = ("usb".into(), "Headphones".into());
+        engine.handle(Msg::DefaultChecked(generation, Some(headphones)));
+        engine.checking_default = true;
+        engine.handle(Msg::DefaultChecked(generation, None));
+        let output = engine.sink.as_ref().unwrap().active_output();
+        assert_eq!(output.local_key(), Some("usb"));
+        assert!(!engine.checking_default);
     }
 
     #[cfg(target_os = "linux")]

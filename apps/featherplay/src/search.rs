@@ -20,7 +20,7 @@ use rune::{RetainedRegion, TextEdit, Tx};
 use tokio::task::JoinHandle;
 
 use crate::{Page, State, browse, preferences};
-use query::{Query, classify};
+use query::Query;
 #[cfg(test)]
 pub(crate) use view::field_colors;
 pub(crate) use view::{
@@ -174,7 +174,7 @@ impl Search {
     }
 
     fn remember(&mut self, query: &str) {
-        self.recent.retain(|q| !q.eq_ignore_ascii_case(query));
+        self.recent.retain(|q| !folded(q).eq(folded(query)));
         self.recent.insert(0, query.to_owned());
         self.recent.truncate(5);
     }
@@ -278,11 +278,13 @@ pub(crate) fn focus(s: &mut State, tx: &mut Tx) {
 }
 
 pub(crate) fn reset(s: &mut State) {
+    s.browse.podcast_search = false;
     s.search.new_session();
 }
 
 /// Back restores the submitted query. A different page releases the draft.
 pub(crate) fn page_changed(s: &mut State) {
+    s.browse.podcast_search = false;
     dismiss(s);
     s.search.edit = match s.page {
         Page::Search => TextEdit::new(browse::query(s).unwrap_or_default()),
@@ -294,7 +296,6 @@ pub(crate) fn dismiss(s: &mut State) -> bool {
     let search = &mut s.search;
     search.wants_play = false;
     let open = search.count() > 0;
-    s.browse.podcast_search = false;
     search.cancel();
     search.surface.reset();
     search.suggester.close();
@@ -330,7 +331,7 @@ fn edited(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
-    if s.search.edit.is_composing() || classify(text) != Query::Music {
+    if s.search.edit.is_composing() || query::classify(text) != Query::Music {
         dismiss(s);
         return;
     }
@@ -425,7 +426,7 @@ pub(crate) fn playlists_changed(s: &mut State) {
     }
 }
 
-/// The service puts an English kind before the byline. Translate only that
+/// The service puts the kind before the byline. Translate only that
 /// part at display time, also for recent picks saved in another language.
 pub(crate) fn result_subtitle(
     result: &featherplay_ytm::SuggestedResult,
@@ -434,19 +435,18 @@ pub(crate) fn result_subtitle(
     use featherplay_ytm::HomeItem;
 
     let text = result.subtitle.as_str();
-    let kind = text
-        .split_once('•')
-        .map_or(text, |(part, _)| part.trim_end());
+    let kind = result.kind();
     let label = match (&result.item, kind) {
         (HomeItem::Track(_), "Song") => tr!("Song"),
         (HomeItem::Track(_), "Video") => tr!("Video"),
         (HomeItem::Track(_), "Episode") => tr!("Episode"),
         (HomeItem::Playlist(_), "Podcast") => tr!("Podcast"),
-        (HomeItem::Album(_), "Album") => tr!("Album"),
-        (HomeItem::Album(_), "Single") => tr!("Single"),
+        (HomeItem::Album(a), "Album" | "Single") => {
+            crate::home::album_kind(a.single || kind == "Single")
+        }
         (HomeItem::Album(_), "EP") => tr!("EP"),
         (HomeItem::Artist(_), "Artist") => tr!("Artist"),
-        (HomeItem::Playlist(_), "Playlist") => tr!("Playlist"),
+        (HomeItem::Playlist(p), "Playlist") => crate::home::playlist_kind(&p.id.0),
         _ => return text.into(),
     };
     if label == kind {
@@ -529,7 +529,7 @@ fn play_first(s: &mut State, tx: &mut Tx) {
 
 fn request_first(s: &mut State, tx: &mut Tx) {
     let text = s.search.edit.text.trim();
-    if text.is_empty() || classify(text) != Query::Music {
+    if text.is_empty() || query::classify(text) != Query::Music {
         submit(s, tx);
         return;
     }
@@ -653,9 +653,10 @@ pub(crate) fn submit_query(s: &mut State, query: String, filter: SearchFilter) {
     if query.is_empty() {
         return;
     }
+    s.browse.podcast_search = false;
     dismiss(s);
     s.search.edit.clear();
-    match classify(&query) {
+    match query::classify(&query) {
         Query::Destination(Link::Episode(id)) => browse::open_episode(s, id),
         Query::Destination(Link::Album(id)) => browse::open_place(s, Place::Album(id)),
         Query::Destination(Link::Artist(id)) => browse::open_place(s, Place::Artist(id)),
@@ -680,6 +681,49 @@ pub(crate) fn submit_query(s: &mut State, query: String, filter: SearchFilter) {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "probe")]
+    #[test]
+    fn replacing_a_private_address_with_a_colon_title_restores_suggestions() {
+        use rune::{Key, KeyEvent, tooling::HeadlessScopeGuard};
+        let _scope = HeadlessScopeGuard::enter();
+        let s = crate::probe::start("home", true).unwrap();
+        let mut rt = crate::probe::reduced(s, (1100., 760.));
+        rt.update(focus);
+        rt.frame(0.);
+        rt.paste("vault:track:abc");
+        rt.frame(0.);
+        assert!(rt.state.search.requests.is_empty());
+        crate::probe::press(&mut rt, Key::Enter);
+        assert_ne!(rt.state.page, Page::Search);
+        rt.update(focus);
+        rt.frame(0.);
+        rt.paste("vault:track:abc");
+        rt.frame(0.);
+        crate::probe::press(
+            &mut rt,
+            KeyEvent {
+                key: Key::Command('a'),
+                mods: crate::probe::PRIMARY,
+            },
+        );
+        crate::probe::press(&mut rt, Key::Text("re:zero".into()));
+        assert!(!rt.state.search.requests.is_empty() || answered(&rt.state));
+        rt.update(|s, _| {
+            s.search.cancel();
+            let mut answer = SearchSuggestions::default();
+            answer.queries.push(QuerySuggestion {
+                text: "re:zero".into(),
+                typed: 7,
+                history: false,
+            });
+            show(s, answer);
+        });
+        assert_eq!(rt.state.search.count(), 1);
+        crate::probe::press(&mut rt, Key::Enter);
+        assert_eq!(browse::query(&rt.state), Some("re:zero"));
+        assert_eq!(rt.state.search.recent, ["re:zero"]);
+    }
+
     #[test]
     fn the_typed_query_comes_first_and_only_once() {
         let mut search = Search::default();
@@ -702,6 +746,9 @@ mod tests {
         search.step(true);
         assert_eq!(search.selected, Some(1));
         assert_eq!(search.shown.queries[0].text, "café music");
+        search.remember("café");
+        search.remember("CAFÉ");
+        assert_eq!(search.recent, ["CAFÉ"]);
         search.step(true);
         assert_eq!(search.selected, Some(0));
     }
@@ -736,6 +783,15 @@ mod tests {
         s.search.forget(0);
         assert_eq!(s.search.recent, ["Harbour radio"]);
         assert_eq!(s.search.shown.queries[0].text, "Harbour radio");
+
+        let tx = &mut Tx::default();
+        s.search.edit.paste("h");
+        edited(&mut s, tx);
+        s.search.edit.clear();
+        edited(&mut s, tx);
+        s.search.edit.paste("Harbour");
+        submit(&mut s, tx);
+        assert_eq!(browse::search_filter(&s), Some(SearchFilter::Podcasts));
     }
 
     #[cfg(feature = "probe")]

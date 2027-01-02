@@ -10,6 +10,37 @@ use crate::convert::{fixture, fixture_json};
 
 const DISCOGRAPHY: &str = "MPADUCRr1xG_2WIDs18a6cIiCxeA";
 
+#[test]
+fn translated_show_orders_keep_the_same_reload_targets() {
+    let mut page = fixture_json("podcast_show");
+    let id = featherplay_core::model::PlaylistId("MPSPPLLIpuogIsAZQ".into());
+    let read = |p: &Value| {
+        convert::playlist_first(&p.to_string(), &id)
+            .unwrap()
+            .0
+            .show_order
+    };
+    let original = read(&page).unwrap();
+    let path = "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/header/chipCloudRenderer/chips/0/chipCloudChipRenderer";
+    let chip = page.pointer_mut(path).unwrap();
+    let items = chip
+        .pointer_mut("/navigationEndpoint/openPopupAction/popup/menuPopupRenderer/items")
+        .unwrap()
+        .as_array_mut()
+        .unwrap();
+    for (row, label) in items
+        .iter_mut()
+        .zip(["Recentes", "Antigos", "Populares", "Padrão"])
+    {
+        row["menuNavigationItemRenderer"]["text"]["simpleText"] = serde_json::json!(label);
+    }
+    items.reverse();
+    chip["text"]["runs"][0]["text"] = serde_json::json!("Recentes");
+    assert_eq!(read(&page).as_ref(), Some(&original));
+    page.pointer_mut(path).unwrap()["text"]["runs"][0]["text"] = serde_json::json!("Populares");
+    assert!(read(&page).is_none());
+}
+
 fn page(params: &str) -> BrowseRef {
     BrowseRef {
         id: DISCOGRAPHY.into(),

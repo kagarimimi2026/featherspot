@@ -98,9 +98,7 @@ impl YtMusic {
         at: Option<&PlaylistRest>,
         mut songs: Option<SongIds>,
     ) -> Result<(LikedPage, Option<PlaylistRest>), ApiError> {
-        let raw = self.ask_liked_videos(at.map(PlaylistRest::token)).await?;
-        let mut page = convert::liked_page(&raw)?;
-        drop(raw);
+        let mut page = read_liked_page(self.ask_liked_videos(at.map(PlaylistRest::token)).await)?;
         let mut kept = Vec::new();
         let mut read = false;
         let mut left = std::mem::take(&mut page.videos).into_iter();
@@ -146,18 +144,28 @@ impl YtMusic {
     }
 }
 
+fn read_liked_page(answer: Result<String, ApiError>) -> Result<LikedPage, ApiError> {
+    // A single refusal from the web client cannot establish that Music signed out.
+    match answer.and_then(|raw| convert::liked_page(&raw)) {
+        Err(ApiError::AuthExpired) => Err(super::refusal()),
+        other => other,
+    }
+}
+
 fn keep_liked(videos: Vec<Track>, kinds: Vec<Liked>) -> Vec<Track> {
     let mut kept = Vec::new();
     for (mut video, kind) in videos.into_iter().zip(kinds) {
         if let Liked::Video {
             artists,
             video_type,
+            explicit,
         } = kind
         {
             if !artists.is_empty() {
                 video.artists = artists;
             }
             video.video_type = video_type;
+            video.explicit = explicit;
             kept.push(video);
         }
     }
@@ -171,6 +179,20 @@ mod tests {
     use featherplay_core::model::VideoType;
 
     use super::*;
+
+    #[test]
+    fn a_refused_liked_videos_page_cannot_confirm_session_expiry() {
+        for answer in [
+            Err(ApiError::AuthExpired),
+            Ok(r#"{"error":{"code":403}}"#.into()),
+            Ok(r#"{"responseContext":{"serviceTrackingParams":[{"params":[{"key":"logged_in","value":"0"}]}]}}"#.into()),
+            Ok(r#"{"responseContext":{"mainAppWebResponseContext":{"loggedOut":true}}}"#.into()),
+        ] {
+            assert_eq!(read_liked_page(answer).unwrap_err(), super::super::refusal());
+        }
+        let consent = ApiError::ConsentRequired;
+        assert_eq!(read_liked_page(Err(consent.clone())).unwrap_err(), consent);
+    }
 
     #[test]
     fn liked_podcast_episode_keeps_episode_kind_while_music_video_is_excluded() {
@@ -212,6 +234,7 @@ mod tests {
             json!({ "content": { "playlistPanelVideoRenderer": {
                 "videoId": id,
                 "title": { "runs": [{ "text": "A title" }] },
+                "badges": [{"musicInlineBadgeRenderer":{"icon":{"iconType": if id == "ep1" { "MUSIC_EXPLICIT_BADGE" } else { "OTHER" } }}}],
                 "longBylineText": { "runs": [maker] },
                 "navigationEndpoint": { "watchEndpoint": watch },
             } } })
@@ -239,9 +262,9 @@ mod tests {
             queue_entry("song1", Some("ATV"), Some(("UCsomeone", "MUSIC_PAGE_TYPE_ARTIST"))),
         ] })
         .to_string();
-        let songs = HashSet::new();
-        let kinds = convert::liked_kinds(&queue_raw, &ids, Some(&songs)).unwrap();
+        let kinds = convert::liked_kinds(&queue_raw, &ids, Some(&HashSet::new())).unwrap();
         let kept = keep_liked(page.videos, kinds);
+        assert!(kept[0].explicit && !kept[1].explicit);
         let summary: Vec<_> = kept
             .iter()
             .map(|t| (t.id.0.as_str(), t.video_type, t.artists[0].name.as_str()))

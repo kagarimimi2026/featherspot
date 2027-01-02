@@ -1156,12 +1156,12 @@ fn find(s: &State) -> El {
             Some(shown) => shown.len(),
             None => b.order.sections.iter().map(Vec::len).sum(),
         };
-        let n = if b.tab == Tab::Playlists {
-            b.shelf.grouping.count()
+        let (matching, folders) = if b.tab == Tab::Playlists {
+            b.shelf.grouping.counts()
         } else {
-            0
+            (0, 0)
         };
-        tr!("{} of {}", found + folders::prefix(b, 0), all + n)
+        tr!("{} of {}", found + matching, all + folders)
     });
     let count = found.as_deref();
     let taken = count.map_or(0., |said| crate::ui::figures::wide(said, Type::Time) + 8.);
@@ -2082,39 +2082,34 @@ pub(in crate::browse) fn frame(item: &HomeItem) -> Frame {
 
 fn face(s: &State, item: &HomeItem) -> Face {
     let name = plain(data::card_name(item)).into_owned();
-    let (kind, by, end, frame) = match item {
+    let (by, end) = match item {
         HomeItem::Album(a) => {
             let by = plain(&data::artists(&a.artists)).into_owned();
             let year = a.year.clone().unwrap_or_default();
-            ("Album", by, year, Frame::Square)
+            (by, year)
         }
-        HomeItem::Artist(_) => ("Artist", String::new(), String::new(), Frame::Round),
+        HomeItem::Artist(_) => (String::new(), String::new()),
         HomeItem::Playlist(p) => {
             // One's own needs no name, unless it is there for that.
             let sought = Sought::of(s);
             let by = p.author.as_deref();
             let by = by.filter(|by| !p.owned || sought.only_in(by, &[&name]));
             let by = by.map(|by| plain(by).into_owned()).unwrap_or_default();
-            if podcast_playlist(&p.id.0) {
-                ("Podcast", by, String::new(), Frame::Soft)
-            } else {
-                let count = p.count.map(|n| trn!("{n} song" | "{n} songs" % n));
-                ("Playlist", by, count.unwrap_or_default(), Frame::Square)
-            }
+            let count = p.count.filter(|_| !podcast_playlist(&p.id.0));
+            let count = count.map(|n| trn!("{n} song" | "{n} songs" % n));
+            (by, count.unwrap_or_default())
         }
         HomeItem::Track(t) => (
-            /* tr */ "Song",
             plain(&data::artists(&t.artists)).into_owned(),
             String::new(),
-            Frame::Square,
         ),
     };
     Face {
         name,
-        kind: s.tr(kind),
+        kind: home::card_kind(item).to_owned(),
         by,
         end,
-        frame,
+        frame: frame(item),
     }
 }
 

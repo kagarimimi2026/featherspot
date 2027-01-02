@@ -56,6 +56,10 @@ fn the_station_replaces_the_clock_and_keeps_next_in_every_state() {
             rt.find_by_role_in("player-bar", "text", name).unwrap();
             let button = rt.find_by_role_in("player-bar", "button", button).unwrap();
             assert_eq!(button.disabled, matches!(state, Ended | NoLongerLive));
+            if button.disabled {
+                assert_eq!(button.help.as_deref(), Some(name));
+                assert_eq!(button.description, None);
+            }
             assert!(
                 !rt.find_by_role_in("player-bar", "button", "Next")
                     .unwrap()

@@ -888,17 +888,18 @@ impl Steps for Live<'_> {
         let Some(client) = query_param(url, "c") else {
             return;
         };
+        let page = self.r.clients.page_of(url);
         if direct_client(&client)
             && probed.check == Check::Refused
-            && self.r.clients.page_of(url).is_some()
+            && page.is_some()
             && let Some(n) = &self.r.native
+            && !n.drop_visitor(url)
         {
-            n.drop_visitor(url);
+            return;
         }
         match probed.reach {
             Reach::Short | Reach::Far => {
-                let native = self.r.clients.page_of(url).is_some();
-                self.r.clients.checked(&client, url, probed, native);
+                self.r.clients.checked(&client, url, probed, page);
             }
             Reach::First if direct_client(&client) && probed.check == Check::Refused => {
                 self.r.clients.refused_at_start(&client);

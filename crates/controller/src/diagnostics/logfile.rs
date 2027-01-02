@@ -85,9 +85,11 @@ fn number(s: &str) -> Option<u32> {
 /// A temporary file a trim left when it was cut short (`featherplay_store::write_atomic`'s
 /// `<name>.<pid>-<n>.tmp`).
 fn is_leftover(name: &str) -> bool {
+    let digits = |s: &str| s.parse::<u64>().is_ok_and(|n| n.to_string() == s);
     name.strip_suffix(".tmp")
-        .and_then(|n| n.rsplit_once(".log."))
-        .is_some_and(|(log, _)| Name::parse(&format!("{log}.log")).is_some())
+        .and_then(|n| n.rsplit_once('.'))
+        .and_then(|(log, id)| Name::parse(log).and_then(|_| id.split_once('-')))
+        .is_some_and(|(p, n)| p.parse::<u32>().is_ok() && digits(p) && digits(n))
 }
 
 /// The run files in `dir`, oldest first.
@@ -387,6 +389,8 @@ mod tests {
     #[test]
     fn a_start_removes_0_11_1s_logs_and_a_cut_short_trims_file() {
         let dir = crate::test_home("log-leftovers");
+        let notes = "featherplay-2026-12-18_18-09-41.log.notes.tmp";
+        std::fs::write(dir.join(notes), "notes").unwrap();
         for old in [
             "featherplay.log",
             "featherplay.1.log",
@@ -399,7 +403,9 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(left, [RUN]);
+        assert_eq!(read(&dir, notes), "notes");
+        assert_eq!(left.len(), 2);
+        assert!(left.iter().any(|name| name == RUN));
     }
 
     #[test]

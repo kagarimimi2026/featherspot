@@ -27,7 +27,7 @@ pub(crate) struct Host {
     overlay: Option<OverlayHandle<Strip>>,
     shown: Option<Displayed>,
     opening: u64,
-    drag: Arc<Mutex<place::Drag>>,
+    drag: Arc<Mutex<super::drag::Drag>>,
     anchor: Option<place::Anchor>,
     /// How high the window is, as it has told, and where it was put.
     high: Option<f32>,
@@ -96,7 +96,6 @@ impl Drop for Host {
 struct Displayed {
     frame: Arc<Frame>,
     place: Option<StripPlace>,
-    tooltips: bool,
     language: &'static str,
     zoom: f32,
     /// When the frame's position was read.
@@ -121,7 +120,8 @@ impl Displayed {
             && old.look.ink == new.look.ink
             && old.look.edge == new.look.edge
             && (self.language, self.zoom) == (other.language, other.zoom)
-            && (self.place, self.tooltips) == (other.place, other.tooltips)
+            && self.place == other.place
+            && old.look.tooltips == new.look.tooltips
     }
 }
 
@@ -130,7 +130,7 @@ struct Strip {
     frame: Option<Arc<Frame>>,
     moves: Moves,
     post: Post,
-    drag: Arc<Mutex<place::Drag>>,
+    drag: Arc<Mutex<super::drag::Drag>>,
     settle: Option<f64>,
     zoom: f32,
     /// How high it was when it last told.
@@ -171,8 +171,12 @@ fn spawn_overlay(s: &State, handle: AppHandle<State>) -> OverlayHandle<Strip> {
                 strip.moves.poll(&frame, !strip.leaves, tx)
             })
             .on_window_pointer(move |event| {
-                if event.kind() == WindowPointerKind::Down && event.role() != "button" {
-                    press.lock_or_recover().armed = true;
+                if event.kind() == WindowPointerKind::Down {
+                    let armed = event.role() != "button";
+                    press.lock_or_recover().armed = armed;
+                    if !armed {
+                        return;
+                    }
                     hint.send(|s| {
                         if std::mem::take(&mut s.lyrics.strip.hint) {
                             super::tick(s);
@@ -311,7 +315,6 @@ pub(crate) fn tick(s: &mut State) {
     let shown = Displayed {
         frame: Frame::new(s, old.map(|old| &*old.frame), room).into(),
         place: s.settings.desktop_lyrics.place,
-        tooltips: s.settings.tooltips,
         language: featherplay_core::i18n::selected(),
         zoom,
         at: Instant::now(),

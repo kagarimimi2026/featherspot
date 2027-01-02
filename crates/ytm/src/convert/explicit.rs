@@ -18,16 +18,17 @@ const EXPLICIT_ICON: &str = "MUSIC_EXPLICIT_BADGE";
 /// editions of the same recording.
 const MAX_DURATION_DIFF: Duration = Duration::from_secs(2);
 
-/// Whether `v[field]` holds an inline `MUSIC_EXPLICIT_BADGE` (`badges` on list rows and
-/// watch-panel items, `subtitleBadges` on two-row cards).
-pub(super) fn has_explicit_badge(v: &Value, field: &str) -> bool {
-    v.get(field).and_then(Value::as_array).is_some_and(|list| {
-        list.iter().any(|b| {
+/// Two-row cards put the same inline badge under the subtitle.
+pub(super) fn has_explicit_badge(v: &Value) -> bool {
+    ["badges", "subtitleBadges"]
+        .into_iter()
+        .filter_map(|field| v.get(field)?.as_array())
+        .flatten()
+        .any(|b| {
             b.pointer("/musicInlineBadgeRenderer/icon/iconType")
                 .and_then(Value::as_str)
                 == Some(EXPLICIT_ICON)
         })
-    })
 }
 
 /// Normalises a title or artist name for matching two editions of the same work:

@@ -197,6 +197,8 @@ fn a_library_change_reaches_the_open_delete_question() {
 
 #[cfg(feature = "probe")]
 mod edit;
+#[cfg(feature = "probe")]
+mod removal;
 
 #[cfg(feature = "probe")]
 #[test]
@@ -1232,6 +1234,7 @@ fn two_new_lists_survive_late_library_reads_once_each() {
         s.event(UiEvent::Playlist(PlaylistEvent::QueueSaved {
             title: name.into(),
             tracks: vec![TrackId("song".into())],
+            queue: Default::default(),
             result: Ok(PlaylistId(id.into())),
         }));
         assert_eq!(
@@ -1267,6 +1270,7 @@ fn a_failed_playlist_write_names_its_target_without_the_service_details() {
     s.event(UiEvent::Playlist(PlaylistEvent::QueueSaved {
         title: "First. Second".into(),
         tracks: vec![],
+        queue: Default::default(),
         result: Err(featherplay_ytm::ApiError::Network("private detail".into())),
     }));
     let said = s.said().unwrap();
@@ -1452,6 +1456,7 @@ fn an_empty_library_cannot_restore_a_denied_new_playlist() {
         s.event(UiEvent::Playlist(PlaylistEvent::QueueSaved {
             title: "First".into(),
             tracks: vec![id("song")],
+            queue: Default::default(),
             result: Ok(PlaylistId("PL1".into())),
         }));
         s.dismiss_notice();
@@ -1502,6 +1507,7 @@ fn a_saved_queue_is_a_destination_before_the_library_lists_it() {
     s.event(UiEvent::Playlist(PlaylistEvent::QueueSaved {
         title: "First".into(),
         tracks: vec![TrackId("song".into())],
+        queue: Default::default(),
         result: Ok(PlaylistId("PLone".into())),
     }));
     let source = s.source();

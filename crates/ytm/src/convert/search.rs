@@ -108,10 +108,11 @@ fn search_songs(raw: &str, v: Value) -> Result<Vec<Track>, ApiError> {
             (track, explicit)
         })
         .collect();
-    let mut merged = merge_skipped("search songs", songs, skipped, search_song_row_explicit);
-    for (track, explicit) in &mut merged {
-        track.explicit |= *explicit;
-    }
+    let merged = merge_skipped("search songs", songs, skipped, |row| {
+        let track = search_song_row(row)?;
+        let explicit = track.explicit;
+        Some((track, explicit))
+    });
     Ok(prefer_explicit_songs(merged))
 }
 
@@ -155,14 +156,6 @@ fn search_song_row(item: &Value) -> Option<Track> {
             .and_then(parse_duration);
     }
     Some(track)
-}
-
-/// `search_song_row`, paired with whether the row carries `MUSIC_EXPLICIT_BADGE`.
-fn search_song_row_explicit(item: &Value) -> Option<(Track, bool)> {
-    let explicit = item
-        .get("musicResponsiveListItemRenderer")
-        .is_some_and(|r| has_explicit_badge(r, "badges"));
-    Some((search_song_row(item)?, explicit))
 }
 
 fn search_albums(raw: &str, v: Value) -> Result<Vec<AlbumSummary>, ApiError> {
@@ -256,7 +249,11 @@ pub fn search_suggestions(raw: &str) -> Result<SearchSuggestions, ApiError> {
         } else if let Some(r) = item.get("musicResponsiveListItemRenderer")
             && let Some(res) = suggested_result(r)
         {
-            results.push((res, has_explicit_badge(r, "badges")));
+            let explicit = match &res.item {
+                HomeItem::Track(track) => track.explicit,
+                _ => has_explicit_badge(r),
+            };
+            results.push((res, explicit));
         }
     }
     out.results = prefer_explicit(
@@ -268,7 +265,9 @@ pub fn search_suggestions(raw: &str) -> Result<SearchSuggestions, ApiError> {
         },
         |a, b| match (&a.item, &b.item) {
             (HomeItem::Track(x), HomeItem::Track(y)) => same_song_edition(x, y),
-            (HomeItem::Album(x), HomeItem::Album(y)) => same_album_edition(x, y),
+            (HomeItem::Album(x), HomeItem::Album(y)) => {
+                a.kind() == b.kind() && same_album_edition(x, y)
+            }
             _ => false,
         },
     );
@@ -310,6 +309,18 @@ fn query_suggestion(r: &Value, history: bool) -> Option<QuerySuggestion> {
     })
 }
 
+// Search puts a localized kind before the byline, including when the artist has no link.
+fn split_kind(runs: &[Value]) -> (Option<&str>, &[Value]) {
+    match runs {
+        [kind, dot, rest @ ..]
+            if kind.get("navigationEndpoint").is_none() && run_text(dot).trim() == "•" =>
+        {
+            (Some(run_text(kind)), rest)
+        }
+        _ => (None, runs),
+    }
+}
+
 /// A direct result row: a song or video (a watch endpoint), or an album, artist or
 /// playlist page. Its second column starts with the kind (`Song • Daft Punk • 111M
 /// plays`), but for an artist (`68.2M monthly audience`).
@@ -317,12 +328,6 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
     let title = text(flex_column(r, 0)).unwrap_or_default();
     let subtitle = text(flex_column(r, 1)).unwrap_or_default();
     let runs = runs_of(flex_column(r, 1));
-    // The byline past the kind word and its separator.
-    let byline_runs = if runs.len() >= 3 && runs[0].get("navigationEndpoint").is_none() {
-        &runs[2..]
-    } else {
-        runs
-    };
     let thumbnail = best_raw(r.pointer(ROW_THUMBNAILS));
     let item = if let Some(track) = episode_result(r) {
         HomeItem::Track(track)
@@ -330,18 +335,18 @@ fn suggested_result(r: &Value) -> Option<SuggestedResult> {
         .pointer("/navigationEndpoint/watchEndpoint")
         .or_else(|| r.pointer(PLAY_WATCH_ENDPOINT))
     {
-        let (artists, mut album) = byline(byline_runs);
+        let (artists, mut album) = byline(split_kind(runs).1);
         if album.is_none() {
             album = byline(runs_of(flex_column(r, 2))).1;
         }
-        let mut track = watch_track(w, title, artists, album, thumbnail)?;
+        let mut track = watch_track(r, w, title, artists, album, thumbnail)?;
         if super::live_badge(r) && super::playlists::row_duration(r, track.video_type).is_none() {
             track.video_type = VideoType::Live;
         }
         HomeItem::Track(track)
     } else {
         let (id, page) = browse_target(r)?;
-        browse_result(id, page, title, byline_runs, thumbnail)?
+        browse_result(id, page, title, runs, thumbnail)?
     };
     Some(SuggestedResult { item, subtitle })
 }
@@ -390,7 +395,7 @@ fn episode_result(row: &Value) -> Option<Track> {
         like_known: false,
         episode: Some(episode),
         counterpart: None,
-        explicit: has_explicit_badge(row, "badges"),
+        explicit: has_explicit_badge(row),
         library: None,
     })
 }
@@ -404,9 +409,10 @@ fn browse_result(
     id: &str,
     page: &str,
     title: String,
-    byline_runs: &[Value],
+    runs: &[Value],
     thumbnail: Option<String>,
 ) -> Option<HomeItem> {
+    let (kind, byline_runs) = split_kind(runs);
     if id.starts_with("MPSP") && !public_show(id) {
         return None;
     }
@@ -417,7 +423,7 @@ fn browse_result(
             artists: byline(byline_runs).0,
             year: None,
             thumbnail,
-            single: false,
+            single: kind == Some(super::SINGLE),
             list: None,
         }),
         "MUSIC_PAGE_TYPE_ARTIST" => HomeItem::Artist(ArtistSummary {
@@ -530,8 +536,8 @@ fn read_shelf(out: &mut crate::SearchResults, section: &Value) -> bool {
 fn search_card(card: &Value) -> Option<HomeItem> {
     let title = non_empty(text(card.get("title"))?)?;
     let run = card.pointer("/title/runs/0")?;
-    let by = runs_of(card.get("subtitle"));
-    let by = by.get(2..).unwrap_or_default();
+    let runs = runs_of(card.get("subtitle"));
+    let (_, by) = split_kind(runs);
     let art = best_raw(card.pointer(ROW_THUMBNAILS));
     if let Some((id, _)) = browse_target(run)
         && let Some(video) = id.strip_prefix("MPED")
@@ -539,7 +545,7 @@ fn search_card(card: &Value) -> Option<HomeItem> {
         let w = card
             .pointer("/onTap/watchEndpoint")
             .or_else(|| card.pointer(PLAY_WATCH_ENDPOINT))?;
-        let mut t = watch_track(w, title, byline(by).0, None, art)?;
+        let mut t = watch_track(card, w, title, byline(by).0, None, art)?;
         if video != t.id.0 {
             return None;
         }
@@ -549,21 +555,20 @@ fn search_card(card: &Value) -> Option<HomeItem> {
     }
     if let Some((id, page)) = browse_target(run) {
         return (!id.trim().is_empty())
-            .then(|| browse_result(id, page, title, by, art))
+            .then(|| browse_result(id, page, title, runs, art))
             .flatten();
     }
     let watch = run
         .pointer("/navigationEndpoint/watchEndpoint")
         .or_else(|| card.pointer("/onTap/watchEndpoint"))?;
     let (artists, album) = byline(by);
-    let mut track = watch_track(watch, title, artists, album, art)?;
+    let mut track = watch_track(card, watch, title, artists, album, art)?;
     if track.video_type == VideoType::Episode {
         track.episode = Some(episode_byline(by, &mut track.artists));
     }
     if track.episode.is_none() && super::live_badge(card) {
         track.video_type = VideoType::Live;
     }
-    track.explicit = has_explicit_badge(card, "badges");
     Some(HomeItem::Track(track))
 }
 
@@ -583,8 +588,7 @@ fn add_result(out: &mut crate::SearchResults, row: &Value, inside_top: bool) {
         } else {
             search_song_row(row).map(|mut track| {
                 // An artist card omits the artist from its songs' bylines.
-                if matches!(runs.first().map(run_text), Some("Song" | "Video")) {
-                    let by = runs.get(2..).unwrap_or_default();
+                if let (Some(_), by) = split_kind(runs) {
                     track.artists = if by
                         .first()
                         .is_some_and(|run| parse_duration(run_text(run)).is_some())
@@ -608,7 +612,10 @@ fn add_result(out: &mut crate::SearchResults, row: &Value, inside_top: bool) {
     };
     match item {
         Some(HomeItem::Track(t))
-            if matches!(t.video_type, VideoType::MusicVideo | VideoType::UserVideo) =>
+            if matches!(
+                t.video_type,
+                VideoType::MusicVideo | VideoType::UserVideo | VideoType::Live
+            ) =>
         {
             out.videos.push(t)
         }

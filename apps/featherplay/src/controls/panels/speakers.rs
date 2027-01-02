@@ -1,12 +1,10 @@
 //! Play on and the output choices shared with Sound settings.
-use featherplay_controller::controller::{
-    Action, Change, LostWhy, Speaker, SpeakerAction, SpeakerOutput,
-};
+use featherplay_controller::controller::{Action, Change, LostWhy, SpeakerAction, SpeakerOutput};
 use featherplay_controller::task;
 use featherplay_core::tr;
 use rune::{El, col};
 
-use super::{active, close, play_on};
+use super::{close, play_on};
 use crate::messages::{Message, Topic};
 use crate::ui::parts::menu::{self, Row};
 use crate::ui::parts::pop::Entry as _;
@@ -39,15 +37,28 @@ impl SpeakerUi {
 }
 
 pub(crate) fn active_speaker(s: &State) -> Option<&str> {
-    active(&s.controls.speakers.as_ref()?.output)
+    s.controls.speakers.as_ref()?.output.id()
 }
 
-pub(crate) fn network_speakers(s: &State) -> &[Speaker] {
-    s.controls
-        .speakers
-        .as_ref()
+pub(crate) fn network_speakers(s: &State) -> impl Iterator<Item = (&str, &str)> {
+    let state = s.controls.speakers.as_ref();
+    let found = state
         .filter(|_| s.settings.find_speakers)
-        .map_or(&[], |state| &state.speakers)
+        .map_or(&[][..], |state| state.speakers.as_slice());
+    // A renderer can still be playing even when it misses a discovery scan.
+    let missing = match state.map(|state| &state.output) {
+        Some(SpeakerOutput::Connecting { id, name } | SpeakerOutput::Playing { id, name, .. })
+            if !found.iter().any(|speaker| speaker.id == *id) =>
+        {
+            Some((id.as_str(), name.as_str()))
+        }
+        _ => None,
+    };
+    found
+        .iter()
+        .map(|speaker| (speaker.id.as_str(), speaker.name.as_str()))
+        .chain(missing)
+        .map(|(id, name)| (id, preferences::output_name(name)))
 }
 
 pub(crate) fn pick_device(s: &mut State, id: Option<String>) {
@@ -63,7 +74,7 @@ pub(crate) fn pick_device(s: &mut State, id: Option<String>) {
 }
 
 pub(crate) fn pick_speaker(s: &mut State, id: &str) {
-    if active_speaker(s) != Some(id) && network_speakers(s).iter().any(|speaker| speaker.id == id) {
+    if active_speaker(s) != Some(id) && network_speakers(s).any(|(found, _)| found == id) {
         s.send(Action::Speakers(SpeakerAction::Connect(id.to_owned())));
     }
 }
@@ -178,7 +189,7 @@ fn local(s: &State) -> Vec<El> {
     ];
     let devices = preferences::devices(s);
     for d in devices {
-        list.push(device(Some(&d.id), &d.name, None));
+        list.push(device(Some(&d.id), preferences::output_name(&d.name), None));
     }
     if let Some(id) = selected
         && !devices.iter().any(|d| d.id == id)
@@ -190,7 +201,7 @@ fn local(s: &State) -> Vec<El> {
 }
 
 fn speaker_row(s: &State, id: &str, name: &str, output: &SpeakerOutput) -> El {
-    let selected = active(output) == Some(id);
+    let selected = output.id() == Some(id);
     let connecting = selected && matches!(output, SpeakerOutput::Connecting { .. });
     let detail = selected.then(|| {
         s.tr(if connecting {
@@ -243,19 +254,13 @@ fn network(s: &State, list: &mut Vec<El>) {
         .speakers
         .as_ref()
         .map_or(&SpeakerOutput::ThisPc, |state| &state.output);
-    let found = network_speakers(s);
     list.push(menu::sub(&s.look, &s.tr("On your network")));
-    for speaker in found {
-        list.push(speaker_row(s, &speaker.id, &speaker.name, output));
-    }
-    // A renderer can still be playing even when it misses a discovery scan.
-    if let SpeakerOutput::Connecting { id, name } | SpeakerOutput::Playing { id, name, .. } = output
-        && !found.iter().any(|speaker| speaker.id == *id)
-    {
+    let start = list.len();
+    for (id, name) in network_speakers(s) {
         list.push(speaker_row(s, id, name, output));
     }
     let reason = hint(output);
-    if found.is_empty() && active(output).is_none() {
+    if list.len() == start {
         if !s.controls.speaker_ui.answered {
             list.push(told(s, "play-looking", &s.tr("Looking for speakers…")));
         } else if reason.is_none() {
@@ -307,7 +312,7 @@ fn spotify_connect(s: &State, list: &mut Vec<El>) {
 pub(super) fn view(s: &State) -> Vec<El> {
     let mut list = local(s);
     spotify_connect(s, &mut list);
-    if s.settings.find_speakers {
+    if s.settings.find_speakers || active_speaker(s).is_some() {
         network(s, &mut list);
     }
     let row = |key: &str, name: &str, glyph, page| {
@@ -431,6 +436,112 @@ mod tests {
     }
 
     #[test]
+    fn play_on_names_blank_outputs() {
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        rt.update(|s, _| {
+            preferences::plugged(s, &["  "]);
+            play_on(s);
+        });
+        rt.frame(0.);
+        assert!(rt.find_by_role("menuitemradio", "Unnamed output").is_ok());
+    }
+
+    #[test]
+    fn preview_volume_is_local_while_play_on_keeps_the_queue_speaker() {
+        use featherplay_controller::controller::{Aside, Speaker};
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        let s = &mut rt.state;
+        let id = String::from("tv");
+        let name = String::from("Kitchen");
+        s.settings.volume_step = 5;
+        s.event(UiEvent::Speakers(SpeakersState {
+            output: SpeakerOutput::Playing {
+                id: id.clone(),
+                name: name.clone(),
+                volume: Some(15),
+            },
+            searching: false,
+            speakers: vec![Speaker { id, name }],
+        }));
+        let mut actions = s.transport.capture_actions();
+        let mut player = s.player.clone().unwrap();
+        player.volume = 0.15;
+        s.event(UiEvent::Player(player.clone()));
+        crate::controls::step_volume(s, 1);
+        assert!(
+            matches!(actions.try_recv(), Ok(Action::SetVolume { speaker: Some(id), .. }) if id == "tv")
+        );
+        s.event(UiEvent::Aside(Some(Box::new(Aside {
+            track: s.current().unwrap().clone(),
+            at: std::time::Duration::ZERO,
+            sounds: true,
+            speed: 1.,
+        }))));
+        assert_eq!(choice(s), "play-speaker-tv");
+        pick_speaker(s, "tv");
+        crate::controls::flush_volume(s);
+        assert!(
+            actions.try_recv().is_err(),
+            "reconnected or saved the old drag"
+        );
+        assert_eq!(crate::controls::volume::name(s), "Volume");
+        player.volume = 0.8;
+        s.event(UiEvent::Player(player.clone()));
+        crate::controls::step_volume(s, 1);
+        assert!(matches!(
+            actions.try_recv(),
+            Ok(Action::SetVolume { speaker: None, value, .. }) if (value - 0.85).abs() < 0.001
+        ));
+        s.event(UiEvent::Aside(None));
+        crate::controls::flush_volume(s);
+        assert!(
+            actions.try_recv().is_err(),
+            "saved a preview change to the speaker"
+        );
+        assert_eq!(crate::controls::volume::name(s), "Volume, Kitchen");
+        // The preview's last step hasn't been acknowledged yet.
+        player.volume = 0.15;
+        player.volume_asked = 1;
+        s.event(UiEvent::Player(player));
+        crate::controls::step_volume(s, 1);
+        let action = actions.try_recv().unwrap();
+        assert!(
+            matches!(&action, Action::SetVolume { speaker: Some(id), value, .. }
+                if id == "tv" && (*value - 0.20).abs() < 0.001),
+            "{action:?}"
+        );
+    }
+
+    #[test]
+    fn pending_steps_end_when_a_speaker_connects_is_lost_or_is_left() {
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        let mut player = rt.state.player.clone().unwrap();
+        let speaker = SpeakerOutput::Playing {
+            id: "tv".into(),
+            name: "Kitchen".into(),
+            volume: Some(15),
+        };
+        rt.state.settings.volume_step = 5;
+        player.volume = 0.8;
+        rt.state.event(UiEvent::Player(player.clone()));
+        for (output, level) in [
+            (speaker.clone(), 0.15),
+            (lost(LostWhy::Gone), 0.8),
+            (speaker, 0.15),
+            (SpeakerOutput::ThisPc, 0.8),
+        ] {
+            crate::controls::step_volume(&mut rt.state, 1);
+            report(&mut rt, output, false);
+            player.volume = level;
+            rt.state.event(UiEvent::Player(player.clone()));
+            assert_eq!(rt.state.player.as_ref().unwrap().volume, level);
+        }
+    }
+
+    #[test]
     fn repeat_search_keeps_the_last_answer_and_a_missing_active_output() {
         let _scope = HeadlessScopeGuard::enter();
         let mut rt = window();
@@ -467,6 +578,10 @@ mod tests {
         assert!(rt.find("play-speaker-tv").is_some());
         assert!(rt.find("play-empty").is_none());
         assert!(rt.state.said().unwrap().contains("Kitchen"));
+        rt.update(|s, _| s.settings.find_speakers = false);
+        rt.frame(0.);
+        assert!(rt.find(&choice(&rt.state)).is_some());
+        rt.state.settings.find_speakers = true;
         let mut actions = rt.state.transport.capture_actions();
         rt.state.settings.output_device = Some("previous".into());
         rt.click("play-local");

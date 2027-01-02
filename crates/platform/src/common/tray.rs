@@ -16,13 +16,14 @@ pub const TOOLTIP_LINE_UTF16: usize = 64;
 /// handler on Windows, the D-Bus thread on Linux; it should only post the event on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayEvent {
-    /// A left click, released at this point of the screen (physical pixels). On Linux, the
-    /// desktop's activation of the icon, at the point it gives (in points on Wayland), else
-    /// at the pointer, else at 0, 0.
+    /// A left click in desktop coordinates (points on macOS and Wayland, pixels elsewhere).
+    /// On Linux the panel gives the point, else the pointer. Unknown means 0, 0.
     Click { x: i32, y: i32 },
     /// A double click with the left button (on Linux, a middle click: the desktop's secondary
     /// activation): the app brings back a window hidden to the tray.
     DoubleClick,
+    /// The taskbar's theme or scale may have changed, even on a tray-only startup.
+    RefreshIcon,
     /// A right click: the menu opens.
     Menu,
     /// The pointer came onto the icon or moved over it: the hover text may show. Windows

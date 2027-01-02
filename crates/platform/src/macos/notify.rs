@@ -13,21 +13,24 @@ pub fn available() -> bool {
     true
 }
 
-/// Says `text` in an alert and waits for its OK: for a run that ends without a window.
-pub fn alert(title: &str, text: &str) {
-    let shown = Command::new("/usr/bin/osascript")
-        .args([
-            "-e",
-            "on run argv",
-            "-e",
-            "display alert (item 1 of argv) message (item 2 of argv)",
-            "-e",
-            "end run",
-        ])
+fn script(statement: &str, title: &str, text: &str) -> Command {
+    let mut command = Command::new("/usr/bin/osascript");
+    command
+        .args(["-e", "on run argv", "-e", statement, "-e", "end run", "--"])
         .args([title, text])
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .status();
+        .stdout(Stdio::null());
+    command
+}
+
+/// Says `text` in an alert and waits for its OK: for a run that ends without a window.
+pub fn alert(title: &str, text: &str) {
+    let shown = script(
+        "display alert (item 1 of argv) message (item 2 of argv)",
+        title,
+        text,
+    )
+    .status();
     if let Err(e) = shown {
         log::warn!("alert: osascript: {e}");
     }
@@ -40,21 +43,13 @@ pub fn notify(title: &str, text: &str) {
     let spawned = std::thread::Builder::new()
         .name("featherplay-notify".into())
         .spawn(move || {
-            let status = Command::new("/usr/bin/osascript")
-                .args([
-                    "-e",
-                    "on run argv",
-                    "-e",
-                    "display notification (item 2 of argv) with title (item 1 of argv)",
-                    "-e",
-                    "end run",
-                ])
-                .arg(&title)
-                .arg(&text)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            let status = script(
+                "display notification (item 2 of argv) with title (item 1 of argv)",
+                &title,
+                &text,
+            )
+            .stderr(Stdio::null())
+            .status();
             match status {
                 Ok(s) if s.success() => {}
                 Ok(s) => log::warn!("notification: osascript ended with {s}"),
@@ -64,4 +59,11 @@ pub fn notify(title: &str, text: &str) {
     if let Err(e) = spawned {
         log::warn!("notification: thread: {e}");
     }
+}
+
+#[test]
+fn dash_titles_and_messages_are_script_arguments() {
+    let command = script("return argv", "-40", "--");
+    let args: Vec<_> = command.get_args().collect();
+    assert_eq!(&args[args.len() - 3..], ["--", "-40", "--"]);
 }

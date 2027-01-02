@@ -30,6 +30,7 @@ pub(super) struct Travel {
     at: ScrollPos,
     /// Where the song that plays and the list under it begin in the window.
     top: f32,
+    pinned: bool,
     /// The height of the mark's way, and where the mark is on it.
     rail: Cell<f32>,
     mark: Live<[f32; 4]>,
@@ -50,6 +51,7 @@ impl Default for Travel {
         Self {
             at: ScrollPos::default(),
             top: 0.,
+            pinned: false,
             rail: Cell::new(0.),
             mark: Live::new([0.; 4]),
             ends: Live::new([0.; 2]),
@@ -104,8 +106,7 @@ pub(crate) fn parts(s: &State) -> &Parts {
     &s.queue.travel.parts
 }
 
-/// The height of the earlier songs above the next one.
-fn home(s: &State) -> f32 {
+fn earlier_height(s: &State) -> f32 {
     let earlier = &s.queue.previous;
     if earlier.expanded {
         earlier.tracks.len() as f32 * ROW
@@ -114,17 +115,31 @@ fn home(s: &State) -> f32 {
     }
 }
 
+/// The divider when Earlier is open, otherwise the top including the current song.
+fn home(s: &State) -> f32 {
+    let rows = earlier_height(s);
+    if rows > 0. && !s.queue.travel.pinned && s.current().is_some() {
+        rows + CURRENT
+    } else {
+        rows
+    }
+}
+
 /// How far the first row is below the top of the list as it is scrolled now.
 fn first_row(s: &State) -> f32 {
     let none = s.queue.previous.tracks.is_empty();
     let line = if none { 0. } else { EARLIER };
-    line + home(s) - s.queue.travel.at.offset[1]
+    line + earlier_height(s) - s.queue.travel.at.offset[1]
 }
 
 /// The song that plays and the list under it, all that takes a drop.
-pub(super) fn placed(list: El) -> El {
-    list.on_layout_tx(|s: &mut State, [_, y, ..], tx| {
+pub(super) fn placed(list: El, pinned: bool) -> El {
+    list.on_layout_tx(move |s: &mut State, [_, y, ..], tx| {
         s.queue.travel.top = y;
+        if s.queue.travel.pinned != pinned {
+            s.queue.travel.pinned = pinned;
+            tx.request_poll();
+        }
         tx.live_only();
     })
 }

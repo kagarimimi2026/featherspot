@@ -400,7 +400,8 @@ fn create_control() -> Result<HWND, String> {
     // exe's module, never freed. The window belongs to this thread, which runs its message
     // loop (`drain_messages`).
     unsafe {
-        let instance = GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW: {e}"))?;
+        let instance =
+            GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW: {:?}", e.code()))?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: HINSTANCE(instance.0),
@@ -423,7 +424,7 @@ fn create_control() -> Result<HWND, String> {
             Some(HINSTANCE(instance.0)),
             None,
         )
-        .map_err(|e| format!("CreateWindowExW: {e}"))
+        .map_err(|e| format!("CreateWindowExW: {:?}", e.code()))
     }
 }
 
@@ -480,6 +481,17 @@ fn emit(event: Event) {
     });
 }
 
+// COM descriptions can include paths or a failed navigation's URL.
+fn webview_error(error: webview2_com::Error) -> String {
+    use webview2_com::Error;
+    match error {
+        Error::WindowsError(e) => format!("{:?}", e.code()),
+        Error::CallbackError(_) => "callback failed".into(),
+        Error::TaskCanceled => "cancelled".into(),
+        Error::SendError => "channel closed".into(),
+    }
+}
+
 fn create_webview(
     parent: HWND,
     profile: &Path,
@@ -525,13 +537,13 @@ fn create_webview(
         .map_err(|e| {
             tr!(
                 "WebView2 isn't available ({}). Paste from any browser instead.",
-                format!("{e:?}")
+                webview_error(e)
             )
         })?;
         got.take()
             .ok_or_else(|| "WebView2 environment channel closed".to_string())?
     }
-    .map_err(|e| format!("WebView2 environment: {e}"))?;
+    .map_err(|e| format!("WebView2 environment: {:?}", e.code()))?;
 
     // Set the backing colour before the child HWND first paints. Setting
     // it on the finished controller still flashes white on Windows.
@@ -588,20 +600,20 @@ fn create_webview(
     } else {
         create(None)
     }
-    .map_err(|e| format!("WebView2 controller: {e}"))?;
+    .map_err(|e| format!("WebView2 controller: {}", webview_error(e)))?;
 
     // SAFETY: `controller` was just made on this thread and we hold a reference to it.
     let webview = unsafe {
         controller
             .SetBounds(bounds_now())
-            .map_err(|e| format!("SetBounds: {e}"))?;
+            .map_err(|e| format!("SetBounds: {:?}", e.code()))?;
         // Keep the initial blank document behind the frame's loading surface.
         controller
             .SetIsVisible(false)
-            .map_err(|e| format!("SetIsVisible: {e}"))?;
+            .map_err(|e| format!("SetIsVisible: {:?}", e.code()))?;
         controller
             .CoreWebView2()
-            .map_err(|e| format!("CoreWebView2: {e}"))?
+            .map_err(|e| format!("CoreWebView2: {:?}", e.code()))?
     };
     // SAFETY: `webview` was just taken from the live controller, on this thread: what
     // `harden` requires.
@@ -638,14 +650,14 @@ fn create_webview(
                 })),
                 &mut token,
             )
-            .map_err(|e| format!("add_ProcessFailed: {e}"))?;
+            .map_err(|e| format!("add_ProcessFailed: {:?}", e.code()))?;
         // A failed navigation has an error page but may never have a DOM.
         webview
             .add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(|_, _| reveal())),
                 &mut token,
             )
-            .map_err(|e| format!("add_NavigationCompleted: {e}"))?;
+            .map_err(|e| format!("add_NavigationCompleted: {:?}", e.code()))?;
         if let Ok(wv) = webview.cast::<ICoreWebView2_2>() {
             let _ = wv.add_DOMContentLoaded(
                 &DOMContentLoadedEventHandler::create(Box::new(|_, _| reveal())),
@@ -669,7 +681,7 @@ fn create_webview(
                 })),
                 &mut token,
             )
-            .map_err(|e| format!("add_SourceChanged: {e}"))?;
+            .map_err(|e| format!("add_SourceChanged: {:?}", e.code()))?;
         webview
             .add_HistoryChanged(
                 &HistoryChangedEventHandler::create(Box::new(|sender, _args| {
@@ -681,7 +693,7 @@ fn create_webview(
                 })),
                 &mut token,
             )
-            .map_err(|e| format!("add_HistoryChanged: {e}"))?;
+            .map_err(|e| format!("add_HistoryChanged: {:?}", e.code()))?;
         // A link that opens a window (Help, Privacy) opens here instead, under the frame's
         // address, rather than in a bare window with none.
         webview
@@ -702,11 +714,11 @@ fn create_webview(
                 })),
                 &mut token,
             )
-            .map_err(|e| format!("add_NewWindowRequested: {e}"))?;
+            .map_err(|e| format!("add_NewWindowRequested: {:?}", e.code()))?;
         let url = HSTRING::from(page.start);
         webview
             .Navigate(PCWSTR(url.as_ptr()))
-            .map_err(|e| format!("Navigate: {e}"))?;
+            .map_err(|e| format!("Navigate: {:?}", e.code()))?;
     }
     log::info!("sign-in window open");
 
@@ -794,7 +806,10 @@ fn reveal() -> windows::core::Result<()> {
         // SAFETY: this is the controller's COM thread, with no outstanding state borrow.
         unsafe {
             if let Err(e) = controller.SetIsVisible(true) {
-                STATE.with(|s| s.borrow_mut().outcome = Some(Outcome::Failed(e.to_string())));
+                STATE.with(|s| {
+                    s.borrow_mut().outcome =
+                        Some(Outcome::Failed(format!("SetIsVisible: {:?}", e.code())))
+                });
                 post_finish();
                 return Ok(());
             }
@@ -926,7 +941,9 @@ fn begin_check(cancel: bool) {
                 &GetCookiesCompletedHandler::create(Box::new(move |hr, list| {
                     cookie_reply(deadline, || match (hr, list) {
                         (Ok(()), Some(list)) => build_header(&list, page.header),
-                        (Err(e), _) => Outcome::Failed(format!("reading the cookies: {e}")),
+                        (Err(e), _) => {
+                            Outcome::Failed(format!("reading the cookies: {:?}", e.code()))
+                        }
                         _ => Outcome::Failed("reading the cookies gave no list".into()),
                     });
                     Ok(())
@@ -935,7 +952,7 @@ fn begin_check(cancel: bool) {
         })
     };
     if let Err(e) = started {
-        finish_read(Outcome::Failed(format!("cookie manager: {e}")));
+        finish_read(Outcome::Failed(format!("cookie manager: {:?}", e.code())));
     }
 }
 
@@ -949,7 +966,7 @@ fn build_header(
     // handler's call on this thread; `count` is a live out pointer.
     unsafe {
         if let Err(e) = list.Count(&mut count) {
-            return Outcome::Failed(format!("cookie count: {e}"));
+            return Outcome::Failed(format!("cookie count: {:?}", e.code()));
         }
     }
     let mut cookies = Vec::with_capacity(count as usize);

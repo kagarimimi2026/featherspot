@@ -126,6 +126,17 @@ pub(crate) enum Song {
     Stats(u64, usize),
 }
 
+pub(super) fn slot_key(s: &State, generation: u64, group: usize, index: usize) -> String {
+    // Load more changes the generation but keeps the episodes mounted.
+    // Reversing the order can put a different episode at the same index.
+    if s.browse.content.podcast
+        && let Some(track) = s.browse_song(group, index)
+    {
+        return format!("show-{}-{group}-{index}-{}", s.browse.visit, track.id.0);
+    }
+    format!("{generation}-{group}-{index}")
+}
+
 impl Song {
     fn playing<'a>(self, s: &'a State, track: &Track) -> Option<&'a crate::playing::Seen> {
         crate::playing::song(s, track).filter(|_| match self {
@@ -134,9 +145,9 @@ impl Song {
         })
     }
 
-    fn slot(self) -> String {
+    fn slot(self, s: &State) -> String {
         match self {
-            Self::Browse(p) => format!("{}-{}-{}", p.generation, p.group, p.index),
+            Self::Browse(p) => slot_key(s, p.generation, p.group, p.index),
             Self::Stats(g, i) => format!("stats-{g}-{i}"),
             Self::History(g, i) => format!("day-{g}-{i}"),
         }
@@ -160,7 +171,7 @@ impl Song {
                 parts::menu::focused(
                     tx,
                     &crate::scene::list(s),
-                    Some(self.slot()),
+                    Some(self.slot(s)),
                     move |s, tx, _| {
                         if play {
                             self.activate(s, Action::Play);
@@ -317,20 +328,7 @@ pub(super) fn list(s: &State, group: usize, n: usize, tracks: bool, width: f32) 
     // including duplicates. New pages only append to that underlying order.
     let key = move |s: &State, slot: usize| {
         let index = s.browse.order.index(slot).unwrap_or(slot);
-        // Load more starts a new request on the same visit. Keep those
-        // rows mounted, but recognise a different episode at this index
-        // when the service sends back the opposite order.
-        let b = &s.browse;
-        if b.content.podcast
-            && let Some(track) = b
-                .content
-                .groups
-                .get(group)
-                .and_then(|g| g.rows.tracks()?.get(index))
-        {
-            return format!("show-{}-{group}-{index}-{}", b.visit, track.id.0);
-        }
-        format!("{generation}-{group}-{index}")
+        slot_key(s, generation, group, index)
     };
     let cell = move |s: &State, slot: usize, size: f32| {
         let b = &s.browse;
@@ -872,7 +870,7 @@ fn page_song(s: &State, track: &Track, width: f32, pick: Pick) -> El {
         playing,
         said: &said,
         chosen: selectable && crate::playlists::selected(s, pick.index),
-        liked: liked && station.is_none(),
+        liked: liked && station.is_none() && !super::showing_liked(s),
         held: song.held(s),
     };
     let mut tile = list::song_with(
@@ -901,18 +899,8 @@ fn page_song(s: &State, track: &Track, width: f32, pick: Pick) -> El {
     .press_fill(s.theme.pressed())
     .on_secondary_press(crate::menus::opener::secondary(move |s| {
         pick.activate(s, Action::Menu)
-    }))
-    .on_double_press(move |s: &mut State| pick.activate(s, Action::Play));
-    // Dragging sets the first press action. Selection comes after it.
-    tile = song.lifts(s, tile);
-    if selectable {
-        let act = move |s: &mut State, tx: &mut Tx| {
-            if s.browse.current(pick) {
-                crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
-            }
-        };
-        tile = tile.on_aimed_press(move |s| song.at(s), act);
-    }
+    }));
+    tile = song.presses(s, tile, selectable.then_some(pick));
     if s.theme.hover_held {
         tile = tile
             .hover_passes_below()
@@ -1161,11 +1149,7 @@ impl Song {
         }
         if rate {
             let liked = crate::menus::rating(s, track) == LikeStatus::Like;
-            let liked_list = (s.library() == Page::Library && s.browse.tab == Tab::Liked)
-                || matches!(self, Self::Browse(_))
-                    && s.browse.content.list_id().is_some_and(|id| {
-                        featherplay_ytm::convert::bare_playlist_id(&id.0) == "LM"
-                    });
+            let liked_list = s.library() == Page::Library && s.browse.tab == Tab::Liked;
             let keep = liked && !narrow && !liked_list;
             let (action, glyph) = if liked {
                 ("Remove like", Icon::Unlike)
@@ -1242,9 +1226,10 @@ impl Song {
         let key = self.key("menu");
         let menu = tool(&s.theme, &key, label, name, Icon::More)
             .absolute(width - list::ACTION - space::ROW_REACH, 12.)
-            .on_press(crate::menus::opener::button(&key, move |s| {
-                self.activate(s, Action::Menu)
-            }));
+            .on_aimed_press(
+                move |s| self.at(s),
+                crate::menus::opener::button(&key, move |s| self.activate(s, Action::Menu)),
+            );
         parts::revealed(s, menu, &key)
     }
 
@@ -1264,6 +1249,28 @@ impl Song {
         let (source, track) = self.item(s)?;
         let song = vec![HomeItem::Track(track.clone())];
         Some(Carry::new(song, source, Lifted::Elsewhere))
+    }
+
+    fn presses(self, s: &State, tile: El, select: Option<Pick>) -> El {
+        // Dragging sets the first press action. Selection comes after it.
+        let (tile, aimed) = self.lifts(s, tile).aim(move |s| self.at(s));
+        let play = aimed.clone();
+        let tile = tile.on_double_press(move |s: &mut State, tx: &mut Tx| {
+            if play(s, tx, true) {
+                self.activate(s, Action::Play);
+            }
+        });
+        let Some(pick) = select else { return tile };
+        tile.on_press(move |s: &mut State, tx: &mut Tx| {
+            if !aimed(s, tx, false) || !s.browse.current(pick) {
+                return;
+            }
+            if playlist_rows(s).is_some() {
+                crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
+            } else {
+                super::view::pick_song(s, pick.index, tx);
+            }
+        })
     }
 
     /// Its row can be dragged onto a playlist, and in one with an order of the
@@ -1290,13 +1297,12 @@ impl Song {
     pub(crate) fn frame(self, s: &State, label: &str) -> (El, El) {
         let t = &s.theme;
         let pick = self;
-        let selectable = match self {
-            Self::Browse(p) if playlist_rows(s).is_some() => Some(p),
-            _ => None,
-        };
-        let shelved = match self {
-            Self::Browse(p) if s.library() == Page::Library && s.browse.tab.songs() => Some(p),
-            _ => None,
+        let (selectable, shelved) = match self {
+            Self::Browse(p) if playlist_rows(s).is_some() => (Some(p), None),
+            Self::Browse(p) if s.library() == Page::Library && s.browse.tab.songs() => {
+                (None, Some(p))
+            }
+            _ => (None, None),
         };
         let selected = selectable.is_some_and(|p| crate::playlists::selected(s, p.index))
             || shelved.is_some_and(|p| super::view::song_picked(s, p.index));
@@ -1309,34 +1315,17 @@ impl Song {
             .pl(space::ROW_REACH)
             .role("listitem")
             .label(label)
+            .key(key.clone())
             .hit()
             .press_fill(t.pressed())
             .on_secondary_press(crate::menus::opener::secondary(move |s| {
                 pick.activate(s, Action::Menu)
-            }))
-            .on_double_press(move |s: &mut State| pick.activate(s, Action::Play));
-        if let Some(pick) = selectable {
-            tile = tile
-                .a11y_selected(selected)
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.browse.current(pick) {
-                        crate::playlists::pick(s, pick.index, pick.revision, tx.mods());
-                    }
-                });
-        } else if let Some(pick) = shelved {
-            tile = tile
-                .a11y_selected(selected)
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    if s.browse.current(pick) {
-                        super::view::pick_song(s, pick.index, tx);
-                    }
-                });
+            }));
+        if selectable.is_some() || shelved.is_some() {
+            tile = tile.a11y_selected(selected);
         }
-        tile = self.lifts(s, tile);
-        tile = tile
-            .key(key.clone())
-            .focusable(true)
-            .focus_ring(2., 2., s.look.ink);
+        tile = self.presses(s, tile, selectable.or(shelved));
+        tile = tile.focusable(true).focus_ring(2., 2., s.look.ink);
         tile = self.keys(tile, key, selectable.is_some());
         // A descendant button owns its own press. Keep the whole row lit over
         // the cover and tools, but darken just the cover on a cover press.
@@ -1403,14 +1392,17 @@ fn album_column(
         .role("link")
         .h(32.)
         .max_w(width)
-        .on_press(move |s: &mut State| {
-            if let Some((_, track)) = pick.item(s)
-                && let Some(album) = &track.album
-            {
-                let id = album.id.clone();
-                super::open(s, super::Detail::Album(id));
-            }
-        });
+        .on_aimed_press(
+            move |s| pick.at(s),
+            move |s: &mut State, _| {
+                if let Some((_, track)) = pick.item(s)
+                    && let Some(album) = &track.album
+                {
+                    let id = album.id.clone();
+                    super::open(s, super::Detail::Album(id));
+                }
+            },
+        );
     column.child(parts::button::name(s, link, text, t.text.alpha(alpha)))
 }
 
@@ -1455,7 +1447,10 @@ impl Song {
         .size(width, 40.)
         .radius(4.)
         .press_group()
-        .on_press(move |s: &mut State| pick.activate(s, Action::Cover))
+        .on_aimed_press(
+            move |s| pick.at(s),
+            move |s: &mut State, _| pick.activate(s, Action::Cover),
+        )
         .on_secondary_press(crate::menus::opener::secondary(move |s| {
             pick.activate(s, Action::Menu)
         }))

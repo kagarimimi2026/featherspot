@@ -121,7 +121,8 @@ impl Host {
             let (zoom, place) = hang.fit(room, zoom, size);
             (self.zoom, self.size) = (zoom, size);
             // Elsewhere it stays the desktop's to place.
-            self.placed = cfg!(windows) || can_choose();
+            self.placed =
+                cfg!(windows) || can_choose() || cfg!(target_os = "macos") && self.icon.is_some();
             if self.placed {
                 handle.set_display(display);
                 let taken = self.screen.as_ref().map(|(target, _)| taken(target));
@@ -135,10 +136,15 @@ impl Host {
 
     /// Where it opens and goes back to, unless it was put somewhere.
     fn usual(&self) -> Hang {
+        let screen = self.screen.as_ref().map(|(target, _)| target);
+        if cfg!(target_os = "macos")
+            && let Some(hang) = place::by_icon(self.icon.as_ref(), screen)
+        {
+            return hang;
+        }
         if !can_choose() {
             return Hang::new(edge());
         }
-        let screen = self.screen.as_ref().map(|(target, _)| target);
         let panel = || Hang::panel(taken(screen?));
         Hang::corner(self.corner)
             .or_else(|| place::by_icon(self.icon.as_ref(), screen))
@@ -148,12 +154,18 @@ impl Host {
 
     /// The tray icon was pressed here, as its panel says.
     pub(super) fn pressed(&mut self, at: (i32, i32), zoom: f32, deck: (f32, f32)) {
-        if !can_choose() {
+        if !cfg!(target_os = "macos") && !can_choose() {
             return;
         }
         let displays = rune::displays();
-        // Where the app can tell where it is, that is in pixels.
-        let Some((on, point)) = place::pressed(at, &displays, !can_place()) else {
+        let desktop = if cfg!(target_os = "macos") {
+            place::Desktop::Mac
+        } else if cfg!(target_os = "linux") && !can_place() {
+            place::Desktop::Wayland
+        } else {
+            place::Desktop::Pixels
+        };
+        let Some((on, point)) = place::pressed(at, &displays, desktop) else {
             return;
         };
         let room = place::room(on);
@@ -359,18 +371,21 @@ impl Displayed {
         let old = &self.frame;
         let host = &s.mini.host;
         Arc::ptr_eq(&frame.source, &old.source)
-            && (self.position() - s.position_ms as f64).abs() < DRIFT
+            && (self.position() - frame.position as f64).abs() < DRIFT
             && frame.entry == old.entry
             && frame.live == old.live
             && frame.can_next == old.can_next
-            && frame.can_previous == old.can_previous
+            && frame.preview == old.preview
             && (&frame.track, &frame.lands) == (&old.track, &old.lands)
             && (frame.playing, frame.speed, frame.reduced) == (old.playing, old.speed, old.reduced)
             && (frame.layout, frame.large) == (old.layout, old.large)
             && (frame.pinned, frame.offered) == (old.pinned, old.offered)
             && (frame.below, frame.away) == (old.below, old.away)
-            && (&frame.why, frame.volume) == (&old.why, old.volume)
-            && (&frame.why_order, frame.order) == (&old.why_order, old.order)
+            && frame.volume_output == old.volume_output
+            && frame.reading == old.reading
+            && frame.whys == old.whys
+            && frame.volume == old.volume
+            && frame.order == old.order
             && frame.stage == old.stage
             && frame.tone == old.tone
             && frame.look.ink == old.look.ink
@@ -726,7 +741,7 @@ pub(crate) fn tick(s: &mut State) {
     take_tone(s);
     let previous = s.mini.host.shown.as_deref();
     let mut frame = Frame::new(s, previous.map(|d| &d.frame));
-    let picture = match (s.current().and_then(art::track_url), pixels) {
+    let picture = match (frame.track.as_deref().and_then(art::track_url), pixels) {
         (Some(url), Some(pixels)) => Picture::Pixels(url.as_ref().into(), pixels),
         // Only a request on its way holds the last one for a moment.
         _ if art::mini_pending(s) => Picture::Waits,
@@ -778,9 +793,7 @@ pub(crate) fn tick(s: &mut State) {
             tx.blur();
             panel.moves.begin();
         }
-        if shown.frame.why.is_some() {
-            panel.moves.seek.let_go();
-        }
+        panel.moves.volume.output(shown.frame.volume_output);
         panel.moves.clock = Clock {
             since: tx.clock() - shown.at.elapsed().as_secs_f64(),
             ..shown.clock()
@@ -959,6 +972,30 @@ mod tests {
         let told = seek.unwrap().1.value().unwrap();
         let mut times = (from..=seconds(&rt.state)).map(|s| crate::ui::times::length_ms(s * 1000));
         assert!(times.any(|time| time == told), "{told}, and not {from} s");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_menu_bar_press_opens_the_player_below_the_icon() {
+        let mut host = Host::default();
+        host.layout = Layout::new(1.);
+        let size = host.layout.size(false);
+        let room = (1440., 876.);
+        let click = Hang::by([1000., 24.], [0., 24., 0., 0.], room, size).unwrap();
+        host.icon = Some((DisplayTarget::UnderPointer, click));
+        host.opens = Some((DisplayTarget::UnderPointer, room));
+        let (window, handle) = OverlayHandle::pending();
+        host.handle = Some(handle);
+        host.place(false, 1., true, None);
+        let placement = window.core.requests.lock().unwrap().placement;
+        let Some(Some(rune::OverlayPlacement::Edge {
+            edge, align, inset, ..
+        })) = placement
+        else {
+            panic!("the menu bar did not place the mini player");
+        };
+        assert_eq!((edge, align), (ScreenEdge::Top, Align::End));
+        assert_eq!(inset, (440. - size.0 / 2.).round());
     }
 
     /// Two screens, and a window that lies where it is put or carried to.

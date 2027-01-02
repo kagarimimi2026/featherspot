@@ -748,7 +748,8 @@ fn coming(s: &State, name: &str, used: f32) -> Option<El> {
     let count = ((room / 52.) as usize).clamp(3, 9);
     let mut rows = col().w_full().pt(10.).role("list").label(name);
     for (i, track) in next.iter().take(count).enumerate() {
-        let title = plain(&track.title);
+        let title = track.display_title();
+        let title = plain(&title);
         let by = plain(&crate::controls::artists(track)).to_string();
         let lines = col()
             .grow(1.)
@@ -765,10 +766,11 @@ fn coming(s: &State, name: &str, used: f32) -> Option<El> {
                 .h(52.)
                 .gap(14.)
                 .center_y()
-                .child(
-                    s.image(track.thumbnail.as_deref(), 40.)
-                        .radius(radius::cover(40.)),
-                )
+                .child(s.image_in(
+                    crate::art::track_url(track).as_deref(),
+                    40.,
+                    radius::cover(40.),
+                ))
                 .child(lines)
                 .children(time.map(|t| say(&t, Type::Clock, look.ink2))),
         );

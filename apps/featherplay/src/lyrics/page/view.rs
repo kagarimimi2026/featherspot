@@ -1,5 +1,5 @@
 //! What the page looks like. Everything that moves is a `Live` value.
-use rune::{El, Key, Live, PointerPress, ScrollSource, Tx, col, el, row, text};
+use rune::{El, Live, PointerPress, ScrollSource, Tx, col, el, row, text};
 
 use super::layer::{Layer, Set};
 use super::place::{Block, Kind, Place};
@@ -158,6 +158,11 @@ impl Page {
                 Kind::Line(i) if words.verses[i].words.text.is_empty() => continue,
                 Kind::Line(i) => self
                     .line(look, host, layer, set, n, i, inks)
+                    .on_secondary_press(move |s: &mut S, at: PointerPress, _: &mut Tx| {
+                        if let Some(asked) = (host.page)(s).asked(i, [at.x, at.y]) {
+                            (host.menu)(s, asked);
+                        }
+                    })
                     .position_in_set(words.verses[..=i].iter().filter(filled).count(), count),
             };
             // What can have the focus is wider than its words, for the ring to
@@ -401,12 +406,7 @@ impl Page {
         let line = self
             .target(look, host, Kind::Line(i), label)
             .tab_index(if stop == Some(i) { 0 } else { -1 })
-            .hover_group()
-            .on_secondary_press(move |s: &mut S, at: PointerPress, _: &mut Tx| {
-                if let Some(asked) = (host.page)(s).asked(i, [at.x, at.y]) {
-                    (host.menu)(s, asked);
-                }
-            });
+            .hover_group();
         if layer.lit.lines.contains(&i) {
             line.current(rune::Current::True)
         } else {
@@ -449,8 +449,8 @@ impl Page {
                     return true;
                 }
                 if let Kind::Line(i) = kind
-                    && matches!(&e.key, Key::Text(k) if k.eq_ignore_ascii_case("c"))
-                    && e.mods.ctrl
+                    && crate::shell::primary(e)
+                    && e.is_command('c')
                     && let Some(asked) = (host.page)(s).asked(i, [0.; 2])
                 {
                     (host.copy)(s, &asked.text);

@@ -86,7 +86,10 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   pages. **Move left** and **Move right** in a pin's menu can move it to another page.
 - In Search (`Ctrl+K`), press `Enter` to search for what you typed. Use `↓` to
   choose a result or suggestion and `Ctrl+K` again to return to your query.
-  Both search boxes use the app language for labels such as **Song** and **Artist**.
+  Both search boxes accept titles with a colon, such as **Re:Zero** and
+  **Password: Love**, typed or pasted. Links, invitations and text that looks like a
+  password or key, such as **X-Api-Key:private**, stay out of searches and suggestions.
+  They use the app language for labels such as **Song** and **Artist**.
   Press `Ctrl+Enter` to play the top result or click **Play** on the cover of any
   result. With the field empty, select a recent search and press `Delete` to remove it.
   An unrelated playlist edit leaves the highlighted suggestion in place.
@@ -355,6 +358,8 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
    a match, press `1` to `5`, try your own search or leave the song out. While you
    listen, **Like** is unavailable. Point at a shortened title in the player bar
    to read it in full. Previews don't count towards History, Stats or scrobbles.
+   Previews play on this PC. If your queue is on a network speaker, the volume
+   slider controls the preview until you return to the queue.
    If you pause through the local API or lose the audio output, the preview
    stops and the queue stays paused.
    If YouTube limits requests or your proxy asks for a login during a preview,

@@ -771,7 +771,11 @@ fn own_themes(files: &[(&str, &str)]) {
     std::fs::create_dir_all(&home).unwrap();
     let dir = tempfile::TempDir::new_in(home).unwrap();
     for (stem, text) in files {
-        std::fs::write(dir.path().join(format!("{stem}.toml")), text).unwrap();
+        let mut path = dir.path().join(stem);
+        if path.extension().is_none() {
+            path.set_extension("toml");
+        }
+        std::fs::write(path, text).unwrap();
     }
     crate::ui::use_themes(crate::ui::read_themes(dir.path(), false).unwrap());
 }
@@ -784,7 +788,7 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
             "a",
             "name = 'Night harbour'\nextends = 'nord'\ntext2 = '#555555'",
         ),
-        ("b", "extends = 'nord'\nmenu = 'oops'"),
+        ("b.ToMl", "extends = 'nord'\nmenu = 'oops'"),
         (
             "c",
             "extends = 'nord'\nmenu = '#101820'\ntoast = '#203040'\nfield = '#0A0F14'\nsidebar = '#0D1117'\ncover-empty = '#334455'\ntext3 = '#C0FFEE'",
@@ -801,8 +805,8 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
                 .any(|said| said.contains(text))
         })
     };
-    assert!(shows(&rt, "Not used: b.toml."));
-    let why = "b.toml: menu: \"oops\" isn't a colour; write \"#RRGGBB\".";
+    assert!(shows(&rt, "Not used: b.ToMl."));
+    let why = "b.ToMl: menu: \"oops\" isn't a colour; write \"#RRGGBB\".";
     assert!(!shows(&rt, why));
     rt.click("info-Theme");
     settle(&mut rt);
@@ -835,7 +839,7 @@ fn own_themes_go_by_their_names_and_say_what_is_wrong_with_their_files() {
 
     own_themes(&[
         ("a", "extends = 'nord'\nmenu = 'oops'"),
-        ("b", "extends = 'nord'\nmenu = 'oops'"),
+        ("b.ToMl", "extends = 'nord'\nmenu = 'oops'"),
     ]);
     rt.update(|s, _| s.update_theme());
     settle(&mut rt);
@@ -939,6 +943,34 @@ fn where_no_keys_are_heard_quick_search_gives_the_command_to_copy() {
     }
     press(&mut rt, Key::Tab);
     assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
+}
+
+#[cfg(feature = "probe")]
+#[test]
+fn sound_keeps_the_playing_speaker_after_a_missed_scan() {
+    use featherplay_controller::controller::{SpeakerOutput, SpeakersState, UiEvent};
+    let _scope = HeadlessScopeGuard::enter();
+    for find in [true, false] {
+        let mut rt = window(|s| {
+            s.preferences.tab = Tab::Sound;
+            s.settings.find_speakers = find;
+            s.event(UiEvent::Speakers(SpeakersState {
+                searching: false,
+                speakers: Vec::new(),
+                output: SpeakerOutput::Playing {
+                    id: "tv".into(),
+                    name: "Kitchen".into(),
+                    volume: None,
+                },
+            }));
+        });
+        assert!(rt.accessibility_tree().nodes.iter().any(|(_, n)| {
+            n.author_id() == Some("pref-Output device") && n.value() == Some("Kitchen")
+        }));
+        rt.click("pref-Output device");
+        settle(&mut rt);
+        assert!(rt.find_by_role("option", "Kitchen").is_ok());
+    }
 }
 
 /// A long list begins at the entry that is chosen, wherever it opens and by whichever way. That

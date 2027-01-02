@@ -160,6 +160,36 @@ fn an_album_result_opens_the_album() {
 }
 
 #[test]
+fn a_translated_single_cannot_move_ahead_of_an_album_in_suggestions() {
+    let release = |id: &str, kind: &str| {
+        json!({"musicResponsiveListItemRenderer":{
+            "navigationEndpoint": browse(id, "MUSIC_PAGE_TYPE_ALBUM"),
+            "flexColumns": [
+                column(json!([{"text":"Homework"}])),
+                column(json!([{"text":kind}, {"text":" • "}, {"text":"Daft Punk"}]))
+            ]
+        }})
+    };
+    for (kind, first) in [
+        ("Singolo", "clean"),
+        ("Single", "clean"),
+        ("Album", "explicit"),
+    ] {
+        let mut twin = release("explicit", kind);
+        twin["musicResponsiveListItemRenderer"]["badges"] =
+            json!([crate::convert::explicit_badge()]);
+        let raw = reply(vec![], vec![release("clean", "Album"), twin]);
+        let got = convert::search_suggestions(&raw).unwrap();
+        assert_eq!(got.results.len(), 2);
+        assert!(
+            matches!(&got.results[0].item, HomeItem::Album(a) if a.id.0 == first),
+            "{kind}: {:?}",
+            got.results
+        );
+    }
+}
+
+#[test]
 fn a_playlist_result_opens_the_playlist() {
     let raw = reply(
         vec![],
@@ -198,6 +228,16 @@ fn a_row_it_cannot_open_is_left_out() {
 }
 
 #[test]
+fn all_lists_live_broadcasts_under_videos() {
+    let mut page = crate::convert::fixture_json("search_all_sections");
+    let video = &mut page.pointer_mut(SECTIONS).unwrap()[4]["itemSectionRenderer"]["contents"][0]["musicResponsiveListItemRenderer"];
+    video["badges"] = json!([{"liveBadge":{}}]);
+    let found = search(&page.to_string(), SearchFilter::All).unwrap();
+    assert!(found.videos.iter().any(|t| t.is_live()));
+    assert!(!found.songs.iter().any(|t| t.is_live()));
+}
+
+#[test]
 fn only_a_current_live_badge_without_a_length_marks_a_station() {
     let mut row = json!({
         "navigationEndpoint": {"watchEndpoint": {"videoId": "abcdefghijk"}},
@@ -225,6 +265,45 @@ fn only_a_current_live_badge_without_a_length_marks_a_station() {
 fn a_reply_without_sections_has_no_suggestions() {
     let got = convert::search_suggestions(&json!({ "responseContext": {} }).to_string());
     assert_eq!(got, Ok(SearchSuggestions::default()));
+}
+
+const SECTIONS: &str =
+    "/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
+
+#[test]
+fn all_keeps_album_artists_with_or_without_a_link() {
+    let mut page = crate::convert::fixture_json("search_all_sections");
+    for linked in [true, false] {
+        if !linked {
+            let album = &mut page.pointer_mut(SECTIONS).unwrap()[5]["itemSectionRenderer"]["contents"]
+                [0]["musicResponsiveListItemRenderer"];
+            album["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
+                [2] = json!({"text":"LOVE NECT"});
+        }
+        let found = search(&page.to_string(), SearchFilter::All).unwrap();
+        assert!(found.albums[0].single);
+        let artists = &found.albums[0].artists;
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "LOVE NECT");
+        assert_eq!(artists[0].id.is_some(), linked);
+    }
+}
+
+#[test]
+fn translated_kinds_never_replace_the_main_artist_in_all() {
+    for (name, artist) in [
+        ("search_all_sections", "Nat King Cole"),
+        ("search_all", "Daft Punk"),
+    ] {
+        let raw = fixture(name)
+            .replace("\"Song\"", "\"Brano\"")
+            .replace("\"Video\"", "\"Vídeo\"");
+        let found = search(&raw, SearchFilter::All).unwrap();
+        assert_eq!(found.songs[0].artists[0].name, artist);
+        if let Some(video) = found.videos.first() {
+            assert_eq!(video.artists[0].name, "SXYBIT");
+        }
+    }
 }
 
 #[test]
@@ -378,6 +457,64 @@ proptest::proptest! {
         let at = |id: &str| ids.iter().position(|v| *v == id).unwrap();
         assert!(at("other-edition") < at(&clean));
     }
+}
+
+/// Search suggestions move an explicit ATV song ahead of a clean duplicate without dropping
+/// rows or reordering music videos.
+#[test]
+fn search_suggestions_moves_explicit_song_ahead_without_dropping() {
+    let song = |id: &str| {
+        json!({
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    column(json!([{"text":"Without Me"}])),
+                    column(json!([{"text":"Song"}, {"text":" • "}, {"text":"Eminem"}]))
+                ],
+                "navigationEndpoint": {
+                    "watchEndpoint": {
+                        "videoId": id,
+                        "watchEndpointMusicSupportedConfigs": {
+                            "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" }
+                        }
+                    }
+                }
+            }
+        })
+    };
+    let mut explicit = song("EXPLICIT_ID");
+    explicit["musicResponsiveListItemRenderer"]["badges"] =
+        json!([crate::convert::explicit_badge()]);
+    let raw = reply(vec![], vec![song("CLEAN_ID"), explicit]);
+    let sugg = convert::search_suggestions(&raw).expect("parse");
+    assert_eq!(sugg.results.len(), 2, "both editions kept");
+    let ids: Vec<_> = sugg
+        .results
+        .iter()
+        .map(|r| match &r.item {
+            HomeItem::Track(t) => (t.id.0.as_str(), t.explicit),
+            other => panic!("expected track, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(ids, [("EXPLICIT_ID", true), ("CLEAN_ID", false)]);
+}
+
+#[test]
+fn an_explicit_episode_in_the_top_card_is_skipped_when_advancing() {
+    use featherplay_core::filters::{Filtered, ListenFilters};
+    let mut page = crate::convert::fixture_json("search_all");
+    let card = page.pointer_mut("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicCardShelfRenderer").unwrap();
+    card["title"]["runs"][0]["navigationEndpoint"] =
+        browse("MPEDpart1", "MUSIC_PAGE_TYPE_PODCAST_EPISODE_DETAIL_PAGE");
+    card["onTap"] = json!({"watchEndpoint":{"videoId":"part1"}});
+    card["badges"] = json!([crate::convert::explicit_badge()]);
+    let Some(HomeItem::Track(t)) = search(&page.to_string(), SearchFilter::All).unwrap().top else {
+        panic!("missing episode")
+    };
+    let filters = ListenFilters {
+        skip_explicit: true,
+        ..Default::default()
+    };
+    assert_eq!(filters.why(&t), Some(Filtered::Explicit));
 }
 
 #[test]

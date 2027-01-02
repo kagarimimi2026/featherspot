@@ -37,7 +37,7 @@ pub struct Theme {
     /// The colours are the system's, from its own high contrast.
     pub(crate) system: bool,
     theme_accent: bool,
-    tooltips: bool,
+    pub(super) tooltips: bool,
     own: palette::Own,
 }
 

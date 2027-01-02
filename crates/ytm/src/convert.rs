@@ -626,7 +626,7 @@ fn album_summary(a: SearchResultAlbum, extra: &Extra) -> AlbumSummary {
         thumbnail: best(&a.thumbnails),
         title: a.title,
         id: AlbumId(id),
-        single: false,
+        single: a.album_type == ytmapi_rs::common::AlbumType::Single,
         list: None,
     }
 }
@@ -755,7 +755,7 @@ impl Extra {
                         .collect();
                     let thumbnail = best_raw(val.pointer(ROW_THUMBNAILS));
                     let library = library::row_library(val);
-                    let explicit = explicit::has_explicit_badge(val, "badges");
+                    let explicit = explicit::has_explicit_badge(val);
                     extra.rows.entry(key.to_string()).or_insert(Row {
                         artists,
                         thumbnail,

@@ -1282,7 +1282,7 @@ cover accent.
 | `featherplay-endsession` | A hidden window that hears Windows' end-of-session messages and second launches (to show the window, with `--quick-search` to open the quick search box, or with a join link to look a room up: the room code's number in the message's lParam) | `crates/platform/src/windows/session_end.rs` |
 | `featherplay-desktop` (Linux) | Registers the tray and MPRIS, delivers the latest menu and playback state and handles teardown off the window thread | `apps/featherplay/src/desktop/live/native/bus.rs` |
 | global-hotkey's thread (Linux, X11) | The hotkeys' key grabs. global-hotkey takes one event handler per process, so featherplay installs one that looks each press up among the keys registered now (`ROUTES`). Each is registered on its own, so one that another app holds stops none of the others. The three hotkeys send a `UiCommand`, the quick search's key opens the box | `crates/integrations/src/hotkeys.rs` |
-| `featherplay-signin`, `featherplay-browser-signin`, `featherplay-browser-pipe` | WebView2 runs its own COM apartment and message loop on Windows. Browser sign-in waits up to 15 minutes for the browser to close. On Windows and for Chromium on macOS, the app then starts it headless on its temporary profile and asks for cookies through the DevTools pipe. On Linux and for Firefox on macOS it reads the profile's cookie database | `crates/platform/src/windows/webview.rs`, `apps/featherplay/src/account/browser.rs`, `apps/featherplay/src/account/browser/cdp.rs`, `crates/platform/src/linux/browsers/cookies.rs` |
+| `featherplay-signin`, `featherplay-browser-signin`, `featherplay-browser-pipe` | WebView2 runs its own COM apartment and message loop on Windows. Browser sign-in waits up to 15 minutes for the browser to close. On Windows and for Chromium on macOS, the app then starts it headless on its temporary profile and asks for cookies through the DevTools pipe. On Linux and for Firefox on macOS it reads the profile's cookie database | `crates/platform/src/windows/webview.rs`, `apps/featherplay/src/account/browser.rs`, `apps/featherplay/src/account/browser/cdp.rs`, `crates/platform/src/linux/browsers/cookies.rs`, `crates/platform/src/unix/cookies.rs` |
 | `featherplay-instance`, `featherplay-session-end`, `featherplay-spawner` (Linux) | The single-instance socket, which a second launch asks to show the window, with `--quick-search` to open the quick search box, or with a join link to look a room up (`join` and the code's number, `common::instance::request`); `SIGTERM` and `SIGHUP`, which close the app as Windows' end of session does; the thread the helpers start on, so the kernel ties them to the app | `crates/platform/src/linux/instance.rs`, `crates/platform/src/linux/session_end.rs`, `crates/platform/src/linux/process.rs` |
 
 There are also short-lived threads, such as opening the log folder and registering the app's
@@ -1758,15 +1758,19 @@ app can't replace, downloads the newer package of its own format and architectur
 (`install::package_name`) the same way, into `{cache}/updates/`, and offers "Install update"
 in Settings. That hands the file to the desktop's installer
 (`install::open_package`): the default app for its MIME type (`xdg-mime query default`, or
-`gio mime`; an archive manager doesn't count, `install::pick_handler`), opened with `gio
+`gio mime`; an archive manager doesn't count, `install::installs_packages`), opened with `gio
 open` (`xdg-open` without gio), as arguments, never through a shell and never with sudo or
-pkexec. featherplay keeps running; the installer replaces it, and the next start (no longer
+pkexec. Only a missing default leads to a lookup by the MIME type's older alias.
+featherplay keeps running; the installer replaces it, and the next start (no longer
 older than the release) deletes the package as it deletes a used setup. With no installer, or
 one that fails, a question over whatever page is open shows `install::install_command`
 (`sudo apt install`, `sudo dnf install`, `sudo zypper install` or `sudo pisi install` and the path, quoted for a shell) with Copy
 (`apps/featherplay/src/preferences/package.rs`). After a successful handoff About keeps the
 command visible in case the desktop opened a viewer. The cached filename must match this
-installation's format, architecture and release before launch. With automatic installs off, "Get it" downloads the package in the browser (`Release::get_url`).
+installation's format, architecture and release before launch. With automatic downloads off,
+"Get it" downloads the package in the browser (`Release::get_url`). If verification fails,
+"Get it" opens the featherplay website regardless of that setting. Automatic downloads
+retry that file once a day until verification succeeds or a newer release arrives.
 `updates::Kind::Package` is detected by the marker the package puts beside its binary,
 `<prefix>/share/featherplay/package` saying `deb`, `rpm` or `pisi` (`install::package_at`).
 `packaging/linux/build-linux.sh` stages the files and calls `build-packages.sh` for the

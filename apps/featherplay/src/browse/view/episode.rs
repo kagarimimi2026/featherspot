@@ -10,7 +10,8 @@ pub(super) fn header(s: &State, layout: Layout) -> El {
     let Some(t) = s.browse_song(0, 0) else {
         return el();
     };
-    let art = s.image_in(t.square_thumbnail(), layout.side, 8.);
+    let corner = Layout::cover_corner(layout.side, b.detail.as_ref());
+    let art = s.image_in(t.square_thumbnail(), layout.side, corner);
     let mut info = layout.info(s, &s.tr("Episode"), &plain(&t.title), "");
     let episode = t.episode.as_deref();
     if let Some(show) = episode.and_then(|e| e.show.as_ref()) {
@@ -81,6 +82,24 @@ pub(super) fn header(s: &State, layout: Layout) -> El {
         pick.activate(s, Action::Menu)
     }));
     layout.head(art.a11y_hidden(), info, actions.child(more))
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn a_large_episode_cover_keeps_the_corners_of_its_placeholder() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let s = crate::probe::start("episode", true).unwrap();
+    let rt = crate::browse::tests::still(s, (1800., 1100.));
+    let cover = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("header-cover"))
+        .unwrap();
+    assert!(cover.rect[2] > 300.);
+    assert_eq!(
+        cover.radius,
+        Layout::cover_corner(cover.rect[2], rt.state.browse.detail.as_ref())
+    );
 }
 
 /// The notes' heading and first lines while the episode loads.
@@ -205,7 +224,7 @@ pub(super) fn focus(s: &mut State, tx: &mut Tx) {
             None => (first < len).then_some(first),
         };
         if let Some(index) = next {
-            tx.scroll_into_view(format!("{}-0-{index}", b.generation));
+            tx.scroll_into_view(rows::slot_key(s, b.generation, 0, index));
             tx.focus_when_shown(format!("browse-row-0-{index}"), ring);
             return;
         }

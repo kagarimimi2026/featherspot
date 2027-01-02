@@ -602,6 +602,40 @@ mod tests {
         assert_eq!(show(false), show(true));
     }
 
+    #[cfg(not(feature = "probe"))]
+    #[test]
+    fn a_finished_row_request_cannot_cancel_the_mini_players_upgrade() {
+        use crate::{State, art::Overlay, state, transport::Transport};
+
+        let s = State::new(Transport::stalled(), state::bridge().1).started();
+        let size = (48., 48.);
+        let spec = rune::AppSpec::without_init("test", size, |s: &State, _| {
+            s.image(Some("demo://origami"), 48.)
+        });
+        let mut rt = rune::App::new(spec)
+            .with_state(s)
+            .headless_runtime(size, rune::Env::new(true, 1.));
+        rt.frame(0.);
+        let url = "demo://origami";
+        let mut mini = Overlay::default();
+        rt.update(|s, _| {
+            let ticket = s.art.entries[url].loading.as_ref().unwrap().ticket;
+            let image = RgbaImage::from_pixel(120, 120, Rgba([255, 0, 0, 255]));
+            let cover = Decoded::new(
+                image,
+                &[],
+                120,
+                Crop::Square,
+                WORKERS.try_acquire().unwrap(),
+            );
+            s.art.finish(url, Crop::Square, ticket, Ok(cover)).unwrap();
+            assert!(mini.pixels(s, Some(url), 256).is_some());
+        });
+        rt.frame(0.);
+        let job = rt.state.art.entries[url].loading.as_ref();
+        assert_eq!(job.map(|job| job.ticket), Some(mini.pending.unwrap().1));
+    }
+
     #[cfg(feature = "probe")]
     #[test]
     fn a_small_sleeve_is_promoted_on_the_first_themed_frame() {

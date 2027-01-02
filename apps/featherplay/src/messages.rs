@@ -415,7 +415,7 @@ fn whole(text: &str) -> &str {
 pub(crate) enum Id {
     /// No other message has this number.
     Own(u64),
-    Problem(usize),
+    Problem((usize, u8)),
     Update(u64),
 }
 

@@ -15,6 +15,9 @@ use crate::playlists::copy::Book;
 
 type Shared = Arc<Mutex<Book>>;
 
+mod cards;
+mod retries;
+
 #[test]
 fn a_zoomed_import_shows_the_whole_drop_instruction_in_portuguese() {
     let _scope = HeadlessScopeGuard::enter();
@@ -504,7 +507,7 @@ fn opening_a_song_near_the_bar_shows_its_matches() {
                 y + h
             );
         } else {
-            let [_, y, _, h] = rt.presented("import-out").unwrap().0;
+            let [_, y, _, h] = rt.presented(&format!("import-out-{at}")).unwrap().0;
             let bar = rt.presented("player-bar").unwrap().0[1];
             assert!(y + h <= bar, "row {at} ends at {}, bar at {bar}", y + h);
         }
@@ -924,7 +927,7 @@ fn only_what_is_in_the_playlist_is_added_and_only_what_is_kept_is_written() {
     rt.update(|s, tx| page::show(s, 0, tx));
     assert_eq!(rt.state.imports.page.open(), None);
     press(&mut rt, &format!("import-song-{row}"));
-    rt.click("import-out");
+    rt.click(&format!("import-out-{row}"));
     until(&mut rt, |s| stands(s) == Some(Stand::Written));
 }
 
@@ -1168,6 +1171,13 @@ fn live_import_results_cannot_leave_a_preview_pending() {
     assert!(!s.imports.listens.is(&station.id));
     assert!(!listen::offered(&s, &station));
     assert!(actions.try_recv().is_err());
+    drop(actions);
+    let song = s.current().unwrap().clone();
+    listen::toggle(&mut s, &song);
+    assert!(
+        !s.imports.listens.is(&song.id),
+        "the player did not receive the request"
+    );
 }
 
 #[test]
@@ -1183,6 +1193,7 @@ fn listening_shows_in_the_bar_and_ends_with_the_page() {
         track: track.clone(),
         at: Duration::from_secs(4),
         sounds: true,
+        speed: 1.,
     };
     rt.update(move |s, tx| {
         preview(s, "check", tx).unwrap();

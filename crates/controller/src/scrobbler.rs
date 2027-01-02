@@ -176,6 +176,8 @@ impl Owner {
 pub(crate) struct Heard {
     lastfm: Option<Option<String>>,
     listenbrainz: Option<Option<String>>,
+    // A room's catalogue answer can arrive during another play of the same video.
+    playing: Option<Arc<Playing>>,
 }
 
 /// The Last.fm keys Last.fm refused, by fingerprint (`{config}/lastfm-refused.json`), and
@@ -722,6 +724,14 @@ fn claim(queue: &mut OfflineQueue, owner: &Owner, service: Service) -> bool {
     changed
 }
 
+#[derive(Debug, PartialEq)]
+struct Playing {
+    queued: TrackId,
+    room: bool,
+    alt: Alternates,
+    song: Option<Box<Track>>,
+}
+
 /// Every scrobbling service that is on, and the rules they share.
 #[derive(Default)]
 pub(crate) struct Scrobblers {
@@ -734,8 +744,8 @@ pub(crate) struct Scrobblers {
     pending_listenbrainz: Option<Owner>,
     meta: Option<MetaOptions>,
     other_media: bool,
-    /// The current track's alternates, kept from when it started for its scrobble.
-    current: Option<(TrackId, Alternates)>,
+    /// The stream may have changed by the time the queue reports the listen.
+    current: Option<Arc<Playing>>,
     /// The Last.fm keys Last.fm refused.
     refused: Refused,
     /// The fingerprint and source of `lastfm`'s key.
@@ -995,10 +1005,26 @@ impl Scrobblers {
             .any(|s| s.connected() && !s.queue.is_empty() && s.unsure())
     }
 
-    /// `track` started; `alt` is its stream's alternates (default if unknown).
-    pub fn now_playing(&mut self, track: &Track, alt: Alternates) {
-        let s = self.pending(track, &alt, 0);
-        self.current = Some((track.id.clone(), alt));
+    /// `song` played in place of the queued video, if any.
+    pub fn now_playing(&mut self, track: &Track, alt: Alternates, song: Option<Box<Track>>) {
+        self.current = Some(Arc::new(Playing {
+            queued: track.id.clone(),
+            room: track.video_type == VideoType::Room,
+            alt,
+            song,
+        }));
+        self.announce(track);
+    }
+
+    /// The catalogue's words for the room's song that started last: its now playing.
+    pub fn named(&mut self, track: &Track) {
+        if matches!(&self.current, Some(p) if p.room && p.queued == track.id) {
+            self.announce(track);
+        }
+    }
+
+    fn announce(&mut self, track: &Track) {
+        let s = self.pending(track, 0, self.current.as_deref());
         let s = s.filter(|_| eligible(track.video_type, self.other_media));
         for sender in [&mut self.lastfm, &mut self.listenbrainz]
             .into_iter()
@@ -1012,14 +1038,10 @@ impl Scrobblers {
         }
     }
 
-    /// The catalogue's words for the room's song that started last: its now playing.
-    pub fn named(&mut self, track: &Track) {
-        if let Some((id, alt)) = &self.current
-            && *id == track.id
-        {
-            let alt = alt.clone();
-            self.now_playing(track, alt);
-        }
+    #[cfg(all(test, feature = "test-support"))]
+    pub(crate) fn waiting_pair(&mut self, service: Service) -> [&PendingScrobble; 2] {
+        let s = self.sender(service).unwrap();
+        [s.waiting.last().unwrap(), s.waiting_now.as_deref().unwrap()]
     }
 
     /// Last.fm on, at `url` (a test's stand-in), with nothing asked of the system's store.
@@ -1061,6 +1083,7 @@ impl Scrobblers {
         Heard {
             lastfm: user(&self.lastfm),
             listenbrainz: user(&self.listenbrainz),
+            playing: self.current.clone(),
         }
     }
 
@@ -1070,11 +1093,7 @@ impl Scrobblers {
         if !self.is_on() {
             return;
         }
-        let alt = match &self.current {
-            Some((id, alt)) if *id == track.id => alt.clone(),
-            _ => Alternates::default(),
-        };
-        let Some(s) = self.pending(track, &alt, unix(started)) else {
+        let Some(s) = self.pending(track, unix(started), heard.playing.as_deref()) else {
             log!("not scrobbled: {} has no artist", track.id.0);
             return;
         };
@@ -1254,10 +1273,13 @@ impl Scrobblers {
         }
     }
 
-    fn pending(&self, track: &Track, alt: &Alternates, timestamp: i64) -> Option<PendingScrobble> {
+    fn pending(&self, track: &Track, at: i64, play: Option<&Playing>) -> Option<PendingScrobble> {
         // What a room's host wrote is never sent (`RoomSongs`).
         let meta = self.meta.filter(|_| track.video_type != VideoType::Room)?;
-        PendingScrobble::from_track(track, alt, meta, timestamp)
+        let play = play.filter(|p| p.queued == track.id);
+        let track = play.and_then(|p| p.song.as_deref()).unwrap_or(track);
+        let alt = play.map(|p| p.alt.clone()).unwrap_or_default();
+        PendingScrobble::from_track(track, &alt, meta, at)
     }
 
     fn senders(&self) -> impl Iterator<Item = &Sender> {
@@ -1531,7 +1553,7 @@ mod tests {
         let (url, calls) = refusing_server();
         let (mut s, rx) = connected(&paths, "built-in-np", KeySource::Build, &url);
 
-        s.now_playing(&track(1), Alternates::default());
+        s.now_playing(&track(1), Alternates::default(), None);
         let (sent, _rx) = tokio::task::spawn_blocking(move || {
             let sent = rx.recv().unwrap();
             (sent, rx)
@@ -1551,7 +1573,7 @@ mod tests {
         assert!(s.untold());
 
         // Subsequent calls stop immediately: now_playing is skipped and scrobble queues offline.
-        s.now_playing(&track(2), Alternates::default());
+        s.now_playing(&track(2), Alternates::default(), None);
         s.scrobble(&track(2), SystemTime::now(), s.heard());
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -1580,7 +1602,7 @@ mod tests {
         assert!(s.signed_out(Service::Lastfm) && !s.signed_out(Service::ListenBrainz));
         assert_eq!(queued(&paths), 1);
 
-        s.now_playing(&track(2), Alternates::default());
+        s.now_playing(&track(2), Alternates::default(), None);
         s.scrobble(&track(2), SystemTime::now(), s.heard());
         s.flush();
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -1624,7 +1646,7 @@ mod tests {
         };
         let stale = start(&mut old);
         old.scrobble(&track(7), SystemTime::now(), old.heard());
-        old.now_playing(&track(8), Alternates::default());
+        old.now_playing(&track(8), Alternates::default(), None);
         assert_eq!(queued(&paths), 3, "new listens wait for credentials");
         let current = start(&mut old);
         assert!(!old.finish(Service::Lastfm, stale, None));
@@ -1705,7 +1727,7 @@ mod tests {
             let id = services
                 .begin(Service::Lastfm, &settings, &paths, ready.reply.clone())
                 .unwrap();
-            services.now_playing(&track(1), Alternates::default());
+            services.now_playing(&track(1), Alternates::default(), None);
             services.scrobble(&track(1), SystemTime::now(), services.heard());
             assert!(services.lastfm.as_ref().unwrap().waiting_now.is_some());
             assert_eq!(queued(&paths), 0);

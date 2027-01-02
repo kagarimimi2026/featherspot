@@ -75,8 +75,10 @@ fn places(rows: &Rows) -> Places {
         y += height;
         top
     };
-    let note = (matches!(rows.status, Status::Offline | Status::Empty)
-        || rows.status == Status::Recent && results == 0)
+    let note = (matches!(
+        rows.status,
+        Status::Offline | Status::Failed(..) | Status::Empty
+    ) || rows.status == Status::Recent && results == 0)
         .then(|| take(NOTE));
     let headed = rows.status == Status::Waiting || rows.status == Status::Recent && results > 0;
     let top = headed.then(|| take(head));
@@ -259,6 +261,7 @@ impl Input {
             }
             Status::Empty => tr!("No results for “{}”", self.rows.text),
             Status::Offline => tr!("You're offline").to_owned(),
+            Status::Failed(title, _) => i18n::text("", title).to_owned(),
             Status::Recent | Status::Reading | Status::Waiting | Status::Submit => {
                 self.asked = None;
                 return;
@@ -701,7 +704,7 @@ fn foot(input: &Input, look: &Look, shown: &Shown, sleeve: Option<El>, seen: &Li
             hints = hints.child(hint("Shift", tr!("Play next")));
         }
         if width >= 458. && !opens {
-            hints = hints.child(hint("Ctrl", tr!("Open")));
+            hints = hints.child(hint(&crate::ui::parts::keys::shortcut("Ctrl"), tr!("Open")));
         }
     }
     line.child(hints.live_opacity(seen))
@@ -782,6 +785,9 @@ pub(super) fn render<T: Target>(
     }
     if let Some(y) = places.note {
         let said = match status {
+            Status::Failed(title, line) => {
+                note(look, i18n::text("", title), i18n::text("", line), width)
+            }
             Status::Offline => note(
                 look,
                 tr!("You're offline"),
@@ -814,7 +820,7 @@ pub(super) fn render<T: Target>(
         let first = i == 0 && *status == Status::Results;
         let side = if first { 48. } else { 40. };
         let name = name(&result.item);
-        let subtitle = crate::search::result_subtitle(result);
+        let mut subtitle = crate::search::result_subtitle(result);
         let style = if first {
             manrope(18., 700., 23., -0.01)
         } else {
@@ -829,13 +835,19 @@ pub(super) fn render<T: Target>(
         } else {
             None
         };
-        let tag = input.tags[i].map(|tag| i18n::text("", tag));
+        let mut tag = None;
         let mut says = match does {
             Some(does) => format!("{name}, {subtitle}, {does}"),
             None => format!("{name}, {subtitle}"),
         };
-        if let Some(tag) = tag {
-            says = format!("{says}, {tag}");
+        if let Some(status) = input.tags[i] {
+            let text = i18n::text("", status);
+            says = format!("{says}, {text}");
+            if status == super::picks::LOAD_FAILED {
+                subtitle = text.into();
+            } else {
+                tag = Some(text);
+            }
         }
         let mut item = option::<T>(input, look, i, &says, h)
             .description(shown.guest.unwrap_or_default())
@@ -859,13 +871,7 @@ pub(super) fn render<T: Target>(
         }
         if selected {
             let (wide, guest) = (width >= 392., shown.guest.is_some());
-            let verb = if !guest {
-                Some(tr!("Play"))
-            } else if opens {
-                Some(tr!("Open"))
-            } else {
-                None
-            };
+            let verb = if guest { does } else { Some(tr!("Play")) };
             let next = wide && !guest;
             let open = wide && !opens;
             if verb.is_some() || next || open {

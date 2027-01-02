@@ -405,7 +405,7 @@ pub(super) fn by_hand(s: &mut State, at: usize, on: bool, tx: &mut Tx) {
         reveal(at, tx);
     }
     let to = if on { "import-hand" } else { "import-by-hand" };
-    tx.focus_when_shown(to, false);
+    tx.focus_when_shown(format!("{to}-{at}"), false);
 }
 
 /// Looks for a person's own words, beside the search of the import.
@@ -886,12 +886,14 @@ fn now(s: &State, job: &Job, at: usize) -> El {
             .child(acts(vec![goes_on(&s.tr("Try again"))])),
         Stand::Stopped => {
             let stopped = tr!("Stopped at {}", part());
-            let some = if wish.playlist().is_some() {
+            let some = if wish.writing.is_none() {
+                (counts.ready > 0).then(|| make(&tr!("Create with {}", count(counts.ready as u64)), false))
+            } else if wish.playlist().is_some() && !wish.unseen() {
                 (counts.new > 0 && wish.room() > 0).then(|| {
                     act(s, "import-rest", &s.tr("Add the rest"), false, |s, _| write::go_on(s))
                 })
             } else {
-                (counts.ready > 0).then(|| make(&tr!("Create with {}", count(counts.ready as u64)), false))
+                None
             };
             let mut all = vec![goes_on(&s.tr("Continue"))];
             all.extend(some);

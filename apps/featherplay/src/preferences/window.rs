@@ -139,7 +139,7 @@ pub(super) fn own_theme(p: &Settings) -> Option<ThemeFile> {
         .custom_theme
         .as_ref()
         .filter(|_| p.colour_theme == ColourTheme::Custom)?;
-    theme_files().into_iter().find(|theme| theme.stem == *stem)
+    theme_files().into_iter().find(|theme| theme.stem() == stem)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,10 +259,9 @@ fn saved(p: &Settings) -> Pick {
 /// cannot be, or the one in use is hard to read. The second is the whole story,
 /// where there is more to it.
 fn told(p: &Settings, files: &[ThemeFile]) -> Option<(bool, String, String)> {
-    let file = |theme: &ThemeFile| format!("{}.toml", clip(&theme.stem));
     let errors = files
         .iter()
-        .filter_map(|theme| Some(format!("{}.toml: {}.", theme.stem, theme.wrong()?)))
+        .filter_map(|theme| Some(format!("{}: {}.", theme.file, theme.wrong()?)))
         .collect::<Vec<_>>()
         .join("\n");
     let used = own_theme(p);
@@ -273,16 +272,13 @@ fn told(p: &Settings, files: &[ThemeFile]) -> Option<(bool, String, String)> {
             return Some((true, gone, errors));
         };
         if used.wrong().is_some() {
-            let said = tr!(
-                "{}.toml can't be used, so the Default shows.",
-                clip(&used.stem)
-            );
+            let said = tr!("{} can't be used, so the Default shows.", clip(&used.file));
             return Some((true, said, errors));
         }
     }
     if !errors.is_empty() {
         let refused = files.iter().filter(|theme| theme.wrong().is_some());
-        let names: Vec<_> = refused.map(file).collect();
+        let names: Vec<_> = refused.map(|theme| theme.file.as_str()).collect();
         let said = tr!("Not used: {}.", clip(&names.join(", ")));
         return Some((true, said, errors));
     }
@@ -294,7 +290,7 @@ fn told(p: &Settings, files: &[ThemeFile]) -> Option<(bool, String, String)> {
     let changed = tr!("Drawn a little differently here, so it stays readable.");
     Some((
         false,
-        tr!("{}.toml is hard to read in places.", clip(&used.stem)),
+        tr!("{} is hard to read in places.", clip(&used.file)),
         format!("{why} {changed}"),
     ))
 }
@@ -308,7 +304,7 @@ pub(super) fn theme(f: &Form<'_>, e: &Entry) -> Row {
         .zip(THEMES)
         .filter(|(theme, _)| !theme.high_contrast())
         .map(|(theme, name)| (Pick::Built(theme), f.tr(name)))
-        .chain(own.map(|theme| (Pick::Own(theme.stem.clone()), theme.name.clone())))
+        .chain(own.map(|theme| (Pick::Own(theme.stem().to_owned()), theme.name.clone())))
         .collect();
     let mut now = saved(p);
     if p.colour_theme == ColourTheme::Custom && !own_colours(p) {

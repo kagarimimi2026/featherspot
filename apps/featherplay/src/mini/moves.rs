@@ -202,7 +202,10 @@ impl Moves {
         }
         // A drag ends with the song that it was for.
         self.lands.clone_from(&frame.lands);
-        if self.seek.held() && self.scrub.as_ref() != self.lands.as_ref().map(|(id, _)| id) {
+        if self.seek.held()
+            && (frame.whys.skip() != crate::ui::parts::Can::Yes
+                || self.scrub.as_ref() != self.lands.as_ref().map(|(id, _)| id))
+        {
             self.seek.let_go();
         }
         self.name.step(now);

@@ -8,6 +8,12 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 "X-Language-Name: Português (Brasil)\n"
 
+msgid "{0}. {1}, up"
+msgstr "{0}. {1}, subiu"
+
+msgid "{0}. {1}, down"
+msgstr "{0}. {1}, desceu"
+
 msgid "Review Google's consent options in your browser."
 msgstr "Confira as opções de consentimento do Google no navegador."
 
@@ -1541,6 +1547,9 @@ msgstr "Artista"
 #: src/browse/view/collection.rs:291 src/browse/view/library.rs:1682
 msgid "Podcast"
 msgstr "Podcast"
+
+msgid "Mix"
+msgstr "Mix"
 
 #: src/browse/rows.rs:445 src/browse/view/collection.rs:295
 #: src/browse/view/library.rs:1685 src/home/quiet.rs:165
@@ -8854,8 +8863,8 @@ msgid "{}.toml is gone, so the Default shows."
 msgstr "O arquivo {}.toml não está mais disponível. O tema Padrão está em uso."
 
 #: src/preferences/window.rs:272
-msgid "{}.toml can't be used, so the Default shows."
-msgstr "Não foi possível usar {}.toml. O tema Padrão está em uso."
+msgid "{} can't be used, so the Default shows."
+msgstr "Não foi possível usar {}. O tema Padrão está em uso."
 
 #: src/preferences/window.rs:283
 msgid "Not used: {}."
@@ -8873,8 +8882,8 @@ msgid "Drawn a little differently here, so it stays readable."
 msgstr "Aparece um pouco diferente aqui, para continuar legível."
 
 #: src/preferences/window.rs:294
-msgid "{}.toml is hard to read in places."
-msgstr "Algumas partes do tema em {}.toml têm pouco contraste."
+msgid "{} is hard to read in places."
+msgstr "Algumas partes do tema em {} têm pouco contraste."
 
 #: src/preferences/window.rs:350
 msgid "{} is a dark theme."
@@ -11849,9 +11858,6 @@ msgstr "{} sobre {}: {}:1"
 #~ msgid "YouTube won't play this song in featherplay right now"
 #~ msgstr ""
 #~ "O YouTube não permite reproduzir esta música no featherplay no momento"
-
-#~ msgid "{0}. {1}, up"
-#~ msgstr "{0}. {1}, subiu"
 
 #~ msgid "Pick another country, or try again later."
 #~ msgstr "Escolha outro país ou tente novamente mais tarde."

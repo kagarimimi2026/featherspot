@@ -16,6 +16,7 @@ use featherplay_ytm::{
 use rune::Tx;
 
 use super::popup;
+use crate::home::CardAction;
 use crate::messages::{self, Message};
 use crate::ui::parts::Glyph;
 use crate::ui::parts::pop::Entry as _;
@@ -94,16 +95,12 @@ fn copied(s: &State, item: &HomeItem) -> bool {
 enum Pick {
     Play,
     Shuffle,
-    Radio,
-    Next,
-    Enqueue,
+    Card(CardAction),
     Artist(ArtistId),
     Pin(bool),
     Folder,
     /// To a new playlist.
     CopyAll,
-    Copy,
-    Block(bool),
     Remove,
 }
 
@@ -111,6 +108,61 @@ fn artist_ref(a: &featherplay_ytm::ArtistSummary) -> ArtistRef {
     ArtistRef {
         id: Some(a.id.clone()),
         name: a.name.clone(),
+    }
+}
+
+type Choice = (&'static str, &'static str, Icon, CardAction);
+
+impl CardAction {
+    pub(crate) const LINK: Choice = ("menu-copy", "Copy link", Icon::Link, Self::Copy);
+
+    pub(crate) fn playback(with_radio: bool) -> impl Iterator<Item = Choice> {
+        let radio = ("card-radio", "Start radio", Icon::Radio, Self::Radio);
+        with_radio.then_some(radio).into_iter().chain([
+            ("card-next", "Play next", Icon::PlayNext, Self::Next),
+            ("card-enqueue", "Add to queue", Icon::Enqueue, Self::Enqueue),
+        ])
+    }
+
+    pub(crate) fn links(s: &State, item: &HomeItem) -> impl Iterator<Item = Choice> {
+        let block = if let HomeItem::Artist(a) = item {
+            let blocked = s.filters.blocks(&artist_ref(a));
+            let name = if blocked {
+                "Unblock artist"
+            } else {
+                "Block artist"
+            };
+            Some(("card-block", name, Icon::Block, Self::Block(!blocked)))
+        } else {
+            None
+        };
+        std::iter::once(Self::LINK).chain(block)
+    }
+
+    pub(crate) fn apply(self, s: &mut State, tx: &mut Tx, item: &HomeItem, source: Arc<Source>) {
+        match self {
+            Self::Next | Self::Enqueue | Self::Radio => {
+                if s.following() {
+                    crate::rooms::blocked_pick(s);
+                } else {
+                    queue(s, item, source, self);
+                }
+            }
+            Self::Copy => {
+                let link = match item {
+                    HomeItem::Album(a) => Link::Album(a.id.clone()),
+                    HomeItem::Artist(a) => Link::Artist(a.id.clone()),
+                    HomeItem::Playlist(p) => Link::Playlist(p.id.clone()),
+                    HomeItem::Track(_) => return,
+                };
+                super::copy_link(s, tx, &link);
+            }
+            Self::Block(on) => {
+                if let HomeItem::Artist(a) = item {
+                    super::block_artist(s, artist_ref(a), on);
+                }
+            }
+        }
     }
 }
 
@@ -144,6 +196,7 @@ pub(super) fn panel(s: &State, width: f32, card: &Arc<Card>) -> Option<popup::Pa
         )
     };
     let action = |key: &str, name: &'static str, icon, pick| named(key, &s.tr(name), icon, pick);
+    let shared = |(key, name, icon, pick): Choice| action(key, name, icon, Pick::Card(pick));
     let liked = liked(item);
     let mut items = Vec::new();
     if !s.following() {
@@ -154,22 +207,8 @@ pub(super) fn panel(s: &State, width: f32, card: &Arc<Card>) -> Option<popup::Pa
             Icon::Shuffle,
             Pick::Shuffle,
         ));
-        if matches!(item, HomeItem::Artist(_)) {
-            items.push(action(
-                "card-radio",
-                "Start radio",
-                Icon::Radio,
-                Pick::Radio,
-            ));
-        }
         if !liked {
-            items.push(action("card-next", "Play next", Icon::PlayNext, Pick::Next));
-            items.push(action(
-                "card-enqueue",
-                "Add to queue",
-                Icon::Enqueue,
-                Pick::Enqueue,
-            ));
+            items.extend(CardAction::playback(matches!(item, HomeItem::Artist(_))).map(shared));
         }
     }
     if !liked {
@@ -197,21 +236,7 @@ pub(super) fn panel(s: &State, width: f32, card: &Arc<Card>) -> Option<popup::Pa
             items.push(action("card-pin", name, Icon::Pin, Pick::Pin(!pinned)));
         }
         if !matches!(item, HomeItem::Playlist(p) if account_playlist(&p.id.0)) {
-            items.push(action("menu-copy", "Copy link", Icon::Link, Pick::Copy));
-        }
-        if let HomeItem::Artist(a) = item {
-            let blocked = s.filters.blocks(&artist_ref(a));
-            let name = if blocked {
-                "Unblock artist"
-            } else {
-                "Block artist"
-            };
-            items.push(action(
-                "card-block",
-                name,
-                Icon::Block,
-                Pick::Block(!blocked),
-            ));
+            items.extend(CardAction::links(s, item).map(shared));
         }
     }
     if liked && copied(s, item) {
@@ -272,13 +297,7 @@ fn apply(s: &mut State, tx: &mut Tx, card: &Card, pick: &Pick) {
             };
             quick::play_place(s, page, matches!(pick, Pick::Shuffle));
         }
-        Pick::Next | Pick::Enqueue | Pick::Radio => {
-            if s.following() {
-                crate::rooms::blocked_pick(s);
-            } else {
-                queue(s, card, pick);
-            }
-        }
+        Pick::Card(action) => action.apply(s, tx, &card.item, card.source.clone()),
         Pick::Artist(id) => browse::open_place(s, Place::Artist(id.clone())),
         Pick::Pin(on) => home::pin_card(s, &card.item, *on),
         Pick::Folder => {
@@ -296,15 +315,6 @@ fn apply(s: &mut State, tx: &mut Tx, card: &Card, pick: &Pick) {
                 );
             }
         }
-        Pick::Copy => {
-            let link = match &card.item {
-                HomeItem::Album(a) => Link::Album(a.id.clone()),
-                HomeItem::Artist(a) => Link::Artist(a.id.clone()),
-                HomeItem::Playlist(p) => Link::Playlist(p.id.clone()),
-                HomeItem::Track(_) => return,
-            };
-            super::copy_link(s, tx, &link);
-        }
         Pick::CopyAll => {
             if let HomeItem::Playlist(p) = &card.item {
                 let from = (super::opener_of_last(s), false);
@@ -312,11 +322,6 @@ fn apply(s: &mut State, tx: &mut Tx, card: &Card, pick: &Pick) {
             }
         }
         Pick::Remove => browse::remove(s, vec![card.item.clone()], tx),
-        Pick::Block(on) => {
-            if let HomeItem::Artist(a) = &card.item {
-                super::block_artist(s, artist_ref(a), *on);
-            }
-        }
     }
 }
 
@@ -511,6 +516,12 @@ pub(crate) fn many(s: &mut State, source: Arc<Source>, items: Vec<HomeItem>, wha
         crate::rooms::blocked_pick(s);
         return;
     }
+    if what == Many::Enqueue
+        && let [item] = &items[..]
+        && !matches!(item, HomeItem::Track(_))
+    {
+        return queue(s, item, source, CardAction::Enqueue);
+    }
     let name = match &items[..] {
         [one] => Some(home::captions(one).0),
         _ => None,
@@ -569,13 +580,12 @@ pub(crate) fn many(s: &mut State, source: Arc<Source>, items: Vec<HomeItem>, wha
     });
 }
 
-fn queue(s: &State, card: &Card, pick: &Pick) {
-    let next = matches!(pick, Pick::Next);
-    let radio = matches!(pick, Pick::Radio);
-    let source = card.source.clone();
+fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: CardAction) {
+    let next = pick == CardAction::Next;
+    let radio = (pick == CardAction::Radio).then(|| s.transport.catalog.request_play());
     let login = s.source();
     let queue = s.transport.catalog.play_id();
-    let (title, failure) = match &card.item {
+    let (title, failure) = match item {
         HomeItem::Album(a) => (plain(&a.title), /* tr */ "Couldn't load the album."),
         HomeItem::Artist(a) => (plain(&a.name), /* tr */ "Couldn't load the artist."),
         HomeItem::Playlist(p) => (
@@ -585,34 +595,43 @@ fn queue(s: &State, card: &Card, pick: &Pick) {
         HomeItem::Track(_) => return,
     };
     let title = title.into_owned();
+    let origin = source.clone();
     let finish = move |s: &mut State, result: Result<Vec<Track>, ApiError>| {
         if !Arc::ptr_eq(&s.source(), &login)
             || s.following()
             || s.transport.catalog.play_id() != queue
+            || radio.is_some_and(|request| !s.transport.catalog.still_wanted(request))
             || account::pending(s)
         {
             return;
         }
-        match result {
-            Ok(tracks) if tracks.is_empty() => {
+        match (result, radio) {
+            (Ok(tracks), _) if tracks.is_empty() => {
                 s.tell(Message::of(title.clone(), tr!("No songs yet")).glyph(Glyph::Note));
             }
-            Ok(tracks) if radio => {
-                artist_radio(s, tracks.into_iter().find(crate::state::radio_seed), source);
+            (Ok(tracks), Some(request)) => {
+                if let Some(seed) = tracks.into_iter().find(crate::state::radio_seed) {
+                    s.send(super::Action::Radio {
+                        seed: seed.id,
+                        origin,
+                        request,
+                    });
+                } else {
+                    s.notice(s.tr("Couldn't load the artist."));
+                }
             }
-            Ok(tracks) => {
+            (Ok(tracks), None) => {
                 let edit = if next {
                     QueueAction::PlayNextAll(tracks)
                 } else {
                     QueueAction::Enqueue(tracks)
                 };
-                messages::queue(s, edit, Some(&title), &[], source);
+                messages::queue(s, edit, Some(&title), &[], origin);
             }
-            Err(e) => super::failure(s, failure, &e),
+            (Err(e), _) => super::failure(s, failure, &e),
         }
     };
-    let source = card.source.clone();
-    match &card.item {
+    match item {
         HomeItem::Album(a) => {
             let id = a.id.clone();
             super::request(
@@ -653,6 +672,29 @@ fn queue(s: &State, card: &Card, pick: &Pick) {
         }
         HomeItem::Track(_) => {}
     }
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn an_older_artist_reply_cannot_start_radio_over_a_newer_pick() {
+    use featherplay_controller::controller::Action;
+    let mut s = crate::probe::start("library", true).unwrap();
+    let f = s.transport.catalog.fixtures().unwrap();
+    let mut artists = f.library_artists().unwrap().into_iter();
+    let mut ask = |s: &mut State| {
+        let item = HomeItem::Artist(artists.next().unwrap());
+        s.hold_reply(|s| queue(s, &item, s.source(), CardAction::Radio))
+    };
+    let mut sent = s.transport.capture_actions();
+    let first = ask(&mut s);
+    let second = ask(&mut s);
+    second(&mut s);
+    let Action::Radio { request, .. } = sent.try_recv().unwrap() else {
+        panic!("missing radio");
+    };
+    first(&mut s);
+    assert!(s.transport.catalog.still_wanted(request));
+    assert!(sent.try_recv().is_err());
 }
 
 /// One playlist goes in whole, as from its menu. Several give so many songs, and

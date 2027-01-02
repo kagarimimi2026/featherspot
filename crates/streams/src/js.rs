@@ -872,7 +872,7 @@ impl Runner {
                 let Some(job) = queue.remove(first.unwrap_or(0)) else {
                     break;
                 };
-                if job.watch.over() {
+                if job.watch.cancelled.load(Ordering::Relaxed) {
                     // Its resolve stopped waiting while the job was queued.
                     continue;
                 }
@@ -1176,6 +1176,22 @@ g.make=function(a,b,c){var d=new g.Url(a);d.set("alr","yes");if(c)d.set(b,c);ret
             .unwrap();
         assert_eq!(a.n["abc"], "cba");
         assert_eq!(a.sig["xy123"], "123");
+    }
+
+    #[tokio::test]
+    async fn a_slow_player_reply_leaves_time_to_run_its_challenges() {
+        let p = player("slow-reply", FAKE_PLAYER);
+        let solver = Solver::with_limits(&p, SOLVE).unwrap();
+        let cancelled = Solver::with_limits(&p, SOLVE).unwrap();
+        cancelled.watch.cancel();
+        assert_eq!(
+            cancelled.solve(&["abc".into()], &[]).await.unwrap_err(),
+            STOPPED
+        );
+        solver.watch.allow(Duration::ZERO);
+        assert!(solver.watch.timed_out());
+        let a = solver.solve(&["abc".into()], &[]).await.unwrap();
+        assert_eq!(a.n["abc"], "cba");
     }
 
     #[tokio::test]

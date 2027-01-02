@@ -13,6 +13,8 @@ use tokio::task::JoinHandle;
 
 use crate::{State, account, menus};
 
+pub(super) const LOAD_FAILED: &str = /* tr */ "Couldn't load the songs.";
+
 pub(super) fn page(item: &HomeItem) -> Option<Place> {
     Some(match item {
         HomeItem::Track(t) => Place::Album(t.album.as_ref()?.id.clone()),
@@ -317,21 +319,48 @@ pub(super) struct Batch {
 struct Order {
     after: Option<TrackId>,
     first: usize,
-    waiting: VecDeque<Option<Vec<Track>>>,
+    waiting: VecDeque<Pick>,
+}
+
+struct Pick {
+    rows: std::sync::Weak<super::Rows>,
+    index: usize,
+    tracks: Option<Vec<Track>>,
 }
 
 impl Order {
-    fn reserve(&mut self) -> (usize, bool) {
-        let follows = self.after.is_some() || !self.waiting.is_empty();
+    fn reserve(&mut self, rows: &Arc<super::Rows>, index: usize) -> usize {
         let slot = self.first + self.waiting.len();
-        self.waiting.push_back(None);
-        (slot, follows)
+        self.waiting.push_back(Pick {
+            rows: Arc::downgrade(rows),
+            index,
+            tracks: None,
+        });
+        slot
     }
 
-    fn finish(&mut self, slot: usize, list: Vec<Track>) -> Option<QueueAction> {
-        self.waiting[slot - self.first] = Some(list);
+    fn finish(
+        &mut self,
+        slot: usize,
+        list: Vec<Track>,
+        mut tag: impl FnMut(Arc<super::Rows>, usize, &'static str),
+    ) -> Option<QueueAction> {
+        self.waiting[slot - self.first].tracks = Some(list);
         let mut tracks = Vec::new();
-        while let Some(Some(next)) = self.waiting.pop_front_if(|slot| slot.is_some()) {
+        while let Some(pick) = self.waiting.pop_front_if(|pick| pick.tracks.is_some()) {
+            let next = pick.tracks.unwrap();
+            if let Some(rows) = pick.rows.upgrade() {
+                let text = if next.is_empty() {
+                    LOAD_FAILED
+                } else if self.after.is_some() || !tracks.is_empty() {
+                    /* tr */
+                    "Plays after it"
+                } else {
+                    /* tr */
+                    "Plays next"
+                };
+                tag(rows, pick.index, text);
+            }
             if tracks.is_empty() {
                 tracks = next;
             } else {
@@ -347,10 +376,11 @@ impl Order {
     }
 }
 
-pub(super) fn next(s: &mut State, item: &HomeItem) -> bool {
+pub(super) fn next(s: &mut State, rows: &Arc<super::Rows>, index: usize) {
+    let item = &rows.music.results[index].item;
     let queue = s.transport.catalog.play_id();
     let Some(session) = &mut s.quick.session else {
-        return false;
+        return;
     };
     let batch = &mut session.picks;
     if queue != batch.queue {
@@ -360,13 +390,23 @@ pub(super) fn next(s: &mut State, item: &HomeItem) -> bool {
         };
     }
     let order = batch.order.clone();
-    let (slot, follows) = order.lock_or_recover().reserve();
+    let slot = order.lock_or_recover().reserve(rows, index);
     let source = s.source();
     let finish = move |s: &mut State, tracks| {
-        if valid(s, &source)
-            && s.transport.catalog.play_id() == queue
-            && let Some(edit) = order.lock_or_recover().finish(slot, tracks)
-        {
+        if !valid(s, &source) || s.transport.catalog.play_id() != queue {
+            return;
+        }
+        let edit = order
+            .lock_or_recover()
+            .finish(slot, tracks, |rows, index, text| {
+                #[cfg(feature = "probe")]
+                if Arc::ptr_eq(&s.quick.input.rows, &rows) {
+                    s.quick.input.tag(index, text);
+                }
+                #[cfg(not(feature = "probe"))]
+                super::live::tag(s, rows, index, text);
+            });
+        if let Some(edit) = edit {
             s.edit_queue(edit, source);
         }
     };
@@ -396,7 +436,6 @@ pub(super) fn next(s: &mut State, item: &HomeItem) -> bool {
             post.send(move |s| finish(s, tracks));
         });
     }
-    follows
 }
 
 #[cfg(feature = "probe")]
@@ -626,24 +665,32 @@ fn shift_enter_keeps_press_order_even_when_a_slow_pick_fails() {
     let first = tracks.next().unwrap();
     let second = tracks.next().unwrap();
     let mut batch = Order::default();
-    let (album, false) = batch.reserve() else {
-        panic!()
-    };
-    let (song, true) = batch.reserve() else {
-        panic!()
-    };
-    assert!(batch.finish(song, vec![second.clone()]).is_none());
+    let rows = Arc::new(super::Rows::default());
+    let mut tags = Vec::new();
+    let mut tag = |_, i, text: &'static str| tags.push((i, text));
+    let album = batch.reserve(&rows, 0);
+    let song = batch.reserve(&rows, 1);
+    assert!(batch.finish(song, vec![second.clone()], &mut tag).is_none());
     let Some(QueueAction::PlayAfter {
         tracks,
         after: None,
-    }) = batch.finish(album, vec![first.clone()])
+    }) = batch.finish(album, vec![first.clone()], &mut tag)
     else {
         panic!()
     };
     assert_eq!(tracks, [first.clone(), second.clone()]);
-    let (failed, _) = batch.reserve();
-    let (song, _) = batch.reserve();
-    assert!(batch.finish(song, vec![first.clone()]).is_none());
-    assert!(matches!(batch.finish(failed, vec![]),
+    let failed = batch.reserve(&rows, 2);
+    let song = batch.reserve(&rows, 3);
+    assert!(batch.finish(song, vec![first.clone()], &mut tag).is_none());
+    assert!(matches!(batch.finish(failed, vec![], tag),
         Some(QueueAction::PlayAfter { tracks, after: Some(id) }) if tracks == [first] && id == second.id));
+    assert_eq!(
+        tags,
+        [
+            (0, "Plays next"),
+            (1, "Plays after it"),
+            (2, "Couldn't load the songs."),
+            (3, "Plays after it")
+        ]
+    );
 }

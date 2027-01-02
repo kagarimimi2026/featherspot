@@ -17,11 +17,11 @@ use featherplay_controller::catalog::Source;
 use featherplay_controller::suggest::{Action, INTERVAL, MAX_IN_FLIGHT, Paced};
 use featherplay_controller::task;
 use featherplay_core::tr;
-use featherplay_ytm::{HomeItem, QuerySuggestion, SearchSuggestions};
+use featherplay_ytm::{ApiError, HomeItem, QuerySuggestion, SearchSuggestions};
 use rune::TextEdit;
 use tokio::task::JoinHandle;
 
-use crate::search::query::{Query, classify};
+use crate::search::query::{self, Query};
 use crate::ui::small::{Kind, Tone, Toned};
 use crate::{State, account, browse, menus, rooms, search};
 #[cfg(not(feature = "probe"))]
@@ -111,6 +111,7 @@ enum Status {
     Results,
     Empty,
     Offline,
+    Failed(&'static str, &'static str),
     Submit,
 }
 
@@ -456,7 +457,7 @@ fn edited(s: &mut State, text: String) {
     }
     let retain = session.rows.status == Status::Results && query.starts_with(&session.rows.text);
     query.clone_into(&mut session.query);
-    if query.is_empty() || classify(query) != Query::Music {
+    if query.is_empty() || query::classify(query) != Query::Music {
         session.cancel();
         session.suggester.close();
         let rows = if query.is_empty() {
@@ -539,7 +540,7 @@ fn act(s: &mut State, next: Action) {
                     };
                     if session.generation == generation {
                         session.requests.retain(|(id, _)| *id != ask);
-                        let follow_up = answered(s, ask, &query, result.ok());
+                        let follow_up = answered(s, ask, &query, result);
                         act(s, follow_up);
                     }
                 });
@@ -551,23 +552,35 @@ fn act(s: &mut State, next: Action) {
 
 /// An answer has come, or none could. Only that to all the words is shown. The
 /// suggester keeps the others.
-fn answered(s: &mut State, ask: u64, query: &str, music: Option<SearchSuggestions>) -> Action {
+fn answered(
+    s: &mut State,
+    ask: u64,
+    query: &str,
+    music: Result<SearchSuggestions, ApiError>,
+) -> Action {
     let Some(session) = &mut s.quick.session else {
         return Action::None;
     };
     let matching = session.query == query;
     match music {
-        Some(music) => {
+        Ok(music) => {
             let (shown, follow_up) = session.suggester.answered(ask, query, music);
             if matching && let Some(music) = shown {
                 publish(s, Rows::answer(music, query));
             }
             follow_up
         }
-        None => {
+        Err(error) => {
             let (fresh, follow_up) = session.suggester.failed(ask);
             if matching && fresh {
-                publish(s, Rows::only(Status::Offline, query));
+                let trouble = crate::home::Trouble::of(&error);
+                log::warn!("Quick search suggestions: {}", trouble.title);
+                let status = if error.unanswered() {
+                    Status::Offline
+                } else {
+                    Status::Failed(trouble.title, trouble.line.unwrap_or_default())
+                };
+                publish(s, Rows::only(status, query));
             }
             follow_up
         }
@@ -617,20 +630,7 @@ fn pick(s: &mut State, rows: Arc<Rows>, index: usize, how: How) {
             close(s, true);
             play_item(s, &result.item);
         }
-        How::Next => {
-            let follows = picks::next(s, &result.item);
-            let tag = if follows {
-                /* tr */
-                "Plays after it"
-            } else {
-                /* tr */
-                "Plays next"
-            };
-            #[cfg(feature = "probe")]
-            s.quick.input.tag(index, tag);
-            #[cfg(not(feature = "probe"))]
-            live::tag(s, rows, index, tag);
-        }
+        How::Next => picks::next(s, &rows, index),
     }
 }
 
@@ -878,7 +878,7 @@ mod tests {
     fn answer(rt: &mut Runtime<State>, words: &str, music: &SearchSuggestions) {
         rt.update(|s, tx| {
             // Longer words were asked for later.
-            answered(s, words.len() as u64, words, Some(music.clone()));
+            answered(s, words.len() as u64, words, Ok(music.clone()));
             tx.request_poll();
         });
         rt.frame(1. / 60.);
@@ -991,6 +991,65 @@ mod tests {
         assert!(!told(&mut rt).iter().any(|line| line == "Searching…"));
         let taken = id(&rt.state.quick.recent.picks()[0].item);
         assert_eq!(taken, id(&one.results[1].item));
+    }
+
+    #[test]
+    fn a_failed_pick_takes_back_its_play_next_confirmation() {
+        use featherplay_core::i18n;
+        let _scope = HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("quick-search", true).unwrap();
+        let f = s.transport.catalog.fixtures().unwrap();
+        f.answer_liked_videos(Err(featherplay_ytm::ApiError::NotFound));
+        let mut list = f.library_playlists().unwrap().remove(0);
+        list.id.0 = featherplay_ytm::convert::LIKED_VIDEOS.into();
+        let mut music = SearchSuggestions::default();
+        music.results.push(featherplay_ytm::SuggestedResult {
+            item: HomeItem::Playlist(list),
+            subtitle: "Playlist".into(),
+        });
+        s.quick.input.edit.paste("liked");
+        publish(&mut s, Rows::answer(music, "liked"));
+        let rows = s.quick.input.rows.clone();
+        let reply = s.hold_reply(|s| pick(s, rows, 0, How::Next));
+        assert_eq!(s.quick.input.tags[0], None);
+        reply(&mut s);
+        assert_eq!(s.quick.input.tags[0], Some("Couldn't load the songs."));
+        let mut rt = crate::probe::reduced(s, (480., 600.));
+        for lang in std::iter::once("en").chain(i18n::languages().iter().map(|l| l.code)) {
+            assert!(i18n::select(lang));
+            let error = i18n::text("", "Couldn't load the songs.");
+            for scale in [1., 1.5] {
+                for width in 320..=WIDTH as u32 {
+                    // The preview has a 24-point margin on both sides.
+                    rt.set_viewport((width as f32 + 48., 600.), scale);
+                    rt.step_headless(0.);
+                    let [left, _, panel, _] = rt.presented("quick-search").unwrap().0;
+                    assert_eq!(panel, width as f32, "{lang} {scale}");
+                    let [x, _, w, _] = rt.presented("quick-does").unwrap().0;
+                    let all = rt.elements();
+                    let line = |text| {
+                        all.iter()
+                            .find(|e| e.text.as_deref() == Some(text))
+                            .unwrap()
+                            .rect
+                    };
+                    let [tx, ty, tw, _] = line(tr!("Liked videos"));
+                    let [ex, ey, ew, _] = line(error);
+                    assert!(
+                        tw >= 48. && tx + tw <= x,
+                        "{lang} {scale} {width}: title {tw}"
+                    );
+                    assert!(
+                        ex == tx && ey > ty && ew > 0. && ex + ew <= x,
+                        "{lang} {scale} {width}: error"
+                    );
+                    assert!(x + w <= left + panel, "{lang} {scale} {width}: commands");
+                    if panel == WIDTH {
+                        assert!(offers(&rt));
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1224,6 +1283,27 @@ mod tests {
     }
 
     #[test]
+    fn quick_search_opens_an_exact_suggestion_for_a_colon_title() {
+        let _scope = HeadlessScopeGuard::enter();
+        let s = crate::probe::start("quick-search", true).unwrap();
+        let mut rt = crate::probe::reduced(s, (1100., 700.));
+        rt.paste("vault:track:abc");
+        rt.frame(0.);
+        assert!(rt.state.quick.input.rows.status == Status::Submit);
+        assert!(rt.state.quick.session.as_ref().unwrap().requests.is_empty());
+        press(&mut rt, Key::Command('a'), crate::probe::PRIMARY);
+        press(&mut rt, Key::Text("Re:Zero".into()), Mods::NONE);
+        assert!(rt.state.quick.input.rows.status != Status::Submit);
+        rt.update(|s, _| {
+            late(s);
+            publish(s, Rows::submit("Re:Zero", Status::Results));
+        });
+        rt.frame(0.);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        assert_eq!(browse::query(&rt.state), Some("Re:Zero"));
+    }
+
+    #[test]
     fn slow_quick_search_suggestions_wait_for_the_inflight_request() {
         let mut s = crate::probe::start("quick-search", true).unwrap();
         let opening = s.quick.opening;
@@ -1252,6 +1332,29 @@ mod tests {
             matches!(session.suggester.edited("jos"), Action::Show(_)),
             "in-flight quick search reply should stay cached"
         );
+    }
+
+    #[test]
+    fn a_bad_suggestion_reply_does_not_claim_the_listener_is_offline() {
+        let mut s = crate::probe::start("quick-search", true).unwrap();
+        s.quick.session.as_mut().unwrap().query = "josh".into();
+        answered(
+            &mut s,
+            1,
+            "josh",
+            Err(ApiError::Parse("bad response".into())),
+        );
+        assert!(matches!(
+            s.quick.input.rows.status,
+            Status::Failed("This page didn't load", _)
+        ));
+        answered(
+            &mut s,
+            2,
+            "josh",
+            Err(ApiError::Network("error sending request".into())),
+        );
+        assert!(s.quick.input.rows.status == Status::Offline);
     }
 
     #[test]

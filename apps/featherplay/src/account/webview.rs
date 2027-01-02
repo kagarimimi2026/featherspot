@@ -11,6 +11,7 @@
 
 use std::path::PathBuf;
 
+use featherplay_controller::log;
 use featherplay_platform::webview as page;
 pub use featherplay_platform::webview::Remote;
 use featherplay_platform::window::Handle;
@@ -85,16 +86,25 @@ pub fn open(
                 page::Event::Closing => Event::Closing,
             })
         },
-        move |outcome| {
-            done(match outcome {
-                page::Outcome::SignedIn(header) => Outcome::SignedIn(header),
-                page::Outcome::NotSignedIn => Outcome::NotSignedIn,
-                page::Outcome::Cancelled => Outcome::Cancelled,
-                page::Outcome::BrowserExited => Outcome::BrowserExited,
-                page::Outcome::Failed(_) => Outcome::Failed,
-            })
-        },
+        move |outcome| done(finished(outcome)),
     )
+    .inspect_err(|reason| log!("sign-in window: {reason}"))
+}
+
+pub(super) fn finished(outcome: page::Outcome) -> Outcome {
+    match outcome {
+        page::Outcome::SignedIn(header) => Outcome::SignedIn(header),
+        page::Outcome::NotSignedIn => Outcome::NotSignedIn,
+        page::Outcome::Cancelled => Outcome::Cancelled,
+        page::Outcome::BrowserExited => {
+            log!("sign-in window: browser exited");
+            Outcome::BrowserExited
+        }
+        page::Outcome::Failed(reason) => {
+            log!("sign-in window: {reason}");
+            Outcome::Failed
+        }
+    }
 }
 
 /// The page is on the music site itself (not just a URL that starts like it).

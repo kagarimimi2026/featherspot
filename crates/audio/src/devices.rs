@@ -196,6 +196,8 @@ pub(crate) struct Output {
     device: Option<String>,
     /// The resolved output identity and format for headphone correction and Sound path.
     active: ActiveOutput,
+    /// The open stream's route can differ from Settings after a failed switch.
+    pub follows_default: bool,
 }
 
 enum Stream {
@@ -219,6 +221,34 @@ impl Output {
         &self.active
     }
 
+    /// A failed switch doesn't rule out a working stream. A missing ID only
+    /// proves loss if the list is complete and the stream can't reroute itself.
+    pub fn unavailable(&self, _controls: &Controls) -> bool {
+        if self.dead {
+            return true;
+        }
+        let Some(key) = self.active.local_key() else {
+            return false;
+        };
+        #[cfg(any(test, feature = "test-support"))]
+        if matches!(self.stream, Stream::Null(_)) {
+            use featherplay_core::sync::LockExt;
+            let outputs = _controls.test_outputs.lock_or_recover();
+            return outputs
+                .as_ref()
+                .is_none_or(|table| !table.available.iter().any(|(id, _)| id == key));
+        }
+        if self.follows_default && cfg!(any(target_os = "linux", target_os = "macos")) {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        return linux::endpoint_missing(key);
+        #[cfg(not(target_os = "linux"))]
+        cpal::default_host().devices().is_ok_and(|mut all| {
+            all.all(|d| d.id().is_ok_and(|id| !id.id().is_empty() && id.id() != key))
+        })
+    }
+
     /// Updates the resolved local `(key, name)` when the OS silently switches the underlying
     /// default sink (CoreAudio or a Linux sound server under ALSA's `default` PCM).
     pub fn update_local_identity(&mut self, new_key: String, new_name: String) -> bool {
@@ -237,6 +267,11 @@ impl Output {
     #[cfg(test)]
     pub fn name_for_test(&mut self, name: Option<&str>) {
         self.device = name.map(str::to_owned);
+    }
+
+    #[cfg(test)]
+    pub fn fail_start_for_test(&mut self) {
+        self.dead = true;
     }
 
     pub fn mixer(&self) -> &Mixer {
@@ -322,7 +357,9 @@ where
     }
     let fallback = id.is_some();
     let candidate = default_candidate().ok_or(OpenError::NoDevice)?;
-    Ok(open_device(&candidate, fallback, on_error, controls)?)
+    let mut output = open_device(&candidate, fallback, on_error, controls)?;
+    output.follows_default = true;
+    Ok(output)
 }
 
 /// The device's default format with a ~50 ms buffer, else its other formats; as rodio's
@@ -438,6 +475,7 @@ where
         glitches: controls.glitches.clone(),
         device: device_name(&candidate.device),
         active,
+        follows_default: false,
     })
 }
 
@@ -549,6 +587,7 @@ pub(crate) fn open_remote(out: &crate::remote::RemoteOut, controls: &Arc<Control
         stream: Stream::Remote(crate::remote::Pump::start(out.clone(), source, bus)),
         device: None,
         active: ActiveOutput::NetworkSpeaker,
+        follows_default: false,
         playing: false,
         dead: false,
         since: Instant::now(),
@@ -595,6 +634,7 @@ pub(crate) fn open_null(requested: Option<&str>, controls: &Arc<Controls>) -> Ou
             sample_rate: 44_100,
             fallback,
         },
+        follows_default: requested.is_none() || fallback,
         playing: false,
         dead: false,
         since: Instant::now(),

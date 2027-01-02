@@ -19,14 +19,6 @@
 //!   (`components/os_crypt/async/common/encryptor.cc`). `v11` is a key in the desktop's
 //!   keyring (`freedesktop_secret_key_provider.cc`) and `v12` one from the secret portal: the
 //!   switch didn't take, and the keyring is never asked (`Unreadable::Keyring`).
-//! - **Firefox**: `cookies.sqlite`, table `moz_cookies`
-//!   (`netwerk/cookie/CookiePersistentStorage.cpp`, schema 17): `name`, `value`, `host`
-//!   (`.youtube.com` for a domain cookie, as Chromium's `host_key`), `path`, `expiry`,
-//!   `isSecure`, `originAttributes` (with `partitionKey=` for a partitioned cookie). `expiry`
-//!   is in milliseconds from schema 16 (Firefox 142, which multiplied the old seconds by
-//!   1000), so the schema (`PRAGMA user_version`) says which. Only cookies with an expiry are
-//!   written; the database is in WAL mode, so it's opened for writing, which lets SQLite take
-//!   in the `-wal` file a killed Firefox leaves.
 //!
 //! All seen in WSL with Chrome 157, Chromium 158 and Firefox 160 and 153 ESR (2026-11-21).
 
@@ -35,20 +27,12 @@ use std::path::Path;
 use aes::cipher::block_padding::Pkcs7;
 use aes::cipher::{BlockModeDecrypt, KeyIvInit};
 use featherplay_core::session::Cookie;
-use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 
 use super::Kind;
 
-/// Why a profile's cookies couldn't be read.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Unreadable {
-    /// Chromium kept them under a key in the desktop's keyring (`v11`, `v12`):
-    /// `--password-store=basic` didn't take (a wrapper or a policy may override it).
-    Keyring,
-    /// The database couldn't be read: what went wrong, never a value.
-    Store(String),
-}
+pub use crate::unix::cookies::Unreadable;
+use crate::unix::cookies::{firefox, open, store};
 
 /// The cookies the browser of `kind` kept in `profile`. None when it kept no database (it
 /// was closed before a page set one).
@@ -68,17 +52,6 @@ const V10_IV: [u8; 16] = [b' '; 16];
 
 /// Seconds between 1601-01-01 (Chromium's epoch) and 1970-01-01.
 const WINDOWS_TO_UNIX: f64 = 11_644_473_600.0;
-
-fn store(what: &str) -> impl FnOnce(rusqlite::Error) -> Unreadable + '_ {
-    // rusqlite's message names the column or the SQL, never a value.
-    move |e| Unreadable::Store(format!("{what}: {e}"))
-}
-
-/// Opens an existing database for writing (`-wal` files get taken in), creating nothing.
-fn open(db: &Path) -> Result<Connection, Unreadable> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Connection::open_with_flags(db, flags).map_err(store("opening the cookie store"))
-}
 
 fn chromium(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
     let Some(db) = ["Default/Cookies", "Default/Network/Cookies"]
@@ -117,12 +90,12 @@ fn chromium(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
                     top_frame_site: r.get(8)?,
                 })
             })();
-            Ok((host_of(r, 0), row))
+            Ok(row)
         })
         .map_err(store("the cookies table"))?;
     let mut out = Vec::new();
     for row in rows {
-        let (host, row) = row.map_err(store("a cookie"))?;
+        let row = row.map_err(store("a cookie"))?;
         let cookie = row
             .map_err(store("a cookie"))
             .and_then(|row| row.cookie(version >= 24));
@@ -130,25 +103,12 @@ fn chromium(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
             Ok(cookie) => out.push(cookie),
             // A store under the keyring's key: every cookie is, so the read can't go on.
             Err(Unreadable::Keyring) => return Err(Unreadable::Keyring),
-            Err(Unreadable::Store(why)) => skipped(&host, &why),
+            Err(Unreadable::Store(_)) => {
+                log::warn!("sign-in cookies: skipped an unreadable Chromium row")
+            }
         }
     }
     Ok(out)
-}
-
-/// The host of the row `r` (its column `i`), for the log when the row can't be read.
-fn host_of(r: &rusqlite::Row<'_>, i: usize) -> String {
-    r.get::<_, Option<String>>(i)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "?".into())
-}
-
-/// One cookie couldn't be read: it's left out, and the rest still are. A page the user went
-/// on to in the sign-in window may have set a cookie that isn't text, and the sign-in needs
-/// only YouTube's and Google's. The log names its host and why, never its value.
-fn skipped(host: &str, why: &str) {
-    log::warn!("sign-in cookies: one of {host} left out: {why}");
 }
 
 /// One row of Chromium's `cookies` table, as read.
@@ -210,49 +170,6 @@ fn decrypt(encrypted: &[u8], host: &str, hashed: bool) -> Result<String, Unreada
         &plain[..]
     };
     String::from_utf8(value.to_vec()).map_err(|_| Unreadable::Store("a cookie isn't text".into()))
-}
-
-fn firefox(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
-    let db = profile.join("cookies.sqlite");
-    if !db.is_file() {
-        return Ok(Vec::new());
-    }
-    let db = open(&db)?;
-    let schema: i64 = db
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(store("the store's version"))?;
-    let per_second = if schema >= 16 { 1000.0 } else { 1.0 };
-    let mut rows = db
-        .prepare(
-            "SELECT name, value, host, path, expiry, isSecure, originAttributes FROM moz_cookies",
-        )
-        .map_err(store("the moz_cookies table"))?;
-    let rows = rows
-        .query_map([], |r| {
-            let text = |i| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
-            let cookie: rusqlite::Result<Cookie> = (|| {
-                Ok(Cookie {
-                    name: text(0)?,
-                    value: text(1)?,
-                    domain: text(2)?,
-                    path: text(3)?,
-                    expires: Some(r.get::<_, i64>(4)? as f64 / per_second),
-                    secure: r.get(5)?,
-                    partitioned: text(6)?.contains("partitionKey="),
-                })
-            })();
-            Ok((host_of(r, 2), cookie))
-        })
-        .map_err(store("the moz_cookies table"))?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (host, cookie) = row.map_err(store("a cookie"))?;
-        match cookie {
-            Ok(cookie) => out.push(cookie),
-            Err(e) => skipped(&host, &format!("a cookie: {e}")),
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

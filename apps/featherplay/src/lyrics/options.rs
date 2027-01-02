@@ -154,9 +154,24 @@ fn asking_again_keeps_the_lyrics_matches_only_for_the_same_query() {
     });
 }
 
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn an_offline_lyrics_search_reports_failure_instead_of_no_matches() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-lyrics", true).unwrap();
+    s.settings.lyrics_lrclib = true;
+    let mut rt = crate::probe::mount(s, (1100., 800.));
+    rt.update(|s, tx| {
+        s.transport.catalog.set(Source::Unreachable);
+        s.event(featherplay_controller::controller::UiEvent::Unreachable);
+        open(s, tx);
+        assert!(s.lyrics.picker.failed, "offline search claimed no matches");
+    });
+}
+
 fn search(s: &mut State) {
     let source = s.source();
-    if !s.settings.lyrics_lrclib || !(online(&source) || matches!(&*source, Source::Fixtures(_))) {
+    if !s.settings.lyrics_lrclib {
         return;
     }
     let Some(track) = s.current().cloned() else {
@@ -170,8 +185,12 @@ fn search(s: &mut State) {
     }
     picker.revision = picker.revision.wrapping_add(1);
     let revision = picker.revision;
-    picker.failed = false;
     picker.answer.take_if(|a| a.query != query);
+    picker.failed = !(online(&source) || matches!(&*source, Source::Fixtures(_)));
+    if picker.failed {
+        picker.job = None;
+        return;
+    }
     picker.job = Some(Job(task::boxed_on(&s.transport.runtime, async move {
         let records = if let Source::Fixtures(f) = &*source {
             let f = f.clone();

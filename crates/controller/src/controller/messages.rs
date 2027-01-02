@@ -80,8 +80,8 @@ pub(super) enum Msg {
     Reconnected(super::reconnect::Reply),
     /// The sign-in behind a resumed start (`YtMusic::refresh`): the fresh client version.
     Refreshed(Result<Option<String>, ApiError>),
-    /// The link for the "may need an update" toast, and a newer release if one is out.
-    Help(Option<updates::Help>, Option<updates::Release>),
+    /// The lookup for the "may need an update" toast.
+    Help(Option<updates::Help>),
     /// Bringing the ListenBrainz listens in (`plays.rs`).
     PastListens(super::PastListens),
     StatsCleared {
@@ -110,6 +110,7 @@ pub(super) enum Msg {
         Box<Source>,
         String,
         Vec<TrackId>,
+        super::SharedTracks,
         Result<PlaylistId, ApiError>,
     ),
 }
@@ -347,8 +348,9 @@ impl Controller {
             },
             Msg::Segments(id, result) => {
                 // A lookup can finish after the user disabled skips or changed tracks.
+                let current = self.player.queue().current();
                 if !self.settings.sponsorblock
-                    || self.player.queue().current().map(|t| &t.id) != Some(&id)
+                    || current.is_none_or(|t| self.streams.loaded_track(t).id != id)
                 {
                     return;
                 }
@@ -395,9 +397,9 @@ impl Controller {
                 self.playlist_removed(held, result);
                 return;
             }
-            Msg::QueueSaved(source, title, tracks, result) => {
+            Msg::QueueSaved(source, title, tracks, queue, result) => {
                 if self.ui.catalog.accepts_write(&source) {
-                    self.queue_saved(title, tracks, result);
+                    self.queue_saved(title, tracks, queue, result);
                 }
                 return;
             }
@@ -409,8 +411,8 @@ impl Controller {
                 }
                 return;
             }
-            Msg::Help(help, release) => {
-                self.helped(help, release);
+            Msg::Help(help) => {
+                self.helped(help);
                 return;
             }
             Msg::Discord(status) => {
@@ -450,6 +452,7 @@ impl Controller {
                     }
                     ConnectCommand::SetVolume(value) => {
                         self.action(Action::SetVolume {
+                            speaker: self.volume_speaker().map(str::to_owned),
                             value: value.clamp(0.0, 1.0),
                             save: true,
                             asked: 0,

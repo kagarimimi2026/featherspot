@@ -405,37 +405,27 @@ impl Acc {
         if self.first.as_ref().is_none_or(|&(_, t)| at < t) {
             self.first = Some((Rc::clone(&r), at));
         }
-        let song_key = r.song_key();
-        if let Some((t, latest)) = self.songs.get_mut(song_key) {
-            add(t);
-            *latest = Rc::clone(&r);
-        } else {
-            let mut t = Tally::default();
-            add(&mut t);
-            self.songs.insert(song_key.to_string(), (t, Rc::clone(&r)));
-        }
+        let count = |tops: &mut HashMap<String, (Tally, Rc<PlayRecord>)>, key: &str| {
+            if let Some((t, latest)) = tops.get_mut(key) {
+                add(t);
+                // Older listens can be appended after a local play.
+                if r.start >= latest.start {
+                    *latest = Rc::clone(&r);
+                }
+            } else {
+                let mut t = Tally::default();
+                add(&mut t);
+                tops.insert(key.to_owned(), (t, Rc::clone(&r)));
+            }
+        };
+        count(&mut self.songs, r.song_key());
         fill_artist_indices(&r.artists, &mut self.artist_idx);
         for &i in &self.artist_idx {
             let a = &r.artists[i];
-            let key = a.id.as_deref().unwrap_or(&a.name);
-            if let Some((t, latest)) = self.artists.get_mut(key) {
-                add(t);
-                *latest = Rc::clone(&r);
-            } else {
-                let mut t = Tally::default();
-                add(&mut t);
-                self.artists.insert(key.to_string(), (t, Rc::clone(&r)));
-            }
+            count(&mut self.artists, a.id.as_deref().unwrap_or(&a.name));
         }
         if let Some(a) = &r.album {
-            if let Some((t, latest)) = self.albums.get_mut(a.id.as_str()) {
-                add(t);
-                *latest = Rc::clone(&r);
-            } else {
-                let mut t = Tally::default();
-                add(&mut t);
-                self.albums.insert(a.id.clone(), (t, Rc::clone(&r)));
-            }
+            count(&mut self.albums, &a.id);
         }
     }
 
@@ -535,7 +525,7 @@ impl Acc {
     }
 }
 
-/// The view of `rows` (the period's lines, oldest first) for `ask`, with the all-time `index`.
+/// The view of `rows` (the period's lines) for `ask`, with the all-time `index`.
 pub fn compute(rows: &[PlayRecord], index: &Index, ask: Ask, now: Now) -> View {
     let (from, to) = range(ask, now, index.first_day);
     let mut acc = Acc::default();
@@ -1079,6 +1069,51 @@ mod tests {
         );
         let rebuilt = view(&dir, Ask::default(), now);
         assert_eq!(rebuilt, view_of(&all, Ask::default(), now));
+    }
+
+    #[test]
+    fn older_imports_count_without_replacing_the_latest_song_details() {
+        let dir = crate::test_home("stats-older-import");
+        let mut song = row(
+            "vid00000001",
+            days_from_civil(2026, 11, 27),
+            10,
+            200,
+            "Band",
+        );
+        song.thumb = Some("cover".into());
+        song.artists[0].id = Some("UCband".into());
+        song.album = Some(stats::Album {
+            id: "MPREalbum".into(),
+            title: "Record".into(),
+        });
+        save(&dir, std::slice::from_ref(&song)).unwrap();
+        let now = Now(song.start + 7200);
+        assert_eq!(view(&dir, Ask::default(), now).total.plays, 1);
+        // Imported later, played earlier, even though its local clock reads 11:00.
+        let past = import::record(
+            &featherplay_listenbrainz::Listened {
+                listened_at: song.start - 3600,
+                video_id: Some(song.id.clone()),
+                artist: "Band".into(),
+                track: song.title.clone(),
+                album: Some("Record".into()),
+                duration_s: Some(180),
+            },
+            120,
+        );
+        save(&dir, &[past]).unwrap();
+        for cold in [false, true] {
+            for period in [Period::Month, Period::Year, Period::All] {
+                if cold {
+                    CACHE.lock_or_recover().cache = None;
+                }
+                let v = view(&dir, Ask { period, back: 0 }, now);
+                let top = &v.songs[0];
+                assert_eq!((top.tally.plays, top.tally.heard), (2, 380));
+                assert_eq!(top.record, song, "{period:?}, cold={cold}");
+            }
+        }
     }
 
     /// `warm` builds the index, so `counts_now` answers without reading the files.

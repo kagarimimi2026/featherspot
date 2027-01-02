@@ -160,7 +160,7 @@ pub fn album(raw: &str, id: &AlbumId) -> Result<Album, ApiError> {
                 like_known: rating.is_some(),
                 episode: None,
                 counterpart: None,
-                explicit: has_explicit_badge(r, "badges"),
+                explicit: has_explicit_badge(r),
                 library: row_library(r),
                 title,
                 id: TrackId(tid.to_string()),
@@ -623,7 +623,7 @@ fn artist_shelves(v: &Value) -> Vec<(Kind, Cards, Option<Goes>)> {
                         .and_then(Value::as_array)
                         .map(Vec::as_slice)
                         .unwrap_or_default();
-                    let explicit = two_row.is_some_and(|r| has_explicit_badge(r, "subtitleBadges"));
+                    let explicit = two_row.is_some_and(has_explicit_badge);
                     Some((channel_item(card)?, card_views(runs), explicit))
                 })
                 .collect();

@@ -39,7 +39,8 @@ pub(crate) fn stream_format(
 }
 
 /// Why the bar's controls cannot be used now.
-pub(super) struct Whys {
+#[derive(PartialEq)]
+pub(crate) struct Whys {
     song: Option<String>,
     skip: Option<String>,
     previous: Option<String>,
@@ -47,7 +48,7 @@ pub(super) struct Whys {
 }
 
 impl Whys {
-    pub(super) fn new(s: &State) -> Self {
+    pub(crate) fn new(s: &State) -> Self {
         let song = if crate::imports::bar(s).is_some() {
             Some(s.tr("You're listening to a song from an import"))
         } else {
@@ -72,27 +73,28 @@ impl Whys {
     }
 
     /// For what needs a song and nothing else.
-    pub(super) fn song(&self) -> Can<'_> {
+    pub(crate) fn song(&self) -> Can<'_> {
         can(self.song.as_deref())
     }
 
     /// For what goes to another song or another place in this one.
-    pub(super) fn skip(&self) -> Can<'_> {
+    pub(crate) fn skip(&self) -> Can<'_> {
         can(self.song.as_deref().or(self.skip.as_deref()))
     }
 
-    pub(super) fn previous(&self) -> Can<'_> {
+    pub(crate) fn previous(&self) -> Can<'_> {
         self.previous
             .as_deref()
             .map_or_else(|| self.skip(), Can::No)
     }
 
-    pub(super) fn order(&self) -> Can<'_> {
+    pub(crate) fn order(&self) -> Can<'_> {
         can(self.song.as_deref().or(self.order.as_deref()))
     }
 }
 
 /// Why Shuffle and Repeat cannot be changed now.
+#[cfg(any(test, not(feature = "probe")))]
 pub(crate) fn why_order(s: &State) -> Option<String> {
     let why = Whys::new(s);
     why.song.or(why.order)
@@ -217,14 +219,14 @@ pub(super) fn words(s: &State, class: Class) -> Vec<Word> {
         return out;
     }
     let output = Opens::Panel(Panel::PlayOn);
-    match s.controls.speakers.as_ref().map(|v| &v.output) {
-        Some(SpeakerOutput::Connecting { name, .. }) => {
+    match panels::heard_output(s) {
+        SpeakerOutput::Connecting { name, .. } => {
             add("word-out", output, tr!("Connecting to {}…", name), true);
         }
-        Some(SpeakerOutput::Playing { name, .. }) => {
+        SpeakerOutput::Playing { name, .. } => {
             add("word-out", output, tr!("On {}", name), true);
         }
-        Some(SpeakerOutput::Lost { name, .. }) if !s.controls.speaker_ui.seen_lost() => {
+        SpeakerOutput::Lost { name, .. } if !s.controls.speaker_ui.seen_lost() => {
             add("word-out", output, tr!("Lost {}", name), true);
         }
         _ => {}

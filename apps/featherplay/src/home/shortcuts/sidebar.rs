@@ -1408,7 +1408,8 @@ fn sidebar_item(
     });
     let Some(fade) = &drawn.fade else {
         let mut tip = name.to_string();
-        let by = (!entry.subtitle.is_empty()).then(|| plain(&entry.subtitle).into_owned());
+        let by = entry.credit();
+        let by = (!by.is_empty()).then(|| plain(by).into_owned());
         for line in by.into_iter().chain(note) {
             tip = format!("{tip}\n{line}");
         }

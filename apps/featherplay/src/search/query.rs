@@ -81,7 +81,17 @@ fn private_or_link(word: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
     {
-        return true;
+        // Credentials and addresses can also look like two ordinary words.
+        const PRIVATE: &str = "authorization bearer cookie token password passwd pwd apikey \
+                               secret mailto skype tel geo bitcoin http https ftp file data urn";
+        return !scheme.bytes().all(|c| c.is_ascii_alphabetic())
+            || PRIVATE
+                .split_ascii_whitespace()
+                .any(|key| scheme.eq_ignore_ascii_case(key))
+            || !rest
+                .trim_end_matches(['!', '?'])
+                .split(['-', '\'', '’'])
+                .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic));
     }
     let host = word.split(['/', '?', '#', ':']).next().unwrap_or_default();
     host.rsplit_once('.').is_some_and(|(name, suffix)| {
@@ -122,18 +132,41 @@ mod tests {
         ] {
             assert_eq!(classify(text), Query::Invite);
         }
-        for text in [
-            "https://youtu.be/invalid?si=discard",
-            "Listen at example.org/song",
-            "Authorization: Bearer discard",
-            "token=discard",
-            "https://youtube.com.example.org/watch?v=UjiL0RxrDAI",
-        ] {
-            assert_eq!(classify(text), Query::Unsupported);
+        for text in "X-Api-Key:private Access-Token:private K-pop:Rock’n’Roll token=discard \
+                     vault:track:4kQ2vN8sLr vault:track:abc urn:isbn:123 tel:123 geo:42,12 \
+                     bitcoin:abc123 mailto:alice skype:alice cookie:session PASSWORD:private \
+                     passwd:private pwd:private secret:private Token:Private Re:Stage?play \
+                     Re:Stage@home Re:Stage%20 Re:Stage/live Re:Stage=live Re:--- Re:?"
+            .split_ascii_whitespace()
+            .chain([
+                "https://youtu.be/invalid?si=discard",
+                "https://youtube.com.example.org/watch?v=UjiL0RxrDAI",
+                "Listen at example.org/song",
+                "Authorization: Bearer discard",
+                "Proxy-Authorization:Basic dXNlcjpwYXNz",
+                "Cookie: Live",
+                "Token: Live",
+            ])
+        {
+            assert_eq!(classify(text), Query::Unsupported, "{text}");
         }
         let text = "My mix https://open.spotify.com/playlist/4kQ2vN8sLr?si=discard";
         assert_eq!(classify(text), Query::Elsewhere(Service::Spotify, true));
         for text in [
+            "Vault:Private",
+            "Re:Zero",
+            "Secret: Garden",
+            "Data: Live",
+            "re:zero",
+            "NieR:Automata",
+            "Re:ゼロ",
+            "Re:Stage!",
+            "Re:Start?",
+            "Re:Don't",
+            "Pop:Rock’n’Roll",
+            "Password: Love",
+            "Bearer: Ballad",
+            "PWD: Live",
             "AC/DC",
             "R.E.M.",
             "will.i.am",
@@ -150,6 +183,27 @@ mod tests {
     }
 
     proptest::proptest! {
+        #[test]
+        fn only_two_words_can_turn_a_scheme_into_a_title(
+            scheme in "[A-Za-z][A-Za-z0-9+.-]{0,20}",
+            spaced in "Password|Bearer|PWD|[A-Za-z]{1,16}",
+            word in "[A-Za-zゼロ]{1,16}",
+            inside in "[:/@%=?#0-9.+_!&;,]",
+            tail in "[A-Za-z]{1,16}",
+        ) {
+            // Every nonempty scheme payload was refused, even inside a longer query.
+            let input = format!("mix {scheme}:{word}{inside}{tail}");
+            proptest::prop_assert_ne!(classify(&input), Query::Music);
+            if !matches!(spaced.to_ascii_lowercase().as_str(), "authorization" | "cookie" | "token") {
+                proptest::prop_assert_eq!(classify(&format!("{spaced}: Live")), Query::Music);
+            }
+            if !scheme.bytes().all(|b| b.is_ascii_alphabetic()) {
+                proptest::prop_assert_ne!(classify(&format!("{scheme}:{word}")), Query::Music);
+            }
+            let title = format!("Re:{word}-{tail}!");
+            proptest::prop_assert_eq!(classify(&title), Query::Music);
+        }
+
         #[test]
         fn a_shared_song_only_contributes_its_id(id in "[a-zA-Z0-9_-]{11}", tag in "[a-z0-9_-]{0,80}") {
             let input = format!("\r\n https://youtu.be/{id}?si={tag}&t=20 \t");

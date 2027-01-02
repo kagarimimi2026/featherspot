@@ -1824,6 +1824,9 @@ impl Controller {
         let wants_play = self.player.wants_play();
         let room_plays = room.follow.as_ref().is_none_or(|f| f.state.playing);
         let room_paused = room.follow.as_ref().is_none_or(|f| !f.state.playing);
+        let replacing = room.wanted_id().is_some_and(|id| {
+            !room.owns_queue || self.player.queue().current().is_none_or(|t| t.id.0 != id)
+        });
         match press {
             Press::Toggle if room.view.following && wants_play => {
                 self.pause_here(Input::Toggle);
@@ -1847,14 +1850,23 @@ impl Controller {
                 }
                 true
             }
+            // The host can change songs before the load gap ends. Play
+            // must not restart the old song while waiting for its replacement.
+            Press::Toggle
+                if !wants_play
+                    && (room.view.sitting_out.is_some() || replacing && room.due.is_some()) =>
+            {
+                if !room.view.following {
+                    self.together_action(TogetherAction::CatchUp);
+                }
+                true
+            }
             // Paused for themselves while the room plays: Play follows it again.
             Press::Toggle if !room.view.following && !wants_play && room_plays => {
                 log!("listen together: a guest's play: following the room again");
-                self.plays_asked += 1;
-                room.view.following = true;
-                self.together_order();
-                self.together_follow(true, true);
-                if !self.player.wants_play() {
+                self.together_action(TogetherAction::CatchUp);
+                let waiting = replacing && self.together.due().is_some();
+                if !waiting && !self.player.wants_play() {
                     self.input(Input::Toggle);
                 }
                 true
@@ -2138,6 +2150,7 @@ impl Controller {
     }
 
     pub(super) fn sync_show_speed(&mut self) {
+        self.sync_aside_speed();
         let percent = self.speed_percent();
         if self.player.update_speed(percent) {
             self.audio.set_speed(self.effective_speed());
@@ -2240,6 +2253,9 @@ fn action_name(a: &TogetherAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "test-support")]
+    mod guest_play;
 
     fn song(id: &str, len: Option<u64>) -> RoomTrack {
         RoomTrack {
@@ -2924,42 +2940,6 @@ mod tests {
         assert!(!c.player.wants_play());
         assert_eq!(c.player.position(), Duration::from_secs(37));
         c.session_file.flush();
-    }
-
-    /// A guest's local connection stopped playback. Host updates must not keep
-    /// pressing Play on their behalf while the player asks them to wait.
-    #[cfg(feature = "test-support")]
-    #[tokio::test]
-    async fn a_guests_failed_stream_waits_for_play_before_following_again() {
-        use crate::controller::tests::{offline, track};
-        use featherplay_core::failure::Failure;
-
-        let home = crate::test_home("guest-network");
-        let mut c = offline(featherplay_store::Paths::from_home(&home)).await;
-        c.ui.catalog.set(crate::catalog::Source::Unreachable);
-        c.settings.listen_together_relay = "http://127.0.0.1:1".into();
-        let target = Target::Join {
-            code: RoomCode::parse("ABCD-2345").unwrap(),
-            token: None,
-        };
-        c.together_connect(target, Duration::from_secs(3600), false);
-        let room = c.together.room.as_mut().unwrap();
-        room.view.phase = Phase::Open;
-        room.owns_queue = true;
-        room.follow(follow(0, true, Instant::now()).state, 0);
-        let id = TrackId("aaaaaaaaaaa".into());
-        c.player.handle(Input::Enqueue(vec![track(&id.0)]));
-        c.input(Input::Resolved {
-            id,
-            result: Err(Failure::network("offline")),
-        });
-        assert!(matches!(c.player.status(), Status::Stopped(_)));
-        c.together_tick();
-        assert!(!c.player.wants_play(), "the room restarted a failed stream");
-        assert!(!c.together.room.as_ref().unwrap().view.following);
-        c.action(crate::controller::Action::Toggle);
-        assert!(c.player.wants_play());
-        assert!(c.together.room.as_ref().unwrap().view.following);
     }
 
     #[cfg(feature = "test-support")]

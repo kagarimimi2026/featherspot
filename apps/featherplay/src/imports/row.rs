@@ -271,6 +271,18 @@ fn asked(s: &State, at: usize, item: &Item) -> El {
         )
 }
 
+fn travelling(item: &Item, card: &Card) -> Option<usize> {
+    if !card.motion.moving() {
+        return None;
+    }
+    let Some(found) = &card.hand.found else {
+        return item.one();
+    };
+    // The saved index belongs to the original offers, not the manual search.
+    let chosen = item.track()?;
+    found.iter().position(|offer| offer.track.id == chosen.id)
+}
+
 pub(super) fn view(s: &State, at: usize, wide: f32) -> El {
     let Some(item) = page::item(s, at) else {
         return el();
@@ -337,7 +349,7 @@ pub(super) fn view(s: &State, at: usize, wide: f32) -> El {
     };
     let (rests, opens) = (live(|v| 1. - 2. * v), live(|v| 2. * v - 0.6));
     // The chosen one travels, so it is not in the row meanwhile.
-    let travels = item.one().filter(|_| card.motion.moving());
+    let travels = travelling(item, card);
     let hidden = Live::new(0.);
     let own = if travels.is_some() { &hidden } else { &rests };
     let shut_face = row()
@@ -413,7 +425,9 @@ fn traveller(s: &State, at: usize, one: usize, card: &Card, wide: f32) -> Option
     let (column, long) = columns(s);
     let by = say(&by(s, track), Type::SecondLine, look.ink2).live_opacity(&quick);
     let item = page::item(s, at)?;
-    let second = second(s, item, &offers, one).absolute(0., 0.).w_full();
+    let second = second(s, item, &offers, one, card.hand.found.is_some())
+        .absolute(0., 0.)
+        .w_full();
     let by = el().w_full().child(by).child(second.live_opacity(&slow));
     Some(
         row()
@@ -432,15 +446,9 @@ fn traveller(s: &State, at: usize, one: usize, card: &Card, wide: f32) -> Option
 }
 
 /// Begins with the one word that matters. The rest is quiet.
-fn second(s: &State, item: &Item, offers: &[Offer], one: usize) -> El {
+fn second(s: &State, item: &Item, offers: &[Offer], one: usize, own: bool) -> El {
     let look = &s.look;
     let offer = &offers[one];
-    let own = s
-        .imports
-        .page
-        .cards
-        .iter()
-        .any(|card| card.hand.found.is_some());
     let mark = words::mark(offer);
     let closest = (!own && one == 0 && words::closest(&item.song, offers)).then(|| tr!("Closest"));
     let first = [closest, mark]
@@ -480,7 +488,7 @@ fn answers(
     let asks = question(s, at);
     let asks = motion::answers(
         text(&asks, Type::Text, look.ink)
-            .key(format!("import-asks-{asks}"))
+            .key(format!("import-asks-{at}-{asks}"))
             .role("status"),
         still,
     );
@@ -493,16 +501,19 @@ fn answers(
     // The chosen answer goes over its place.
     let asks = asks.live_opacity(opens);
     let hand = card.hand.open.then(|| hand(s, at, card, missing));
-    let place = col().key(format!("import-by-hand-{at}")).w_full();
+    let place = col().key(format!("import-hand-place-{at}")).w_full();
     let hand = motion::opens(place.children(hand), card.hand.open, still);
     let mut list = col().gap(APART).mx(-OUT);
     for one in 0..shown.len() {
         let gone = travels == Some(one);
-        list = list.child(answer(s, at, item, &shown, one, gone));
+        list = list.child(answer(s, card, item, &shown, one, gone));
     }
     // Another set of answers comes in its place.
     let set = card.hand.found.is_some();
-    let list = motion::answers(list.key(format!("import-set-{set}-{}", shown.len())), still);
+    let list = motion::answers(
+        list.key(format!("import-set-{at}-{set}-{}", shown.len())),
+        still,
+    );
 
     let mut foot = row().gap(8.).flex_wrap();
     if !shown.is_empty() {
@@ -512,36 +523,44 @@ fn answers(
         let status = page::item(s, at).map(|item| words::state(s, at, item));
         (aim(s, at, 0), status)
     };
+    let pill = |key: &str, name: &str| {
+        button::pill(
+            look,
+            Say::new(&format!("import-{key}-{at}"), name),
+            false,
+            None,
+        )
+    };
     if item.state == Answer::Failed {
         let name = s.tr("Try again");
-        foot = foot.child(
-            button::pill(look, Say::new("import-retry", &name), false, None)
-                .on_aimed_press(what, move |s, tx| page::again(s, at, tx)),
-        );
+        foot = foot
+            .child(pill("retry", &name).on_aimed_press(what, move |s, tx| page::again(s, at, tx)));
     }
     if !missing && !card.hand.open {
         let name = s.tr("Search by hand");
         foot = foot.child(
-            button::pill(look, Say::new("import-by-hand", &name), false, None)
-                .on_aimed_press(what, move |s, tx| by_hand(s, at, true, tx)),
+            pill("by-hand", &name).on_aimed_press(what, move |s, tx| by_hand(s, at, true, tx)),
         );
     }
     foot = foot.child(if matches!(item.state, Answer::LeftOut(_)) {
         let name = s.tr("Put it back");
-        button::pill(look, Say::new("import-back", &name), false, None)
-            .on_aimed_press(what, move |s, _| put_back(s, at))
+        pill("back", &name).on_aimed_press(what, move |s, _| put_back(s, at))
     } else {
         let name = s.tr("Leave it out");
-        button::pill(look, Say::new("import-out", &name), false, None)
-            .on_aimed_press(what, move |s, tx| choose(s, at, Pick::Out, tx))
+        pill("out", &name).on_aimed_press(what, move |s, tx| choose(s, at, Pick::Out, tx))
     });
-    col()
+    let answers = col()
         .w_full()
         .pb(12.)
         .child(asks)
         .child(hand)
         .children((!shown.is_empty()).then_some(list))
-        .child(foot)
+        .child(foot);
+    if card.open {
+        answers
+    } else {
+        answers.inert().a11y_hidden()
+    }
 }
 
 /// The place for a person's own words.
@@ -552,7 +571,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
     let (label, search) = (s.tr("Search for this song"), s.tr("Search"));
     let field = field(
         look,
-        Say::new("import-hand", &label),
+        Say::new(&format!("import-hand-{at}"), &label),
         &card.hand.edit,
         "",
         None,
@@ -577,7 +596,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
     let can = if busy { Can::Busy } else { Can::Yes };
     let go = button::pill(
         look,
-        Say::new("import-hand-go", &search).can(can),
+        Say::new(&format!("import-hand-go-{at}"), &search).can(can),
         false,
         None,
     )
@@ -594,7 +613,7 @@ fn hand(s: &State, at: usize, card: &Card, missing: bool) -> El {
         .children((!missing).then(|| {
             crate::ui::parts::list::tool(
                 look,
-                Say::new("import-hand-close", &close),
+                Say::new(&format!("import-hand-close-{at}"), &close),
                 Glyph::Close,
                 None,
                 false,
@@ -614,15 +633,12 @@ fn look_for(s: &mut State, at: usize) {
     }
 }
 
-fn answer(s: &State, at: usize, item: &Item, offers: &[Offer], one: usize, gone: bool) -> El {
+fn answer(s: &State, card: &Card, item: &Item, offers: &[Offer], one: usize, gone: bool) -> El {
+    let at = card.at;
     let look_of = &s.look;
     let offer = &offers[one];
     let track = &offer.track;
-    let own = s
-        .imports
-        .page
-        .card(at)
-        .is_some_and(|card| card.hand.found.is_some());
+    let own = card.hand.found.is_some();
     let on = !item.unconfirmed()
         && (!own && item.one() == Some(one)
             || own && item.track().is_some_and(|chosen| chosen.id == track.id));
@@ -658,7 +674,7 @@ fn answer(s: &State, at: usize, item: &Item, offers: &[Offer], one: usize, gone:
         .min_w(0.)
         .py(9.)
         .child(title)
-        .child(second(s, item, offers, one));
+        .child(second(s, item, offers, one, own));
     // The length matters more when nothing else tells them apart.
     let apart = apart.map(|apart| {
         let (style, ink) = if words::mark(offer).is_some() {

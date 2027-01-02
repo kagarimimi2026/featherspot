@@ -100,6 +100,15 @@ pub struct SuggestedResult {
     pub subtitle: String,
 }
 
+impl SuggestedResult {
+    /// The kind as the service names it in this reply's language.
+    pub fn kind(&self) -> &str {
+        self.subtitle
+            .split_once('•')
+            .map_or(&self.subtitle, |(part, _)| part.trim_end())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AlbumSummary {
     pub id: AlbumId,

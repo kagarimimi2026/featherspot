@@ -143,15 +143,25 @@ fn source(path: &std::path::Path) -> Result<StreamSource, String> {
         .map_err(|e| format!("{}: {e}", path.display()))?
         .len();
     let webm = path.extension().is_some_and(|e| e == "webm");
-    let p = path.to_string_lossy().replace('\\', "/");
+    let url = reqwest::Url::from_file_path(&path)
+        .map_err(|()| format!("Invalid path: {}", path.display()))?;
     Ok(StreamSource {
         hls: None,
-        url: format!("file:///{}", p.trim_start_matches('/')),
+        url: url.into(),
         mime: if webm { "audio/webm" } else { "audio/mp4" }.into(),
         content_length: Some(len),
         duration: None,
         loudness_db: None,
     })
+}
+
+#[test]
+fn a_literal_percent_escape_stays_in_the_file_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("take%20one.m4a");
+    std::fs::write(&path, []).unwrap();
+    let url = reqwest::Url::parse(&source(&path).unwrap().url).unwrap();
+    assert_eq!(url.to_file_path().unwrap(), path);
 }
 
 fn main() -> ExitCode {

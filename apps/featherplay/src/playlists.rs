@@ -723,7 +723,7 @@ pub(crate) fn event(s: &mut State, ev: &UiEvent) {
                 if let Some(p) = pending {
                     s.browse.forget_playlist(&p.playlist);
                     let id = p.id;
-                    let leaving = s.playlists.leaving.take().filter(|of| of.id == id);
+                    let leaving = s.playlists.leaving.take_if(|of| of.id == id);
                     let message = if let Some(of) = leaving {
                         messages::of_songs(s, &of.songs, None, &tr!("Removed from {}", of.from))
                     } else {
@@ -768,6 +768,7 @@ pub(crate) fn event(s: &mut State, ev: &UiEvent) {
             PlaylistEvent::QueueSaved {
                 title,
                 tracks,
+                queue,
                 result,
             } => match result {
                 Ok(id) => {
@@ -781,10 +782,9 @@ pub(crate) fn event(s: &mut State, ev: &UiEvent) {
                     ) else {
                         return;
                     };
-                    let songs = s.player.as_ref().map(|p| p.upcoming.clone());
                     let message =
                         Message::of(list.title.as_str(), tr!("Saved as a playlist")).done();
-                    let message = message.songs(s, songs.iter().flat_map(|songs| songs.iter()));
+                    let message = message.songs(s, queue.iter().filter(|song| !song.is_live()));
                     announce(s, list, message, false);
                 }
                 Err(e) => s.tell(menus::failed(s, title, tr!("Couldn't save the queue."), e)),

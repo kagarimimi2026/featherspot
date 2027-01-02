@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::playlists::find_first;
 use super::radio::panel_track;
-use super::{best_raw, check_error, json, logged_in_of, parse_duration};
+use super::{best_raw, check_error, json, parse_duration, signed_out_of};
 use crate::{ApiError, Playlist, PlaylistSummary};
 
 /// A page of the liked videos, the last one liked first. It doesn't say which are music.
@@ -28,6 +28,7 @@ pub enum Liked {
     Video {
         artists: Vec<ArtistRef>,
         video_type: VideoType,
+        explicit: bool,
     },
     /// It is a song or a music video, or among the liked songs.
     Song,
@@ -62,7 +63,7 @@ fn every<'v>(v: &'v Value, name: &str) -> Vec<&'v Value> {
 pub fn liked_page(raw: &str) -> Result<LikedPage, ApiError> {
     let v = json(raw)?;
     check_error(&v)?;
-    if logged_in_of(&v) == Some(false) {
+    if signed_out_of(&v) {
         return Err(ApiError::AuthExpired);
     }
     let rows = every(&v, "lockupViewModel");
@@ -171,9 +172,7 @@ pub fn liked_kinds(
         // A music video comes with its song, either of them first.
         let versions = every(entry, "playlistPanelVideoRenderer");
         let tracks: Vec<_> = versions.iter().filter_map(|r| panel_track(r)).collect();
-        if !tracks.iter().any(|track| track.id == *id) {
-            return Err(other());
-        }
+        let requested = tracks.iter().find(|t| t.id == *id).ok_or_else(other)?;
         let music = |t: &Track| matches!(t.video_type, VideoType::Song | VideoType::MusicVideo);
         let there = |t: &Track| songs.is_some_and(|songs| songs.contains(&t.id));
         if tracks.iter().any(|track| music(track) || there(track)) {
@@ -183,10 +182,8 @@ pub fn liked_kinds(
         if plays && songs.is_none() {
             return Ok(Liked::Unsure);
         }
-        let video_type = if tracks
-            .iter()
-            .any(|track| track.id == *id && track.video_type == VideoType::Episode)
-        {
+        let explicit = requested.explicit;
+        let video_type = if requested.video_type == VideoType::Episode {
             VideoType::Episode
         } else {
             VideoType::UserVideo
@@ -194,6 +191,7 @@ pub fn liked_kinds(
         let makers = tracks.into_iter().flat_map(|track| track.artists);
         Ok(Liked::Video {
             artists: makers.filter(|a| a.id.is_some()).collect(),
+            explicit,
             video_type,
         })
     };
@@ -332,6 +330,7 @@ mod tests {
             Liked::Video {
                 artists,
                 video_type,
+                ..
             } => Some((artists.len(), *video_type)),
             _ => None,
         };

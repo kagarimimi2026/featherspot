@@ -11,7 +11,7 @@ use featherplay_controller::{
     place::Place,
     task,
 };
-use featherplay_core::model::{AlbumId, ArtistId, PlaylistId, Track};
+use featherplay_core::model::{AlbumId, ArtistId, ArtistRef, PlaylistId, Track};
 use featherplay_core::{text::plain, tr, trn};
 use featherplay_store::folders::{AccountFolders, FolderId};
 use featherplay_store::{LibraryCache, LibraryList, SidebarKind};
@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use super::rail::{Position, Rail};
 use super::{Home, Tab, shelves};
 use crate::folders::Subject;
+use crate::home::CardAction;
 use crate::messages::{self, Message};
 use crate::ui::parts::glide::{Glide, Places};
 use crate::ui::parts::pop::Aimed as _;
@@ -52,7 +53,7 @@ pub(super) struct Entry {
     title: String,
     #[serde(default)]
     subtitle: String,
-    /// Whose playlist it is, for its menu.
+    /// Whose playlist it is.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     by: String,
     #[serde(default)]
@@ -102,7 +103,15 @@ impl Entry {
             Kind::Album => HomeItem::Album(AlbumSummary {
                 id: AlbumId(self.id.clone()),
                 title,
-                artists: Vec::new(),
+                // A sidebar drag carries the printed credit, without artist ids.
+                artists: if self.credit().is_empty() {
+                    Vec::new()
+                } else {
+                    vec![ArtistRef {
+                        id: None,
+                        name: self.credit().to_owned(),
+                    }]
+                },
                 year: None,
                 thumbnail,
                 single: self.single,
@@ -169,6 +178,9 @@ impl Entry {
             entry.by = p.author.clone().unwrap_or_default();
             entry.web_only = p.web_only;
             entry.owned = p.owned;
+        } else if let HomeItem::Album(a) = item {
+            entry.single = a.single;
+            entry.subtitle = shelves::artists(&a.artists);
         }
         Some(entry)
     }
@@ -638,9 +650,16 @@ pub(crate) fn played(s: &mut State, place: Place, label: String, track: &Track) 
     let known = known.chain(&stored.record.played);
     let mut known = known.filter(|e| e.same(&entry));
     let picture = known.clone().find_map(|e| e.thumbnail.clone());
-    let by = known.find(|e| !e.by.is_empty()).map(|e| e.by.clone());
+    if kind == Kind::Album {
+        entry.single = known.any(|e| e.single);
+    } else if kind == Kind::Playlist {
+        let count = known.clone().find_map(|e| e.count);
+        if let Some(e) = known.find(|e| !e.credit().is_empty()) {
+            e.credit().clone_into(&mut entry.by);
+        }
+        entry.count = count;
+    }
     entry.thumbnail = picture.or(entry.thumbnail);
-    entry.by = by.unwrap_or_default();
     if kind == Kind::Artist && entry.thumbnail.is_none() {
         let photo = crate::controls::artist_photo(s, &ArtistId(entry.id.clone()));
         entry.thumbnail = photo.map(str::to_owned);
@@ -1017,23 +1036,6 @@ pub(crate) fn show_everything(s: &mut State, on: bool) {
     s.settings.sidebar_short = !on;
 }
 
-/// Each pin once, with what is known of it.
-fn pinned_entries<'a>(pins: &[String], known: impl Iterator<Item = &'a Entry>) -> Vec<Entry> {
-    let mut wanted: HashMap<_, Option<&Entry>> = pins
-        .iter()
-        .filter_map(|key| Some((key.split_once(':')?, None)))
-        .collect();
-    for entry in known.filter(|entry| entry.valid()) {
-        if let Some(found) = wanted.get_mut(&(Entry::tag(entry.kind), entry.id.as_str())) {
-            found.get_or_insert(entry);
-        }
-    }
-    let found = pins.iter().filter_map(|key| key.split_once(':'));
-    found
-        .filter_map(|key| wanted.remove(&key)?.cloned())
-        .collect()
-}
-
 impl Shortcuts {
     /// Takes in what was opened or played since. Only when a list is shown, never under
     /// the pointer.
@@ -1061,10 +1063,9 @@ impl Shortcuts {
     }
 
     fn rebuild(&mut self, pins: &[String], suggest: bool) {
+        self.rebuild_pins(pins);
         let library = self.stored.library.iter().flatten();
         let played = self.shown.iter().chain(&self.stored.record.played);
-        let known = self.stored.pinned.iter().chain(library.clone());
-        self.pins = pinned_entries(pins, known.chain(played.clone()));
         // Liked songs is always first.
         const MOST: usize = MAX_TILES - 1;
         let mut tiles: Vec<_> = self
@@ -1465,6 +1466,7 @@ fn same_source(s: &State, source: &Arc<Source>) -> bool {
 mod art;
 mod drops;
 mod menu;
+mod pins;
 mod recent;
 mod said;
 mod sidebar;
@@ -1674,18 +1676,19 @@ fn details(s: &State, i: usize) -> (String, String, bool) {
         return (s.tr("Liked songs"), s.tr("Everything you liked"), false);
     }
     let (entry, pin) = &s.home.shortcuts.tiles[i - 1];
-    let kind = s.tr(match entry.kind {
-        Kind::Artist => "Artist",
-        Kind::Album if entry.single => "Single",
-        Kind::Album => "Album",
-        Kind::Playlist => "Playlist",
-    });
+    let podcast = entry.kind == Kind::Playlist && podcast_playlist(&entry.id);
+    let kind = match entry.kind {
+        Kind::Artist => tr!("Artist"),
+        Kind::Album => shelves::album_kind(entry.single),
+        Kind::Playlist => shelves::playlist_kind(&entry.id),
+    };
+    let by = entry.credit();
     let subtitle = if let Some(count) = entry.count {
-        format!("{kind} · {}", trn!("{n} song" | "{n} songs" % count))
-    } else if entry.subtitle.is_empty() {
-        kind
+        format!("{kind} · {}", shelves::playlist_count(podcast, count))
+    } else if by.is_empty() {
+        kind.to_owned()
     } else {
-        format!("{kind} · {}", plain(&entry.subtitle))
+        format!("{kind} · {}", plain(by))
     };
     (plain(&entry.title).into_owned(), subtitle, *pin)
 }
@@ -1945,12 +1948,11 @@ enum Command {
     Earlier,
     Later,
     Hide,
-    Playlist(menu::Pick),
+    Item(CardAction),
 }
 
 fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPress>) -> El {
     use Command::*;
-    use menu::Pick;
     let anchor = format!("home-shortcut-{i}");
     let mut menu = panel(s, "home-shortcut-actions", &anchor, 248.);
     if let Some(at) = at {
@@ -1965,20 +1967,25 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
         ]);
     }
     if i > 0 {
-        if let Place::Playlist(id) = place {
-            if !s.following() {
-                if !podcast_playlist(&id.0) {
-                    items.push((Playlist(Pick::Radio), "Start radio", Icon::Radio));
-                }
-                items.push((Playlist(Pick::Next), "Play next", Icon::Next));
-                items.push((Playlist(Pick::Enqueue), "Add to queue", Icon::Queue));
-            }
-            if !account_playlist(&id.0) {
-                items.push((Playlist(Pick::Copy), "Copy link", Icon::Open));
-            }
+        let (entry, pinned) = &sc.tiles[i - 1];
+        let shared = |(_, name, icon, pick)| (Item(pick), name, icon);
+        let playlist = entry.kind == Kind::Playlist;
+        if !s.following() {
+            let radio = entry.kind == Kind::Artist || playlist && !podcast_playlist(&entry.id);
+            items.extend(CardAction::playback(radio).map(shared));
         }
-        if sc.tiles[i - 1].1 {
-            items.push((Unpin, "Unpin", Icon::Pin));
+        if playlist && !account_playlist(&entry.id) {
+            items.push(shared(CardAction::LINK));
+        }
+        items.push(if *pinned {
+            (Unpin, "Unpin", Icon::Pin)
+        } else {
+            (Pin, "Pin", Icon::Pin)
+        });
+        if !playlist {
+            items.extend(CardAction::links(s, &entry.item()).map(shared));
+        }
+        if *pinned {
             if i > 1 {
                 items.push((Earlier, /* tr */ "Move left", Icon::Back));
             }
@@ -1986,10 +1993,7 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
                 items.push((Later, /* tr */ "Move right", Icon::Forward));
             }
         } else {
-            items.extend([
-                (Pin, "Pin", Icon::Pin),
-                (Hide, /* tr */ "Remove from Shortcuts", Icon::Close),
-            ]);
+            items.push((Hide, /* tr */ "Remove from Shortcuts", Icon::Close));
         }
     }
     for (command, label, icon) in items {
@@ -2017,21 +2021,17 @@ fn actions_menu(s: &State, i: usize, place: &Place, at: Option<&rune::PointerPre
                         return;
                     }
                     close_popup(s);
-                    match command {
-                        Play | Shuffle => play(s, place.clone(), command == Shuffle),
-                        _ => {
-                            if let Some((entry, _)) = s.home.shortcuts.tiles.get(i - 1) {
-                                let entry = entry.clone();
-                                if let Playlist(pick) = command {
-                                    menu::playlist_action(s, tx, &entry, pick);
-                                } else {
-                                    let key = entry.key();
-                                    change(s, entry, command);
-                                    if matches!(command, Pin | Earlier | Later) {
-                                        follow(s, &key, tx);
-                                    }
-                                }
-                            }
+                    if matches!(command, Play | Shuffle) {
+                        return play(s, place.clone(), command == Shuffle);
+                    }
+                    let entry = s.home.shortcuts.tiles[i - 1].0.clone();
+                    if let Item(pick) = command {
+                        menu::item_action(s, tx, &entry, pick);
+                    } else {
+                        let key = entry.key();
+                        change(s, entry, command);
+                        if matches!(command, Pin | Earlier | Later) {
+                            follow(s, &key, tx);
                         }
                     }
                 }),

@@ -86,8 +86,7 @@ fn choice(s: &State, panel: Panel) -> Option<String> {
         Panel::Speed => Some(format!("speed-{}", speed_now(s))),
         Panel::Sleep => {
             let kind = s.controls.sleep.map(|timer| timer.kind);
-            let player = s.player.as_ref().filter(|p| p.current.is_some());
-            let row = match (kind, player) {
+            let row = match (kind, sleep_player(s)) {
                 (Some(SleepKind::ChapterEnd), Some(_))
                     if crate::browse::podcasts::chapters(s).is_some() =>
                 {
@@ -219,25 +218,35 @@ fn set(s: &mut State, open: Option<Open>) {
     }
 }
 
-pub(super) fn active(output: &SpeakerOutput) -> Option<&str> {
-    match output {
-        SpeakerOutput::Connecting { id, .. } | SpeakerOutput::Playing { id, .. } => Some(id),
-        SpeakerOutput::Lost { .. } | SpeakerOutput::ThisPc => None,
-    }
+pub(super) fn heard_output(s: &State) -> &SpeakerOutput {
+    s.controls
+        .speakers
+        .as_ref()
+        .map_or(&SpeakerOutput::ThisPc, |state| {
+            state.output.heard(crate::imports::bar(s).is_some())
+        })
+}
+
+pub(super) fn volume_output_changed(s: &mut State) {
+    // A gesture or saved mute level for one output must not change another.
+    s.controls.volume_output = s.controls.volume_output.wrapping_add(1);
+    s.controls.pending_volume = None;
+    s.controls.far_drag = None;
+    s.wheel.stop_volume();
+    s.controls.volume_drag = None;
+    s.controls.volume.let_go();
+    s.controls.more_volume.let_go();
+    s.controls.volume_popup.let_go();
+    s.controls.silenced = false;
+    s.controls.volume_hint = super::sliders::VolumeHint::Off;
+    s.controls.unmuted = None;
 }
 
 pub(super) fn speakers_changed(s: &mut State, next: &SpeakersState) {
-    let old = s.controls.speakers.as_ref().map(|state| &state.output);
-    if old.and_then(active) != active(&next.output) {
-        // A gesture or saved mute level for one output must not change another.
-        s.controls.volume_drag = None;
-        s.controls.volume.let_go();
-        s.controls.more_volume.let_go();
-        s.controls.volume_popup.let_go();
-        s.controls.silenced = false;
-        s.controls.volume_hint = super::sliders::VolumeHint::Off;
-        s.controls.unmuted = None;
+    if active_speaker(s) != next.output.id() && crate::imports::bar(s).is_none() {
+        volume_output_changed(s);
     }
+    let old = s.controls.speakers.as_ref().map(|state| &state.output);
     s.controls.speaker_ui.answered |= !next.searching;
     if old != Some(&next.output) {
         speakers::changed(s, &next.output);
@@ -526,12 +535,14 @@ fn current_entry(s: &State) -> Option<featherplay_core::queue::EntryId> {
 
 fn can_change_pitch(s: &State) -> bool {
     !crate::rooms::paced(s)
+        && crate::imports::bar(s).is_none()
         && s.current()
             .is_none_or(|t| t.video_type != featherplay_core::model::VideoType::Episode)
 }
 
 fn show(s: &State) -> Option<&featherplay_core::model::PlaylistId> {
     if !s.browse.episodes.available
+        || crate::imports::bar(s).is_some()
         || crate::rooms::paced(s)
         || s.player.as_ref()?.queue.current.is_none()
     {
@@ -635,10 +646,16 @@ pub(super) fn album(s: &State) -> bool {
     })
 }
 
+fn sleep_player(s: &State) -> Option<&featherplay_controller::controller::PlayerState> {
+    s.player
+        .as_deref()
+        .filter(|p| p.current.is_some() && crate::imports::bar(s).is_none())
+}
+
 fn sleep(s: &State, compact: bool) -> Vec<El> {
     let look = &s.look;
     let timer = s.controls.sleep;
-    let player = s.player.as_deref().filter(|p| p.current.is_some());
+    let player = sleep_player(s);
     let album = album(s);
     let set = |el: El, action: SleepAction| {
         el.on_entry(move |s: &mut State, _| {
@@ -1088,6 +1105,46 @@ fn a_double_click_opens_a_list_and_one_after_escape_opens_it_again() {
         }
     }
     assert!(slid_under > 1, "{slid_under}");
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn a_running_timer_can_be_stopped_without_a_queue_song_or_during_a_preview() {
+    use featherplay_controller::controller::{Aside, UiEvent};
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    for preview in [true, false] {
+        let mut s = crate::probe::start("still-home", true).unwrap();
+        sleep_changed(
+            &mut s,
+            Some(SleepState {
+                kind: SleepKind::Time,
+                minutes: 15,
+                left: Some(Duration::from_secs(900)),
+                fading: false,
+            }),
+        );
+        if preview {
+            s.event(UiEvent::Aside(Some(Box::new(Aside {
+                track: s.current().unwrap().clone(),
+                at: Duration::ZERO,
+                sounds: true,
+                speed: 1.,
+            }))));
+        } else {
+            s.player.as_mut().unwrap().current = None;
+        }
+        let mut rt = crate::probe::reduced(s, (1100., 760.));
+        rt.click("more");
+        rt.click("more-sleep");
+        assert!(rt.find("sleep-off").is_some(), "preview: {preview}");
+        assert!(rt.find("sleep-song").is_none());
+        let mut actions = rt.state.transport.capture_actions();
+        rt.click("sleep-off");
+        assert!(matches!(
+            actions.try_recv(),
+            Ok(Action::Sleep(SleepAction::Off))
+        ));
+    }
 }
 
 /// The second press of a double click does nothing in the list the first one opened. What

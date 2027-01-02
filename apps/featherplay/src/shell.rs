@@ -549,7 +549,7 @@ impl Header {
             icon_button(t, "sidebar", &toggle, Icon::Sidebar, false)
                 .size(self.button, 36.)
                 .radius(18.)
-                .help(t.tooltip(&s.tr("Ctrl+B")))
+                .help(t.tooltip(&parts::keys::shortcut(s.tr("Ctrl+B"))))
                 .children(
                     (self.logo.is_none() && preferences::announcement::later(s)).then(|| {
                         el().absolute(26., 4.)

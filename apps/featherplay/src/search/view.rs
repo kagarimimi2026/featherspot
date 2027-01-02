@@ -265,6 +265,7 @@ fn field(s: &State, width: f32) -> El {
     })
     .on_focus_within_change(|s: &mut State, within, _| {
         if !within {
+            s.browse.podcast_search = false;
             dismiss(s);
         }
     })
@@ -646,7 +647,7 @@ fn result(s: &State, index: usize, slot: usize) -> El {
             }
         });
     if slot == 0 {
-        button = button.help(t.tooltip(&s.tr("Ctrl+Enter")));
+        button = button.help(t.tooltip(&keys::shortcut(s.tr("Ctrl+Enter"))));
     }
     let over = el()
         .absolute(0., 0.)

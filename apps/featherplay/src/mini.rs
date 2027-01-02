@@ -8,7 +8,6 @@ use featherplay_controller::catalog::Source;
 use featherplay_controller::controller::{AccountAction, Action, Change};
 use featherplay_core::model::{LikeStatus, RepeatMode, Track, TrackId};
 use featherplay_core::queue::EntryId;
-use featherplay_core::tr;
 use featherplay_integrations::UiCommand;
 use rune::{KeyEvent, Tx};
 
@@ -86,7 +85,16 @@ pub(crate) fn expanded(s: &State) -> bool {
     is_open(s) && wants_lyrics(s)
 }
 
+pub(crate) fn track(s: &State) -> Option<&Track> {
+    crate::imports::bar(s)
+        .map(|heard| heard.track)
+        .or_else(|| s.current())
+}
+
 fn wants_lyrics(s: &State) -> bool {
+    if crate::imports::bar(s).is_some() {
+        return false;
+    }
     if s.live().is_some() {
         return s.settings.lyrics && s.mini.live_note;
     }
@@ -241,6 +249,7 @@ fn apply(s: &mut State, command: Command) {
         Command::Wake => {
             s.send(Action::WakeOutput);
         }
+        Command::Toggle if crate::imports::bar(s).is_some() => crate::imports::listened(s),
         Command::Previous | Command::Toggle | Command::Next => {
             if s.current().is_some() {
                 s.send(match command {
@@ -326,7 +335,7 @@ struct Frame {
     track: Option<Arc<Track>>,
     live: Option<featherplay_core::live::LiveState>,
     can_next: bool,
-    can_previous: bool,
+    preview: bool,
     entry: Option<EntryId>,
     /// The song that a seek lands in, and how long it is. In a crossfade that
     /// is the next one already.
@@ -337,14 +346,12 @@ struct Frame {
     playing: bool,
     /// How fast the song's clock runs, if it does.
     speed: Option<f64>,
-    /// Why this listener can't choose the song or the place in it.
-    why: Option<String>,
-    /// Whether the songs are shuffled and repeated, and why this listener can't
-    /// change that.
+    whys: controls::Whys,
     order: (bool, RepeatMode),
-    why_order: Option<String>,
     /// The level, and whether it is off.
     volume: (f32, bool),
+    volume_output: u64,
+    reading: controls::VolumeReading,
     /// Where the song came from: 1 from the right, -1 from the left.
     side: f32,
     /// Time left until the words can enter after a quick second skip.
@@ -360,7 +367,10 @@ struct Frame {
 
 impl Frame {
     fn new(s: &State, old: Option<&Self>) -> Self {
-        let track = s.current().map(|track| {
+        let heard = crate::imports::bar(s);
+        let preview = heard.is_some();
+        let current = heard.as_ref().map(|h| h.track).or_else(|| s.current());
+        let track = current.map(|track| {
             old.and_then(|f| f.track.as_ref())
                 .filter(|t| t.as_ref() == track)
                 .cloned()
@@ -369,7 +379,15 @@ impl Frame {
         let theme = s.theme.for_overlay();
         let (tone, pace) = Toned::of(s, s.mini.tone.as_ref(), Kind::Mini);
         let player = s.player.as_deref();
-        let restricted = crate::rooms::controls_hidden(s);
+        let (position, there, speed) = if let Some(heard) = heard {
+            let at = heard.at.as_millis() as u64;
+            (at, at, heard.speed)
+        } else {
+            let speed = player
+                .filter(|p| p.live().is_none() && p.audible && p.playing && !p.loading)
+                .map(|p| f64::from(p.speed.clamp(0.1, 4.)));
+            (s.position_ms, s.landing_at(), speed)
+        };
         Self {
             layout: layout(s),
             large: s.settings.mini_large,
@@ -380,26 +398,24 @@ impl Frame {
             reduced: !s.settings.reduce_motion.motion(!s.wheel.reduced.get()),
             source: s.source(),
             track,
-            live: s.live(),
+            live: s.live().filter(|_| !preview),
             can_next: player.is_some_and(|p| p.can_next()),
-            can_previous: player.is_none_or(|p| p.can_previous()),
+            preview,
+            whys: controls::Whys::new(s),
             entry: player.and_then(|p| p.queue.current),
-            lands: lands(s),
-            position: s.position_ms,
-            there: s.landing_at(),
-            playing: player.is_some_and(|p| p.playing),
-            speed: player
-                .filter(|p| p.live().is_none() && p.audible && p.playing && !p.loading)
-                .map(|p| f64::from(p.speed.clamp(0.1, 4.))),
-            why: restricted
-                .then(|| tr!("{} chooses the songs", crate::rooms::host_name(s)).to_string()),
+            lands: if preview { None } else { lands(s) },
+            position,
+            there,
+            playing: preview || player.is_some_and(|p| p.playing),
+            speed,
             order: order(s),
-            why_order: controls::why_order(s),
             volume: controls::volume_shows(s),
+            volume_output: s.controls.volume_output,
+            reading: controls::VolumeReading::new(s),
             side: s.controls.names.from,
             lyrics_delay: (s.controls.names.due - s.clock).max(0.),
             pinned: s.mini.pinned,
-            offered: s.settings.lyrics && !crate::browse::listening::episode(s),
+            offered: !preview && s.settings.lyrics && !crate::browse::listening::episode(s),
             stage: wants_lyrics(s).then(|| MiniLines::new(s)),
             below: false,
             away: false,
@@ -420,6 +436,9 @@ impl Frame {
     /// An overlay command can wait behind a player or account notification.
     #[cfg(any(not(feature = "probe"), test))]
     fn accepts(&self, s: &State, command: Command) -> bool {
+        if let Command::Volume(_) = command {
+            return self.volume_output == s.controls.volume_output;
+        }
         if matches!(
             command,
             Command::Close
@@ -428,16 +447,20 @@ impl Frame {
                 | Command::Show
                 | Command::ShowLyrics
                 | Command::Expand
-                | Command::Volume(_)
         ) {
             return true;
         }
-        let Some(track) = s.current() else {
-            return false;
-        };
         if !Arc::ptr_eq(&self.source, &s.source()) {
             return false;
         }
+        if let Some(heard) = crate::imports::bar(s) {
+            return self.preview
+                && self.id() == Some(&heard.track.id)
+                && matches!(command, Command::Toggle);
+        }
+        let Some(track) = s.current().filter(|_| !self.preview) else {
+            return false;
+        };
         if matches!(
             command,
             Command::Meet | Command::Seek(_) | Command::SeekBy(_)
@@ -529,7 +552,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     }
     take_tone(s);
     let mut sleeve = std::mem::take(&mut s.mini.sleeve);
-    let url = s.current().and_then(art::track_url);
+    let url = track(s).and_then(art::track_url);
     let url = url.map(std::borrow::Cow::into_owned);
     sleeve.pixels(s, url.as_deref(), art::mini_edge(tx.scale()));
     s.mini.sleeve = sleeve;
@@ -538,6 +561,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let picture = picture(s);
     let open = is_open(s);
     let moves = &mut s.mini.moves;
+    moves.volume.output(frame.volume_output);
     moves.clock = crate::ui::small::Clock {
         ms: frame.position as f64,
         since: tx.clock(),
@@ -548,7 +572,7 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 
 #[cfg(feature = "probe")]
 fn picture(s: &State) -> cover::Picture {
-    match s.current().and_then(art::track_url) {
+    match track(s).and_then(art::track_url) {
         Some(url) if art::dominant_for(s, &url).is_some() => {
             cover::Picture::Song(url.as_ref().into())
         }
@@ -575,7 +599,7 @@ pub(crate) fn view(s: &State) -> rune::El {
         cover::Picture::Song(url) => s.image_in(Some(url), frame.layout.cover, 0.),
         _ => rune::el(),
     };
-    let now = s.position_ms;
+    let now = frame.position;
     frame.render::<State>(&s.mini.moves, &draw, now, s.desk, size(s).1)
 }
 
@@ -850,6 +874,63 @@ mod tests {
     }
 
     #[test]
+    fn mini_preview_can_only_pause_the_match_and_leaves_the_queue_alone() {
+        use featherplay_controller::controller::{Aside, UiEvent};
+
+        let _scope = rune::tooling::HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("still-mini-player", true).unwrap();
+        let old = Frame::new(&s, None);
+        let mut track = s.current().unwrap().clone();
+        track.id = TrackId("match".into());
+        track.title = "Candidate".into();
+        s.event(UiEvent::Aside(Some(Box::new(Aside {
+            track,
+            at: Duration::from_secs(4),
+            sounds: false,
+            speed: 1.,
+        }))));
+        let mut rt = runtime(s);
+        let mut actions = rt.state.transport.capture_actions();
+        for command in [
+            Command::Rate(LikeStatus::Like),
+            Command::Rate(LikeStatus::Dislike),
+            Command::Seek(200),
+            Command::Previous,
+            Command::Next,
+            Command::Toggle,
+        ] {
+            old.apply_posted(&mut rt.state, command);
+        }
+        assert!(
+            actions.try_recv().is_err(),
+            "a queued press reached the paused song"
+        );
+        let preview = Frame::new(&rt.state, None);
+        assert_eq!(preview.track.as_ref().unwrap().title, "Candidate");
+        assert_eq!(preview.position, 4000);
+        let tree = rt.accessibility_tree();
+        for key in [
+            "mini-like",
+            "mini-dislike",
+            "mini-seek",
+            "mini-prev",
+            "mini-next",
+        ] {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, n)| n.author_id() == Some(key) && n.is_disabled()),
+                "{key}"
+            );
+        }
+        rt.click_by_role("button", "Pause");
+        assert!(matches!(actions.try_recv(), Ok(Action::ListenedEnough)));
+        rt.state.event(UiEvent::Aside(None));
+        preview.apply_posted(&mut rt.state, Command::Toggle);
+        assert!(actions.try_recv().is_err());
+    }
+
+    #[test]
     fn posted_mini_likes_do_what_was_shown_and_never_cross_tracks_or_accounts() {
         use LikeStatus::{Dislike, Indifferent, Like};
         use featherplay_controller::controller::UiEvent;
@@ -998,6 +1079,13 @@ mod tests {
             let start = s.position_ms;
             let mut rt = runtime(s);
             let mut actions = rt.state.transport.capture_actions();
+            let tree = rt.accessibility_tree();
+            let (_, seek) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.author_id() == Some("mini-seek"))
+                .unwrap();
+            assert!(seek.is_busy(), "unknown length: {:?}", seek.description());
             for (key, ms) in [
                 ("mini-back-15", start - 15_000),
                 ("mini-forward-30", start + 15_000),
@@ -1199,6 +1287,50 @@ mod tests {
             }
         }
         assert!(unexpected.is_empty(), "{unexpected:?}");
+    }
+
+    #[test]
+    fn losing_a_speaker_during_a_mini_drag_never_sets_the_pc_volume() {
+        use featherplay_controller::controller::{SpeakerOutput, SpeakersState, UiEvent};
+
+        let _scope = rune::tooling::HeadlessScopeGuard::enter();
+        let mut s = crate::probe::start("still-mini-player", true).unwrap();
+        let output = |output| {
+            UiEvent::Speakers(SpeakersState {
+                output,
+                searching: false,
+                speakers: Vec::new(),
+            })
+        };
+        s.event(output(SpeakerOutput::Playing {
+            id: "tv".into(),
+            name: "Kitchen".into(),
+            volume: None,
+        }));
+        s.player.as_mut().unwrap().volume = 0.9;
+        let mut rt = runtime(s);
+        rt.update(|s, tx| s.mini.moves.volume.show(tx.clock()));
+        rt.frame(0.5);
+        let (x, y) = rt.find("mini-level").unwrap();
+        rt.pointer_down(x, y);
+        rt.frame(0.);
+        assert!(rt.state.mini.moves.volume.slide.held());
+        let shown = Frame::new(&rt.state, None);
+        let mut actions = rt.state.transport.capture_actions();
+        rt.update(move |s, _| {
+            s.event(output(SpeakerOutput::ThisPc));
+            s.player.as_mut().unwrap().volume = 0.15;
+            shown.apply_posted(s, Command::Volume(Turned::Set(0.8)));
+        });
+        rt.frame(0.);
+        assert!(!rt.state.mini.moves.volume.slide.held());
+        controls::turn_volume(&mut rt.state, Turned::Cancel);
+        rt.pointer_move(x, y - 10.);
+        rt.key(Key::Escape.into());
+        rt.pointer_up(x, y - 10.);
+        rt.frame(0.);
+        assert_eq!(rt.state.player.as_ref().unwrap().volume, 0.15);
+        assert!(actions.try_recv().is_err());
     }
 
     #[test]

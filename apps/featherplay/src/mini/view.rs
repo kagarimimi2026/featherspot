@@ -367,8 +367,7 @@ impl Frame {
     fn ratings<T: Target>(&self, moves: &Moves, middle: f32) -> [El; 2] {
         let look = &self.look;
         let inks = Inks::plain(look);
-        let none = self.track.is_none().then(|| tr("Nothing playing"));
-        let song = none.map_or(Can::Yes, Can::No);
+        let song = self.whys.song();
         // What a press does was settled as it went down, by what this showed.
         let shown = self
             .track
@@ -391,7 +390,11 @@ impl Frame {
                     }
                 })
         };
-        let like = self.track.as_ref().map(|t| t.like);
+        let like = self
+            .track
+            .as_ref()
+            .filter(|_| song == Can::Yes)
+            .map(|t| t.like);
         let (liked, disliked) = (
             like == Some(LikeStatus::Like),
             like == Some(LikeStatus::Dislike),
@@ -438,12 +441,7 @@ impl Frame {
     fn buttons<T: Target>(&self, moves: &Moves, at: &At) -> [El; 5] {
         let look = &self.look;
         let inks = Inks::plain(look);
-        let none = self.track.is_none().then(|| tr("Nothing playing"));
-        let song = none.map_or(Can::Yes, Can::No);
-        let skip = match (&self.why, song) {
-            (Some(why), Can::Yes) => Can::No(why),
-            _ => song,
-        };
+        let skip = self.whys.skip();
         let presses = |button: El, can: Can, command: Command| {
             if can == Can::Yes && matches!(command, Command::SeekBy(_)) {
                 let up = self.lands.as_ref().map(|(id, _)| id.clone());
@@ -466,7 +464,11 @@ impl Frame {
             }
         };
         let playing = self.playing && self.track.is_some();
-        let can_play = crate::radio::finished(self.live).map_or(song, |why| Can::No(tr(why)));
+        let can_play = if self.preview {
+            Can::Yes
+        } else {
+            crate::radio::finished(self.live).map_or(self.whys.song(), |why| Can::No(tr(why)))
+        };
         let play = button::play(
             look,
             Say::new(
@@ -494,11 +496,7 @@ impl Frame {
             None => play,
         };
         let middle = self.layout.width * 0.5;
-        let previous = if self.can_previous {
-            skip
-        } else {
-            Can::No(tr("Nothing before this station"))
-        };
+        let previous = self.whys.previous();
         let next = if self.can_next || self.live.is_none() {
             skip
         } else {
@@ -509,10 +507,7 @@ impl Frame {
             button::round(look, inks, Spot::Skip, say, glyph, On::Never)
         };
         // As in the bar, with this window's own colour of the song.
-        let set = match &self.why_order {
-            Some(why) => Can::No(why),
-            None => song,
-        };
+        let set = self.whys.order();
         let (shuffled, mode) = self.order;
         let switch = |say: Say<'_>, on, glyph, command| {
             let (say, on, glyph, command) = if order::is_episode(self.track.as_deref()) {
@@ -935,6 +930,7 @@ mod tests {
         let _scope = HeadlessScopeGuard::enter();
         let mut rt = runtime(crate::probe::start("still-mini-player", true).unwrap());
         rt.update(|s, tx| {
+            s.settings.volume_step = 10;
             turn_volume(s, Turned::Set(0.5));
             turn_volume(s, Turned::Mute);
             s.mini.moves.volume.show(tx.clock());
@@ -943,6 +939,20 @@ mod tests {
         frames(&mut rt, 40);
         let before = volume_shows(&rt.state);
         assert_eq!(before, (0.5, true));
+        let tree = rt.accessibility_tree();
+        let (_, level) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("mini-level"))
+            .unwrap();
+        assert_eq!(
+            (
+                level.value(),
+                level.numeric_value(),
+                level.numeric_value_step()
+            ),
+            (Some("Muted"), Some(0.), Some(10.))
+        );
         let [x, y, w, h] = rt.presented("mini-level").unwrap().0;
         for closes in [false, true] {
             rt.update(|s, tx| {

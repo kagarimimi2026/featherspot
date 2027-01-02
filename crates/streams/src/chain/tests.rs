@@ -4,6 +4,8 @@ use tokio::time::timeout;
 
 use super::*;
 
+mod account;
+mod hls;
 mod last;
 
 const NATIVE_URL: &str = "https://r1.example/videoplayback?c=WEB_EMBEDDED_PLAYER&n=1";
@@ -541,18 +543,6 @@ async fn a_visionos_url_refused_at_its_check_leaves_the_song_its_native_step() {
     assert_eq!(chain.embedded.lock().unwrap().doubt_until, doubt);
     assert_eq!(url(within(chain.resolve(&s, &id())).await), NATIVE_URL);
     assert_eq!(s.calls(), ["native", "check"]);
-
-    let master = "https://manifest.googlevideo.com/api/manifest/hls_playlist/";
-    let mut backup = stream(VISIONOS_URL);
-    backup.hls = Some(master.into());
-    let s = Script::default().check(Check::Refused);
-    s.native.lock().unwrap().push_back(Some(Ok(backup.clone())));
-    assert_eq!(url(within(chain.resolve(&s, &id())).await), master);
-    assert_eq!(s.calls(), ["native", "check"]);
-    assert!(backup.use_hls());
-    s.native.lock().unwrap().push_back(Some(Ok(backup)));
-    assert_eq!(url(within(chain.resolve(&s, &id())).await), master);
-    assert_eq!(s.calls(), ["native"], "no Range on a manifest");
 }
 
 /// A URL refused at its first byte came from an answer without ads while the song's
@@ -1344,81 +1334,6 @@ fn signed_stream() -> ResolvedStream {
         via: Via::NativeSigned,
         ..stream("https://r6.example/videoplayback?c=WEB_REMIX")
     }
-}
-
-/// An age-restricted song is asked once as the signed-in account, and that answer ends the
-/// resolve: it plays, or the account may not play it either. No yt-dlp step runs, and the
-/// song's next resolve asks as the account at once. A row that may not be clicked is left
-/// for the click; signed out, the resolve ends at once.
-#[tokio::test]
-async fn an_age_restricted_song_asks_as_the_account_alone() {
-    let chain = Chain::default();
-    let s = Script::default()
-        .native(Err(age_gated()))
-        .signed(Ok(signed_stream()));
-    let got = within(chain.resolve(&s, &id())).await.unwrap();
-    assert_eq!(got.via, Via::NativeSigned);
-    assert_eq!(s.calls(), ["native", "signed"]);
-    assert_eq!(chain.take_fallback_reason(&id()), None);
-    // Known now: the anonymous steps aren't asked again.
-    let s = Script::default().signed(Ok(signed_stream()));
-    assert!(within(chain.resolve(&s, &id())).await.is_ok());
-    assert_eq!(s.calls(), ["signed"]);
-
-    // Not age-verified: the account's answer is an age check too.
-    let s = Script::default()
-        .native(Err(age_gated()))
-        .signed(Err(age_gated()));
-    let e = within(Chain::default().resolve(&s, &id()))
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(
-            e,
-            ResolveError::AgeRestricted {
-                signed_in: true,
-                ..
-            }
-        ),
-        "{e:?}"
-    );
-    assert_eq!(s.calls(), ["native", "signed"]);
-
-    // The native step off: yt-dlp's embedded client says so, and the default clients are
-    // skipped.
-    let s = Script {
-        no_native: true,
-        ..Script::default()
-    }
-    .embedded(Err(failed(
-        "ERROR: [youtube] TxEHAQ7-bms: Sorry, this content is age-restricted",
-    )))
-    .signed(Ok(signed_stream()));
-    assert!(within(Chain::default().resolve(&s, &id())).await.is_ok());
-    assert_eq!(s.calls(), ["embedded", "signed"]);
-
-    let s = Script::default()
-        .native(Err(age_gated()))
-        .signed(Ok(signed_stream()));
-    let urgent = Notify::new();
-    let e = within(Chain::default().resolve_ahead(&s, &id(), &urgent, Ahead::Maybe)).await;
-    assert_eq!(e.unwrap_err(), ResolveError::Deferred);
-    assert_eq!(s.calls(), ["native"]);
-
-    let s = Script::default().native(Err(age_gated()));
-    let e = within(Chain::default().resolve(&s, &id()))
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(
-            e,
-            ResolveError::AgeRestricted {
-                signed_in: false,
-                ..
-            }
-        ),
-        "{e:?}"
-    );
 }
 
 #[test]

@@ -8,7 +8,7 @@ use featherplay_ytm::convert::podcast_playlist;
 use featherplay_ytm::{HomeItem, HomeShelf};
 use rune::{Align, Color, El, GrowthSpec, VirtualFill, col, el, row};
 
-use super::{Tab, origin, rail::Rail};
+use super::{Tab, charts, origin, rail::Rail};
 use crate::State;
 use crate::prepare;
 use crate::ui::parts::list;
@@ -25,8 +25,53 @@ pub(super) fn artists(artists: &[ArtistRef]) -> String {
     subtitle(artists.iter().map(|a| a.name.as_str()))
 }
 
+pub(crate) fn album_kind(single: bool) -> &'static str {
+    if single { tr!("Single") } else { tr!("Album") }
+}
+
+pub(crate) fn playlist_kind(id: &str) -> &'static str {
+    if podcast_playlist(id) {
+        tr!("Podcast")
+    } else if is_mix(id) {
+        tr!("Mix")
+    } else {
+        tr!("Playlist")
+    }
+}
+
+pub(super) fn is_mix(id: &str) -> bool {
+    featherplay_ytm::convert::bare_playlist_id(id).starts_with("RDTMAK")
+}
+
+pub(crate) fn card_kind(item: &HomeItem) -> &'static str {
+    match item {
+        HomeItem::Album(a) => album_kind(a.single),
+        HomeItem::Playlist(p) => playlist_kind(&p.id.0),
+        HomeItem::Artist(_) => tr!("Artist"),
+        HomeItem::Track(_) => tr!("Song"),
+    }
+}
+
+pub(super) fn playlist_count(podcast: bool, n: u32) -> String {
+    if podcast {
+        trn!("{n} episode" | "{n} episodes" % n)
+    } else {
+        trn!("{n} song" | "{n} songs" % n)
+    }
+}
+
 /// A stable local rail apart from the service's zero-based row indices.
 pub(super) const LISTENING: usize = 998;
+
+/// Shared by the shelf, Shortcuts and the sidebar.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CardAction {
+    Radio,
+    Next,
+    Enqueue,
+    Copy,
+    Block(bool),
+}
 
 pub(crate) fn captions(item: &HomeItem) -> (String, String) {
     match item {
@@ -40,13 +85,9 @@ pub(crate) fn captions(item: &HomeItem) -> (String, String) {
             )
         }
         HomeItem::Playlist(p) => {
-            let count = p.count.map(|n| {
-                if podcast_playlist(&p.id.0) {
-                    trn!("{n} episode" | "{n} episodes" % n)
-                } else {
-                    trn!("{n} song" | "{n} songs" % n)
-                }
-            });
+            let count = p
+                .count
+                .map(|n| playlist_count(podcast_playlist(&p.id.0), n));
             let parts = [p.author.as_deref(), p.views.as_deref(), count.as_deref()];
             (
                 crate::browse::list_name(&p.id, &p.title).into_owned(),
@@ -418,6 +459,9 @@ fn shelf(
     } else {
         shape.layout(full, feed, sheet)
     };
+    if !charts::places(s, i).is_empty() {
+        layout.height = layout.art + height::CARD_TEXT;
+    }
     // A short set of picks can use the columns already in view. Decide
     // before counting how many Up next covers, so it never shuffles the songs.
     let rows = if layout.shape == Shape::Songs {
@@ -648,7 +692,10 @@ fn card(s: &State, item: &HomeItem, i: usize, j: usize, layout: Layout, whole: b
     } else {
         name.clone()
     };
-    let mut label = if spoken.is_empty() {
+    let rank = charts::places(s, i).get(j);
+    let mut label = if let Some(rank) = rank {
+        rank.label(&name)
+    } else if spoken.is_empty() {
         label
     } else {
         format!("{label} · {spoken}")
@@ -741,6 +788,8 @@ fn card(s: &State, item: &HomeItem, i: usize, j: usize, layout: Layout, whole: b
             line = line.child(text(time));
         }
         second = Some(line);
+    } else if let Some(rank) = rank {
+        second = Some(rank.line(s));
     } else if layout.shape != Shape::Artists {
         let by = parts::say(&by, Type::SecondLine, t.dim)
             .w_full()

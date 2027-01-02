@@ -127,7 +127,7 @@ pub(crate) fn marked(
     if say.live() {
         mark = mark.group_color(ink_hover);
     }
-    told(base.child(ground).child(mark), say)
+    told(look, base.child(ground).child(mark), say)
 }
 
 pub(crate) const PLAY: f32 = 44.;
@@ -305,7 +305,7 @@ pub(crate) fn play(
     } else if let Some(edge) = look.edge {
         base = base.border(1., edge);
     }
-    told(base.children(grounds).child(icon), say)
+    told(look, base.children(grounds).child(icon), say)
 }
 
 /// A button with a word. A view has at most one that is solid. It keeps its

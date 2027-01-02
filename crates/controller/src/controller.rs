@@ -61,7 +61,6 @@ use featherplay_core::model::{LikeStatus, Track, TrackId};
 use featherplay_core::player::{
     Effect, Input, ListEnd, PlaybackPrefs, Player, SLOW_TICK, Status, StreamInfo, TICK,
 };
-use featherplay_core::scrobble::Alternates;
 use featherplay_core::tr;
 use featherplay_integrations::sponsorblock::{self, Segment};
 use featherplay_integrations::{NowPlaying, UiCommand};
@@ -329,7 +328,7 @@ impl Controller {
 
     async fn run_here(mut self) {
         self.audio.set_volume(self.engine_volume());
-        self.sound_like_settings(&self.audio);
+        self.sound_like_settings(&self.audio, playback_speed(&self.settings));
         // Only this player. Import's separate preview keeps its pitch.
         self.audio
             .set_pitch_follows_speed(self.settings.pitch_follows_speed);
@@ -587,7 +586,7 @@ impl Controller {
     }
 
     /// How every voice sounds.
-    fn sound_like_settings(&self, audio: &AudioEngine) {
+    fn sound_like_settings(&self, audio: &AudioEngine, speed: f32) {
         let settings = &self.settings;
         audio.set_equalizer(equalizer_bands(settings));
         audio.set_compressor(compressor(settings.loudness));
@@ -596,7 +595,7 @@ impl Controller {
         audio.set_keep_playing_on_output_device_change(
             settings.keep_playing_on_output_device_change,
         );
-        audio.set_speed(playback_speed(settings));
+        audio.set_speed(speed);
     }
 
     fn action(&mut self, action: Action) {
@@ -777,10 +776,12 @@ impl Controller {
             }
             Action::Listen(track) => self.listen(track),
             Action::ListenedEnough => self.listened_enough(),
-            Action::SetVolume { value, save, asked } => {
-                self.volume_asked = asked;
-                self.set_volume(value, save);
-            }
+            Action::SetVolume {
+                speaker,
+                value,
+                save,
+                asked,
+            } => self.window_volume(speaker.as_deref(), value, save, asked),
             Action::PreviewSpeed(entry, speed) => {
                 if self.player.queue().current_id() == entry && !self.together.at_room_pace() {
                     self.preview_speed = speed;
@@ -981,6 +982,20 @@ impl Controller {
         }
     }
 
+    fn volume_speaker(&self) -> Option<&str> {
+        self.speakers.output().heard(self.aside.is_some()).id()
+    }
+
+    fn window_volume(&mut self, speaker: Option<&str>, value: f32, save: bool, asked: u64) {
+        self.volume_asked = asked;
+        if speaker == self.volume_speaker() {
+            self.set_volume(value, save);
+        } else {
+            // Acknowledge the stale request so the window takes the new output's level.
+            self.push_state();
+        }
+    }
+
     /// The volume, 0..1. `save` (the slider let go, the local API) also stores it in the
     /// settings and shows it.
     fn set_volume(&mut self, value: f32, save: bool) {
@@ -989,17 +1004,20 @@ impl Controller {
         } else {
             0.0
         };
-        // On a speaker the slider is the speaker's own volume (`speakers.rs`).
-        if self.speakers.active() {
+        if self.volume_speaker().is_some() {
             self.set_speaker_volume(value);
             if save {
                 self.push_state();
             }
             return;
         }
-        self.audio.set_volume(value);
-        self.aside_volume(value);
         self.volume = Some(value);
+        if !self.speakers.active() {
+            self.audio.set_volume(value);
+        }
+        if let Some(audio) = self.aside_audio() {
+            audio.set_volume(value);
+        }
         if save {
             // The slider replaces a `--volume` override from here on.
             self.volume = None;
@@ -1346,12 +1364,13 @@ impl Controller {
         if self.segments_later
             && let Some(t) = self.player.queue().current().cloned()
         {
-            self.fetch_segments(&t);
+            self.fetch_segments(self.streams.loaded_track(&t));
         }
         let Some((id, segments)) = &mut self.segments else {
             return;
         };
-        if self.player.queue().current().map(|t| &t.id) != Some(&*id)
+        let current = self.player.queue().current();
+        if current.is_none_or(|t| self.streams.loaded_track(t).id != *id)
             || !matches!(self.player.status(), Status::Playing)
         {
             return;
@@ -1366,14 +1385,6 @@ impl Controller {
             target.as_secs_f64()
         );
         self.input(Input::SeekTo(target));
-    }
-
-    /// The video's own title and first tag from `id`'s stream, for the scrobblers.
-    fn alternates(&self, id: &TrackId) -> Alternates {
-        self.streams
-            .get(id)
-            .map(|s| Alternates::new(s.video_title.as_deref(), s.first_tag.as_deref()))
-            .unwrap_or_default()
     }
 
     /// The stream to load, preload or join on for `id`: not one from a client turned off
@@ -1700,6 +1711,7 @@ impl Controller {
                 volume: self
                     .speakers
                     .slider()
+                    .filter(|_| self.volume_speaker().is_some())
                     .unwrap_or_else(|| self.slider_volume()),
                 volume_asked: self.volume_asked,
                 queue: self.queue_info(),
@@ -1725,6 +1737,7 @@ impl Controller {
                 volume: self
                     .speakers
                     .slider()
+                    .filter(|_| self.volume_speaker().is_some())
                     .unwrap_or_else(|| self.slider_volume()),
                 volume_asked: self.volume_asked,
                 queue: self.queue_info(),
@@ -2452,6 +2465,7 @@ mod tests {
         let mut c = offline(Paths::from_home(&home)).await;
         let stale = Duration::from_secs(50);
         let volume = || Action::SetVolume {
+            speaker: None,
             value: 0.5,
             save: false,
             asked: 0,

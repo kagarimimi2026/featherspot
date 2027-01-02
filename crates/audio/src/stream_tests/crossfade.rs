@@ -183,14 +183,20 @@ fn engine_crossfade_to_the_waiting_preload_downloads_it_once() {
 /// An address the app has retired (an account left) is never requested again.
 #[test]
 fn a_song_faded_out_is_fetched_for_previous_only_while_the_app_keeps_it() {
-    for (asks, keeps) in [(true, true), (true, false), (false, true)] {
+    for (asks, keeps, seek) in [
+        (true, true, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
         let old = serve(fixture("tone-10s-frag.m4a"), 1 << 20, Duration::ZERO);
         let engine = crate::AudioEngine::new_null(engine_tmp());
         let events = engine.events();
         engine.load(src(&old.url), Duration::ZERO);
         engine.play();
         wait_event(&events, Duration::from_secs(3), crate::AudioEvent::Started);
-        engine.crossfade_to(local("tone-10s.m4a"), Duration::from_millis(250));
+        let fade = if seek { 5000 } else { 250 };
+        engine.crossfade_to(local("tone-10s.m4a"), Duration::from_millis(fade));
         if asks {
             engine.prefetch(&src(&old.url));
         }
@@ -200,12 +206,18 @@ fn a_song_faded_out_is_fetched_for_previous_only_while_the_app_keeps_it() {
             Vec::new()
         });
         wait_event(&events, Duration::from_secs(3), crate::AudioEvent::Started);
+        if seek {
+            engine.seek(Duration::from_secs(1));
+        }
         wait_until(Duration::from_secs(3), || engine.sources() == 1, "the fade");
         std::thread::sleep(Duration::from_millis(150));
         let starts = old.log.starts.lock().unwrap().clone();
         let heads = starts.iter().filter(|at| **at == 0).count();
         let most = 1 + usize::from(asks && keeps);
-        assert_eq!(heads, most, "{asks} {keeps}: {starts:?}");
+        assert_eq!(
+            heads, most,
+            "asks={asks} keeps={keeps} seek={seek}: {starts:?}"
+        );
     }
 }
 

@@ -45,7 +45,20 @@ pub(crate) fn startup(s: &mut State) {
     start(s, Trigger::Startup);
 }
 
-pub(super) fn resume(s: &mut State) {
+pub(super) fn enabled(s: &mut State) {
+    if s.settings.check_for_updates && s.settings.install_updates {
+        let status = updates::status();
+        if status.kind.downloads()
+            && status.stamp.newer(updates::CURRENT).is_some()
+            && status.ready(true).is_none()
+        {
+            s.preferences.update.due = Some(0);
+        }
+    }
+    resume(s);
+}
+
+fn resume(s: &mut State) {
     if s.settings.check_for_updates
         && s.preferences
             .update
@@ -58,7 +71,6 @@ pub(super) fn resume(s: &mut State) {
 
 pub(super) fn event(s: &mut State, event: &UiEvent) {
     match event {
-        UiEvent::Release(r) => updates::edit_status(|state| state.stamp.latest = Some(r.clone())),
         UiEvent::Player(p) => {
             let previous = std::mem::replace(&mut s.preferences.update.playing, p.playing);
             if p.playing && !previous {
@@ -95,7 +107,6 @@ fn kind() -> Kind {
     *KIND.get_or_init(|| {
         let kind = Kind::detect();
         log!("updates: this copy is {kind:?}");
-        updates::edit_status(|state| state.kind = kind);
         kind
     })
 }
@@ -128,6 +139,10 @@ fn start(s: &mut State, trigger: Trigger) -> bool {
         post.send(move |s: &mut State| {
             s.preferences.update.due = Some(found.next_due);
             announce(s, found, trigger);
+            // The switch may have changed while this check still had the old settings.
+            if !install && s.settings.install_updates {
+                enabled(s);
+            }
         });
     });
     true
@@ -264,16 +279,7 @@ fn finish(s: &mut State, result: Result<Outcome, String>) {
 }
 
 pub(super) fn open_release(s: &mut State, notes: bool) {
-    let status = updates::status();
-    let Some(release) = status.stamp.newer(updates::CURRENT) else {
-        return;
-    };
-    let url = match (status.banner(s.settings.install_updates), notes) {
-        (Banner::Unverified, _) => updates::SITE,
-        (Banner::Get, false) => release.get_it(status.kind),
-        _ => &release.url,
-    };
-    if updates::ours(url) || url == updates::SITE {
+    if let Some(url) = updates::status().release_url(s.settings.install_updates, notes) {
         super::services::open(s, url);
     }
 }
@@ -395,12 +401,7 @@ pub(super) fn row(f: &Form<'_>) -> Row {
                 row = row.under([show_command(f, &line)]);
             }
             if !status.running && !status.restarting {
-                let label = match banner {
-                    Banner::Ready => "Restart to update",
-                    Banner::InstallFailed => "Try again",
-                    _ => "Install update",
-                };
-                let install = f.pill("pref-restart", &f.tr(label), |s| {
+                let install = f.pill("pref-restart", super::announcement::label(banner), |s| {
                     restart(s);
                 });
                 row.controls.push(install);
@@ -414,8 +415,11 @@ pub(super) fn row(f: &Form<'_>) -> Row {
         }
         Banner::Scoop => row = row.under([show_command(f, "scoop update featherplay")]),
         Banner::Get | Banner::CannotInstall | Banner::Unverified => {
-            row.controls
-                .push(f.pill("pref-release", &f.tr("Get it"), |s| open_release(s, false)));
+            row.controls.push(
+                f.pill("pref-release", super::announcement::label(banner), |s| {
+                    open_release(s, false)
+                }),
+            );
         }
         _ => {}
     }
@@ -571,6 +575,33 @@ mod tests {
     }
 
     #[test]
+    fn enabling_downloads_makes_a_known_update_due_before_the_next_check() {
+        let bridge = crate::state::bridge().1;
+        let mut s = State::new(crate::transport::Transport::stalled(), bridge).started();
+        let _actions = s.transport.capture_actions();
+        s.settings.check_for_updates = true;
+        s.settings.install_updates = false;
+        let tomorrow = updates::now_unix() + 86400;
+        s.preferences.update.due = Some(tomorrow);
+        updates::edit_status(|status| {
+            status.kind = Kind::Installed;
+            status.stamp.latest = Some(updates::Release {
+                version: "99.1.0".into(),
+                url: updates::SITE.into(),
+                highlight: None,
+                assets: Vec::new(),
+            });
+        });
+        // Hold the only run token so a due download takes the busy path, offline.
+        let _busy = Running::begin(false).unwrap();
+        assert!(super::super::save(
+            &mut s,
+            super::super::Change::InstallUpdates(true)
+        ));
+        assert!(s.preferences.update.due.unwrap() < tomorrow);
+    }
+
+    #[test]
     fn checked_ago_wakes_when_its_words_change() {
         let mut status = Status::default();
         status.stamp.answered = 1_000_000;
@@ -584,6 +615,39 @@ mod tests {
                 "age {age}"
             );
             assert_ne!(checked(&status, next), checked(&status, now), "age {age}");
+        }
+    }
+
+    #[test]
+    fn turning_off_downloads_keeps_the_verification_warning_and_website_link() {
+        let version = "99.1.0";
+        let deb = Kind::Package(Package::Deb);
+        let name = deb.update_name(version, std::env::consts::ARCH).unwrap();
+        let mut status = Status::default();
+        status.stamp.latest = Some(updates::Release {
+            version: version.into(),
+            url: format!("https://github.com/candygoogy/featherplay/releases/tag/v{version}"),
+            highlight: None,
+            assets: vec![updates::Asset {
+                url: format!("{}v{version}/{name}", install::DOWNLOADS),
+                name,
+            }],
+        });
+        let now = std::time::SystemTime::now();
+        for kind in [Kind::Installed, deb] {
+            status.kind = kind;
+            let yesterday = now - Duration::from_secs(86_400);
+            status.stamp.fetch_unverified(version, kind, yesterday);
+            for retry in [false, true] {
+                if retry {
+                    status.stamp.fetch_tried(version, kind, now, false);
+                }
+                for enabled in [true, false] {
+                    let link = status.release_url(enabled, false);
+                    assert_eq!(link, Some(updates::SITE), "{kind:?} {enabled}");
+                    assert_eq!(status.banner(enabled), Banner::Unverified);
+                }
+            }
         }
     }
 }

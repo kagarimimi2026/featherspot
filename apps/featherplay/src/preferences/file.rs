@@ -801,7 +801,7 @@ pub(super) fn applied(s: &mut State, ok: bool) {
     if (!before.check_for_updates && s.settings.check_for_updates)
         || (!before.install_updates && s.settings.install_updates)
     {
-        super::update::resume(s);
+        super::update::enabled(s);
     }
     switch(s, rollback, renderer, line);
 }

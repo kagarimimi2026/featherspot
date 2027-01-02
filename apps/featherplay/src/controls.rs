@@ -42,8 +42,8 @@ pub(crate) use panels::{active_speaker, network_speakers, pick_device, pick_spea
 pub(crate) use panels::{close as close_panel, play_on, popup};
 mod sliders;
 pub(crate) use sliders::{
-    Turned, flush_volume, shows as volume_shows, step as step_volume, turned as turn_volume,
-    wheel_step,
+    Turned, VolumeReading, flush_volume, shows as volume_shows, step as step_volume,
+    turned as turn_volume, wheel_step,
 };
 pub(crate) use volume::speaker;
 mod visualizer;
@@ -51,7 +51,9 @@ mod visualizer;
 pub(crate) use visualizer::listens;
 mod volume;
 mod words;
-pub(crate) use words::{failed, stream_format, why_order};
+#[cfg(any(test, not(feature = "probe")))]
+pub(crate) use words::why_order;
+pub(crate) use words::{Whys, failed, stream_format};
 
 use std::cell::{Cell, OnceCell};
 use std::mem::discriminant;
@@ -123,6 +125,9 @@ pub(crate) struct Controls {
     volume_drag: Option<sliders::Before>,
     /// The same for a drag in another window of the app.
     far_drag: Option<sliders::Before>,
+    /// Identifies the output even after a switch away and back between frames.
+    pub(crate) volume_output: u64,
+    pub(crate) pending_volume: Option<f32>,
     volume_wake: Option<f64>,
     unmuted: Option<f32>,
     /// Off by Mute, rather than turned down to nothing.
@@ -307,6 +312,12 @@ pub(crate) fn event(s: &mut State, event: &UiEvent) {
         UiEvent::Speakers(state) => panels::speakers_changed(s, state),
         UiEvent::ConnectDevices(devices) => {
             s.controls.connect_devices = devices.clone();
+        }
+        UiEvent::Aside(next)
+            if active_speaker(s).is_some()
+                && next.is_some() != crate::imports::bar(s).is_some() =>
+        {
+            panels::volume_output_changed(s);
         }
         UiEvent::Together(_) => panels::room_changed(s),
         UiEvent::EpisodeProgress(progress, _)

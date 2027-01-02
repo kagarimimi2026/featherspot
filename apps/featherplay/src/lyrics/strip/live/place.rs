@@ -10,33 +10,6 @@ use rune::{Align, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tx, Wake
 pub(super) const ABOVE: f32 = 32.;
 const SAVE: WakeKey = WakeKey::new(u64::from_be_bytes(*b"lyric-xy"));
 
-#[derive(Default)]
-pub(super) struct Drag {
-    pub(super) armed: bool,
-    last: Option<(i32, i32)>,
-    pending: Option<(i32, i32)>,
-}
-
-impl Drag {
-    fn observe(&mut self, [x, y, w, h]: [f32; 4], scale: f32) -> bool {
-        let px = |n: f32| (n * scale).round() as i32;
-        let point = (px(x).saturating_add(px(w) / 2), px(y).saturating_add(px(h)));
-        let before = self.last.replace(point);
-        // A click without travel can be followed by a line wrapping. The
-        // panel's top changes then, but its bottom centre stays put.
-        if !self.armed || before.is_none_or(|last| last == point) {
-            return false;
-        }
-        self.pending = Some(point);
-        true
-    }
-
-    fn take(&mut self) -> Option<(i32, i32)> {
-        self.armed = false;
-        self.pending.take()
-    }
-}
-
 // The native move loop consumes button-up. Observe moves of the whole
 // panel and replace one settle deadline. The rectangle has the screen's own
 // points, and the window's scale has its zoom in it.
@@ -61,7 +34,9 @@ pub(super) fn cancel(strip: &mut Strip, tx: &mut Tx) -> bool {
     }
     // A session reset can dismiss the strip directly. Don't carry an
     // unfinished drag into the next session.
-    strip.drag.lock_or_recover().take();
+    let mut drag = strip.drag.lock_or_recover();
+    drag.armed = false;
+    drag.pending = None;
     false
 }
 
@@ -77,7 +52,8 @@ pub(crate) fn flush_place(s: &mut State) {
     if crate::preferences::applying_file(s) {
         return;
     }
-    let Some(point) = s.lyrics.strip.drag.lock_or_recover().take() else {
+    // As in Mini, a pause doesn't end the native drag. Keep the press armed.
+    let Some(point) = s.lyrics.strip.drag.lock_or_recover().pending.take() else {
         return;
     };
     let Some(anchor) = dragged(point, &rune::displays()) else {
@@ -326,16 +302,37 @@ mod tests {
 
     #[test]
     fn only_a_drag_saves_the_last_bottom_centre_before_lock() {
-        let mut drag = Drag::default();
+        let mut s = State::new(
+            crate::transport::Transport::stalled(),
+            crate::state::bridge().1,
+        )
+        .started();
+        let shared = s.lyrics.strip.drag.clone();
+        let mut drag = shared.lock_or_recover();
         assert!(!drag.observe([580., 940., 760., 100.], 1.));
         drag.armed = true;
         assert!(!drag.observe([580., 908., 760., 132.], 1.));
-        assert_eq!(drag.take(), None);
+        assert_eq!(drag.pending.take(), None);
         drag.armed = true;
         assert!(drag.observe([520., 800., 760., 132.], 1.));
-        assert!(drag.observe([-1100., 250., 760., 100.], 1.5));
+        drop(drag);
         let displays = displays();
-        let place = dragged(drag.take().unwrap(), &displays).unwrap().place;
+        #[cfg(any(windows, target_os = "linux"))]
+        let _scope = {
+            use rune_host::window::displays;
+            let scope = displays::DisplaysGuard::enter();
+            displays::remember(&displays);
+            scope
+        };
+        flush_place(&mut s);
+        #[cfg(any(windows, target_os = "linux"))]
+        assert_eq!(s.settings.desktop_lyrics.place.unwrap().bottom, 932);
+        let mut drag = shared.lock_or_recover();
+        assert!(drag.pending.is_none());
+        assert!(drag.observe([-1100., 250., 760., 100.], 1.5));
+        let place = dragged(drag.pending.take().unwrap(), &displays)
+            .unwrap()
+            .place;
         assert_eq!(
             place,
             StripPlace {
@@ -345,7 +342,7 @@ mod tests {
             }
         );
         assert!(!drag.observe([-1100., 218., 760., 132.], 1.5));
-        assert_eq!(drag.take(), None);
+        assert_eq!(drag.pending.take(), None);
         let anchor = saved(place, &displays).unwrap();
         assert_eq!(anchor.target, DisplayTarget::Id(DisplayId::from_raw(2)));
         assert_eq!(

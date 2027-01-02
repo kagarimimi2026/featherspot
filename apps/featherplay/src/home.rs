@@ -18,7 +18,9 @@ pub(crate) use quiet::{
     Trouble, act, again, find_music, music, page as quiet_page, sign_in, try_with,
 };
 pub(crate) use rail::{continue_wheel, poll_rail};
-pub(crate) use shelves::{artwork, captions, cover_url};
+pub(crate) use shelves::{
+    CardAction, album_kind, artwork, captions, card_kind, cover_url, playlist_kind,
+};
 #[cfg(feature = "probe")]
 pub(crate) use shortcuts::library;
 #[cfg(feature = "probe")]
@@ -398,7 +400,7 @@ fn clean_feed(shelves: &mut Vec<HomeShelf>) {
 }
 
 fn first_mixes(shelves: &[HomeShelf]) -> usize {
-    let mix = |item: &HomeItem| matches!(item, HomeItem::Playlist(p) if bare_playlist_id(&p.id.0).starts_with("RDTMAK"));
+    let mix = |item: &HomeItem| matches!(item, HomeItem::Playlist(p) if shelves::is_mix(&p.id.0));
     shelves
         .iter()
         .position(|s| !s.items.is_empty() && s.items.iter().all(mix))

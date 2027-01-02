@@ -183,6 +183,31 @@ fn earlier_plays_end_above_the_next_song_even_when_folded() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn back_to_up_next_places_the_divider_at_the_top_in_a_short_window() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-queue", true).unwrap();
+    let mut player = s.player.clone().unwrap();
+    player.upcoming = [&player.upcoming[..]; 8].concat().into();
+    s.event(UiEvent::Player(player));
+    s.queue.previous.tracks = (0..4).map(track).collect();
+    let mut rt = crate::probe::reduced(s, (320., 400.));
+    rt.click("previous-toggle");
+    rt.step_headless(0.5);
+    rt.update(|_, tx| tx.scroll_to_instant(travel::UP_NEXT, 0., f32::MAX));
+    rt.step_headless(0.5);
+    rt.click("queue-back");
+    rt.step_headless(0.5);
+    for size in [(320., 400.), (1100., 800.), (320., 400.)] {
+        rt.set_viewport(size, 1.);
+        rt.frame(0.15);
+        rt.frame(0.15);
+        let y = |key| rt.presented(key).unwrap().0[1];
+        assert_eq!(y("previous-toggle"), y("queue-scroll"), "{size:?}");
+    }
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn replay_uses_the_previous_occurrence_and_keeps_its_duplicate_up_next() {
     use std::time::{Duration, Instant};
 
@@ -701,6 +726,24 @@ fn the_lyrics_button_and_its_key_bring_the_words_back_from_under_up_next() {
 
 #[cfg(feature = "probe")]
 #[test]
+fn full_screen_moves_episode_chapters_from_up_next_to_the_stage() {
+    let _scope = HeadlessScopeGuard::enter();
+    let s = crate::probe::start("still-listening-now-playing-lyrics", true).unwrap();
+    let mut rt = crate::browse::tests::still(s, (1100., 800.));
+    crate::browse::tests::wait_for(&mut rt, "chapters", |rt| {
+        rt.find("playing-time-1").is_some()
+    });
+    assert!(side_notes(&rt.state));
+    crate::probe::press(&mut rt, rune::Key::Function(11));
+    assert!(crate::lyrics::immersive(&rt.state));
+    assert!(crate::browse::listening::showing(&rt.state));
+    assert!(rt.find("playing-time-1").is_some());
+    crate::probe::press(&mut rt, rune::Key::Function(11));
+    assert!(side_notes(&rt.state));
+}
+
+#[cfg(feature = "probe")]
+#[test]
 fn episode_counts_distinguish_mixed_queues_and_the_current_entry() {
     let s = crate::probe::start("still-listening-now-playing", true).unwrap();
     let p = s.player.as_deref().unwrap();
@@ -727,6 +770,27 @@ fn episode_counts_distinguish_mixed_queues_and_the_current_entry() {
         super::track_count(pair.into_iter(), true),
         "Starts with 1 song"
     );
+}
+
+#[cfg(feature = "probe")]
+#[test]
+fn up_next_recounts_in_the_new_language_without_a_queue_change() {
+    use featherplay_controller::controller::Change;
+    let _scope = HeadlessScopeGuard::enter();
+    let s = crate::probe::start("still-queue", true).unwrap();
+    let mut rt = crate::probe::reduced(s, (1280., 800.));
+    let _actions = rt.state.transport.capture_actions();
+    for lang in ["en", "pt-BR"] {
+        rt.update(|s, _| assert!(crate::preferences::save(s, Change::Language(lang.into()))));
+        rt.step_headless(0.2);
+        let count = super::track_count(panel::own(rt.state.player.as_deref().unwrap()), false);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.starts_with(&count))),
+            "{count}"
+        );
+    }
 }
 
 #[cfg(feature = "probe")]

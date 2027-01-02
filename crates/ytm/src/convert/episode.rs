@@ -91,7 +91,7 @@ pub fn episode_page(raw: &str, id: &TrackId) -> Result<(Track, Notes), ApiError>
         episode: Some(episode),
         counterpart: None,
         library: None,
-        explicit: false,
+        explicit: super::explicit::has_explicit_badge(h),
     };
     let description = columns
         .pointer("/secondaryContents/sectionListRenderer/contents")
@@ -663,6 +663,7 @@ mod tests {
     fn episode_page_matches_the_requested_video_and_reads_the_parent() {
         let header = json!({"musicResponsiveHeaderRenderer":{
             "title":{"simpleText":"Crossing"},
+            "badges":[{"musicInlineBadgeRenderer":{"icon":{"iconType":"MUSIC_EXPLICIT_BADGE"}}}],
             "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"still","width":640,"height":360}]}}},
             "straplineThumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
                 {"url":"wide","width":640,"height":360},{"url":"square","width":120,"height":120},
@@ -679,6 +680,7 @@ mod tests {
         }}}).to_string();
         assert!(episode_page(&raw, &TrackId("part2".into())).is_err());
         let (track, notes) = episode_page(&raw, &TrackId("part1".into())).unwrap();
+        assert!(track.explicit);
         assert_eq!(track.square_thumbnail(), Some("square"));
         assert_eq!(track.thumbnail.as_deref(), Some("still"));
         assert!(

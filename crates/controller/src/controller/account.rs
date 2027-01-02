@@ -477,6 +477,7 @@ impl Controller {
                 self.clear_ratings();
                 self.stream_account_changed();
                 self.song_versions.clear_missing();
+                self.together_fill_again();
                 // No identity is saved now: the window asks which one when there are several,
                 // holding the sign-in until it's chosen (`account_picker`).
                 (self.ui.events)(UiEvent::AskIdentity);

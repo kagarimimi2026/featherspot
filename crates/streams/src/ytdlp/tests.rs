@@ -772,6 +772,31 @@ fn a_refusal_from_a_visitor_dropped_already_counts_once() {
     r.clients.issued(fresh, 2);
     r.refused(&id, preload, 262_144);
     let epoch = r.health_epoch();
+    let live = Live {
+        r: &r,
+        session: None,
+        signed: None,
+        quality: Quality::High,
+        aside: false,
+    };
+    let refused = |reach| Probed {
+        check: Check::Refused,
+        reach,
+    };
+    live.checked(playing, refused(Reach::Far));
+    assert!(r.clients.on("VISIONOS") && r.clients.on_probation("VISIONOS"));
+    live.checked(
+        playing,
+        Probed {
+            check: Check::Plays,
+            reach: Reach::Far,
+        },
+    );
+    assert!(!r.usable(playing));
+    assert!(
+        r.clients.on_probation("VISIONOS"),
+        "a late success cleared probation"
+    );
     r.refused(&id, playing, 262_144);
     assert!(r.usable(fresh), "on probation, not off");
     assert_eq!(r.health_epoch(), epoch, "nothing new");
@@ -783,6 +808,15 @@ fn a_refusal_from_a_visitor_dropped_already_counts_once() {
     r.refused(&id, ios, 0);
     assert!(!r.usable(ios), "a first-byte refusal drops the iOS visitor");
     assert!(r.clients.on_probation("IOS_PRODUCER"));
+
+    let first = "https://r1.example/videoplayback?c=IOS_PRODUCER&id=5";
+    let next = "https://r1.example/videoplayback?c=IOS_PRODUCER&id=6";
+    r.route_changed();
+    r.clients.issued(first, 4);
+    r.clients.issued(next, 4);
+    live.checked(first, refused(Reach::First));
+    live.checked(next, refused(Reach::First));
+    assert!(r.clients.on("IOS_PRODUCER") && r.clients.on_probation("IOS_PRODUCER"));
 }
 
 #[test]

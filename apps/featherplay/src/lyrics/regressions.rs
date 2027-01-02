@@ -261,7 +261,7 @@ pub(super) fn press(rt: &mut Runtime<State>, key: impl Into<KeyEvent>) {
 
 #[track_caller]
 /// Let the stage travel to its end. Its first frame counts as a short one.
-fn arrive(rt: &mut Runtime<State>) {
+pub(super) fn arrive(rt: &mut Runtime<State>) {
     rt.frame(0.02);
     rt.frame(0.5);
 }
@@ -279,7 +279,7 @@ fn with_lines(s: State, size: (f32, f32)) -> Runtime<State> {
     rt
 }
 
-fn wait_lines(rt: &mut Runtime<State>) {
+pub(super) fn wait_lines(rt: &mut Runtime<State>) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     // Those of the last choice stay until the new ones come.
     while !ready(&rt.state) || rt.state.lyrics.lines().is_empty() {
@@ -3231,7 +3231,7 @@ fn what_was_opened_for_a_line_acts_on_no_other_song() {
 
 const LOOKS: [&str; 3] = ["lyrics-look-both", "lyrics-look-alone", "lyrics-look-cover"];
 
-fn more_open(size: (f32, f32)) -> Runtime<State> {
+pub(super) fn more_open(size: (f32, f32)) -> Runtime<State> {
     let mut s = crate::probe::start("still-lyrics", true).unwrap();
     s.settings.nowplaying_side_open = false;
     s.settings.reduce_motion = featherplay_store::ReduceMotion::Off;
