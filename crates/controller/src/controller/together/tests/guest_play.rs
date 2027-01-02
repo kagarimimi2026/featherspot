@@ -45,11 +45,23 @@ async fn a_guests_failed_stream_waits_for_play_before_following_again() {
         assert!(!c.player.wants_play(), "retried the unavailable song");
     }
     let room = c.together.room.as_mut().unwrap();
-    room.loaded = None;
+    room.loaded = Some(Instant::now());
     let mut next = follow(0, true, Instant::now()).state;
     next.track = Some(song("bbbbbbbbbbb", Some(200_000)));
     room.follow(next, 0);
-    c.together_tick();
+    for paused in [false, true] {
+        if paused {
+            c.together_paused_here();
+        }
+        c.together_tick();
+        c.action(crate::controller::Action::Toggle);
+        let room = c.together.room.as_ref().unwrap();
+        assert!(room.view.following, "Play detached the guest");
+        assert!(room.due.is_some(), "lost the replacement load");
+        assert!(!c.player.wants_play(), "Play restarted the previous song");
+    }
+    c.together.room.as_mut().unwrap().loaded = None;
+    c.together_due();
     assert_eq!(c.player.queue().current().unwrap().id.0, "bbbbbbbbbbb");
     assert!(c.player.wants_play());
 }

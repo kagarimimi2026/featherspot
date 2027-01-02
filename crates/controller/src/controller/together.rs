@@ -1824,6 +1824,9 @@ impl Controller {
         let wants_play = self.player.wants_play();
         let room_plays = room.follow.as_ref().is_none_or(|f| f.state.playing);
         let room_paused = room.follow.as_ref().is_none_or(|f| !f.state.playing);
+        let replacing = room.wanted_id().is_some_and(|id| {
+            !room.owns_queue || self.player.queue().current().is_none_or(|t| t.id.0 != id)
+        });
         match press {
             Press::Toggle if room.view.following && wants_play => {
                 self.pause_here(Input::Toggle);
@@ -1847,8 +1850,12 @@ impl Controller {
                 }
                 true
             }
-            // Resume following after a local pause, without retrying the missing copy.
-            Press::Toggle if !wants_play && room.view.sitting_out.is_some() => {
+            // The host can change songs before the load gap ends. Play
+            // must not restart the old song while waiting for its replacement.
+            Press::Toggle
+                if !wants_play
+                    && (room.view.sitting_out.is_some() || replacing && room.due.is_some()) =>
+            {
                 if !room.view.following {
                     self.together_action(TogetherAction::CatchUp);
                 }
@@ -1857,11 +1864,9 @@ impl Controller {
             // Paused for themselves while the room plays: Play follows it again.
             Press::Toggle if !room.view.following && !wants_play && room_plays => {
                 log!("listen together: a guest's play: following the room again");
-                self.plays_asked += 1;
-                room.view.following = true;
-                self.together_order();
-                self.together_follow(true, true);
-                if !self.player.wants_play() {
+                self.together_action(TogetherAction::CatchUp);
+                let waiting = replacing && self.together.due().is_some();
+                if !waiting && !self.player.wants_play() {
                     self.input(Input::Toggle);
                 }
                 true
