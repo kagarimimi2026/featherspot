@@ -1688,14 +1688,16 @@ fn details(s: &State, i: usize) -> (String, String, bool) {
         return (s.tr("Liked songs"), s.tr("Everything you liked"), false);
     }
     let (entry, pin) = &s.home.shortcuts.tiles[i - 1];
+    let podcast = entry.kind == Kind::Playlist && podcast_playlist(&entry.id);
     let kind = s.tr(match entry.kind {
         Kind::Artist => "Artist",
         Kind::Album if entry.single => "Single",
         Kind::Album => "Album",
+        Kind::Playlist if podcast => "Podcast",
         Kind::Playlist => "Playlist",
     });
     let subtitle = if let Some(count) = entry.count {
-        format!("{kind} · {}", trn!("{n} song" | "{n} songs" % count))
+        format!("{kind} · {}", shelves::playlist_count(podcast, count))
     } else if entry.subtitle.is_empty() {
         kind
     } else {

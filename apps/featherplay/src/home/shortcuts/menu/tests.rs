@@ -88,6 +88,15 @@ fn pinning_from_a_single_page_keeps_the_artist_and_release_type() {
 }
 
 #[test]
+fn pinning_a_show_labels_the_podcast_and_its_episodes() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    let mut show = Entry::new(Kind::Playlist, "MPSPPLSoundings123", "Soundings");
+    show.count = Some(2);
+    pin_card(&mut s, &show.item(), true);
+    assert_eq!(details(&s, 1).1, "Podcast · 2 episodes");
+}
+
+#[test]
 fn both_album_rating_commands_fit_in_portuguese() {
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("album", true).unwrap();

@@ -25,6 +25,14 @@ pub(super) fn artists(artists: &[ArtistRef]) -> String {
     subtitle(artists.iter().map(|a| a.name.as_str()))
 }
 
+pub(super) fn playlist_count(podcast: bool, n: u32) -> String {
+    if podcast {
+        trn!("{n} episode" | "{n} episodes" % n)
+    } else {
+        trn!("{n} song" | "{n} songs" % n)
+    }
+}
+
 /// A stable local rail apart from the service's zero-based row indices.
 pub(super) const LISTENING: usize = 998;
 
@@ -40,13 +48,9 @@ pub(crate) fn captions(item: &HomeItem) -> (String, String) {
             )
         }
         HomeItem::Playlist(p) => {
-            let count = p.count.map(|n| {
-                if podcast_playlist(&p.id.0) {
-                    trn!("{n} episode" | "{n} episodes" % n)
-                } else {
-                    trn!("{n} song" | "{n} songs" % n)
-                }
-            });
+            let count = p
+                .count
+                .map(|n| playlist_count(podcast_playlist(&p.id.0), n));
             let parts = [p.author.as_deref(), p.views.as_deref(), count.as_deref()];
             (
                 crate::browse::list_name(&p.id, &p.title).into_owned(),

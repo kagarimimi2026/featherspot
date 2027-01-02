@@ -66,6 +66,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Past listens** keeps importing older plays from ListenBrainz when a page includes an unreadable entry.
 - Album cards keep the artist in **Shortcuts** and **Recent**, and singles say **Single**.
 - Pinning an album or single from its own page keeps the same artist and label on **Home**.
+- Podcast shortcuts on **Home** say **Podcast** and count episodes.
 
 ## [0.14.2] - 2027-01-02
 
