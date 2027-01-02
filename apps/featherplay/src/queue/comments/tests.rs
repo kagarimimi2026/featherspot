@@ -46,6 +46,30 @@ fn offline_comment_retry_wakes_the_account_and_reloads_when_connected() {
 }
 
 #[test]
+fn a_failed_read_explains_why_votes_and_post_are_disabled() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-comments", true).unwrap();
+    compose::moment(&mut s, "blocked").unwrap();
+    let mut rt = crate::probe::reduced(s, (1100., 1200.));
+    rt.click("comment-add");
+    rt.step_headless(0.15);
+    rt.ime(rune::Ime::Commit("A draft".into()));
+    rt.frame(0.);
+    for key in ["comment-submit-", "comment-Like-0", "comment-Dislike-0"] {
+        let item = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with(key)))
+            .expect(key);
+        assert!(item.disabled, "{key}");
+        assert_eq!(
+            item.description.as_deref(),
+            Some("Offline. Check your connection.")
+        );
+    }
+}
+
+#[test]
 fn a_slow_read_reserves_the_editor_without_exposing_controls_or_moving_them() {
     let _scope = rune::tooling::HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-comments", true).unwrap();

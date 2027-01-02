@@ -869,7 +869,7 @@ fn comment(s: &State, t: &Thread, page: &Page, n: usize, row_id: u64, generation
                 ),
             );
         }
-        let mut actions = super::compose::actions(s, page, r, n, generation);
+        let mut actions = super::compose::actions(s, t, page, n, generation);
         if r.more.is_some()
             || page
                 .rows

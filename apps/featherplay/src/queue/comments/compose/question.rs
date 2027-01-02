@@ -111,8 +111,8 @@ impl Question {
         if let Some(why) = comment_hold(s) {
             return (s.tr(why), true);
         }
-        if let Some((_, reason)) = &t.failed {
-            return (super::super::view::failure(s, *reason), true);
+        if let Some(reason) = super::read_error(s, t) {
+            return (reason, true);
         }
         if c.busy() {
             return (s.tr(/* tr */ "Sending…"), true);

@@ -48,6 +48,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **Liked songs** and **Liked videos**, the heart appears when you point to a row or focus it.
 - Upcoming songs in a room use the same cover as **Up next** when the host sends no picture.
 - **Ctrl+C** copies the focused lyric line again.
+- After comments or replies fail to load, the vote and send buttons stay visible and tell you why they’re unavailable.
 
 ## [0.14.2] - 2027-01-02
 
