@@ -123,10 +123,16 @@ pub(crate) fn submit(s: &State, label: Say<'_>, primary: bool) -> El {
     let look = &s.look;
     if primary && !label.live() {
         // Still the main answer while it waits for something.
-        return shaped(super::target(look, label, false))
+        let word =
+            super::say(label.name, Type::Button, look.on_solid).help_when_truncated(label.name);
+        let base = shaped(super::target(look, label, false))
             .fill(look.solid)
             .opacity(0.45)
-            .child(super::say(label.name, Type::Button, look.on_solid));
+            .child(word);
+        return match label.can {
+            super::Can::No(why) => base.help(why),
+            _ => base,
+        };
     }
     shaped(button::pill(look, label, primary, None))
 }
@@ -259,6 +265,31 @@ pub(crate) fn warning(s: &State, key: &str, label: &str) -> El {
         .hover(look.hover)
         .child(super::say(label, Type::Button, ink).help_when_truncated(label));
     super::felt(edged(s, base), 0.97)
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn the_disabled_main_answer_explains_why_on_hover() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let s = crate::probe::start("home", true).unwrap();
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, _| {
+            submit(
+                s,
+                Say::new("save", "Save").can(super::Can::No("No changes")),
+                true,
+            )
+        },
+        (220., 48.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let (x, y) = rt.find("save").unwrap();
+    rt.pointer_move(x, y);
+    rt.frame(0.);
+    rt.frame(rt.core().help_delay + 0.01);
+    assert_eq!(rt.help_tooltip().map(|(text, _)| text), Some("No changes"));
 }
 
 #[test]

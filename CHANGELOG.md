@@ -32,6 +32,7 @@ Notable changes to featherplay, newest first. The format follows
 - Unblocking an artist such as Dr. Dre keeps the name together in the message.
 - Pressing **A** on one Library card adds all its songs to the queue, even past 400.
 - If you choose **Start radio** on two artist cards, the last one wins even if the first loads later.
+- Hover over a disabled **Create** or **Save** button to see what’s missing.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
