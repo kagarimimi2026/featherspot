@@ -98,6 +98,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **Listen together**, featherplay asks again for missing song details as soon as you sign in.
 - An HTTPS proxy set to port 80 keeps that port.
 - On macOS, one unreadable Firefox cookie no longer stops sign-in.
+- On Linux, starting featherplay from another AppImage no longer puts that other app in featherplay's startup entry.
 
 ## [0.14.2] - 2027-01-02
 
