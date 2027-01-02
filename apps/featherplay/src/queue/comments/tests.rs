@@ -631,11 +631,39 @@ fn comments_stay_reachable_with_or_without_lyrics() {
 }
 
 #[test]
+fn confirmed_comment_links_use_the_browser_opener() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-comments", true).unwrap();
+    let url = "https://example.org/song";
+    let thread = s.queue.comments.thread.as_mut().unwrap();
+    thread.open = Some(("one".into(), url.into()));
+    let mut rt = crate::probe::reduced(s, (1100., 1050.));
+    assert!(crate::preferences::take_opened_link().is_none());
+    rt.click("open-link");
+    assert_eq!(crate::preferences::take_opened_link().as_deref(), Some(url));
+    assert!(
+        rt.state
+            .queue
+            .comments
+            .thread
+            .as_ref()
+            .unwrap()
+            .open
+            .is_none()
+    );
+}
+
+#[test]
 fn no_channel_keeps_the_thread_without_public_actions() {
     let _scope = rune::tooling::HeadlessScopeGuard::enter();
     let s = crate::probe::start("still-comments-no-channel", true).unwrap();
-    let rt = crate::probe::reduced(s, (1100., 760.));
+    let mut rt = crate::probe::reduced(s, (1100., 760.));
     assert!(rt.presented("comment-create-channel").is_some());
+    rt.click("comment-create-channel");
+    assert_eq!(
+        crate::preferences::take_opened_link().as_deref(),
+        Some("https://www.youtube.com/")
+    );
     assert!(rt.presented("comment-replies-0").is_some());
     for key in [
         "comment-add",

@@ -52,6 +52,7 @@ Notable changes to featherplay, newest first. The format follows
 - **Room details** still opens from the leave reminder after the host changes a setting or another listener joins.
 - Pressing **Play** while sitting out an unavailable song leaves you ready for the host’s next song.
 - Opening more replies than the discussion can hold leaves the other comments, votes and drafts available.
+- Opening a link from **Comments** keeps the window responsive and tells you if the browser couldn’t open it.
 
 ## [0.14.2] - 2027-01-02
 

@@ -1020,9 +1020,7 @@ fn link_prompt(s: &State, url: &str, generation: u64) -> El {
                                 && let Some(t) = s.queue.comments.thread.as_mut()
                             {
                                 t.open = None;
-                                if !cfg!(feature = "probe") {
-                                    let _ = featherplay_platform::open::url(url.as_str());
-                                }
+                                crate::preferences::open_link(s, url.as_str());
                             }
                         }),
                     ),

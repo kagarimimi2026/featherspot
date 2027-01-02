@@ -814,8 +814,8 @@ pub(super) fn composer(s: &State, t: &Thread, page: &Page, narrow: bool) -> El {
                         None,
                     )
                     .on_press(move |s: &mut State| {
-                        if current(s, generation) && !cfg!(feature = "probe") {
-                            let _ = featherplay_platform::open::url("https://www.youtube.com/");
+                        if current(s, generation) {
+                            crate::preferences::open_link(s, "https://www.youtube.com/");
                         }
                     }),
                 );
