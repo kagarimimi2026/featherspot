@@ -176,6 +176,8 @@ impl Owner {
 pub(crate) struct Heard {
     lastfm: Option<Option<String>>,
     listenbrainz: Option<Option<String>>,
+    // A room's catalogue answer can arrive during another play of the same video.
+    playing: Option<Arc<Playing>>,
 }
 
 /// The Last.fm keys Last.fm refused, by fingerprint (`{config}/lastfm-refused.json`), and
@@ -722,8 +724,10 @@ fn claim(queue: &mut OfflineQueue, owner: &Owner, service: Service) -> bool {
     changed
 }
 
+#[derive(Debug, PartialEq)]
 struct Playing {
     queued: TrackId,
+    room: bool,
     alt: Alternates,
     song: Option<Box<Track>>,
 }
@@ -741,7 +745,7 @@ pub(crate) struct Scrobblers {
     meta: Option<MetaOptions>,
     other_media: bool,
     /// The stream may have changed by the time the queue reports the listen.
-    current: Option<Playing>,
+    current: Option<Arc<Playing>>,
     /// The Last.fm keys Last.fm refused.
     refused: Refused,
     /// The fingerprint and source of `lastfm`'s key.
@@ -1003,12 +1007,24 @@ impl Scrobblers {
 
     /// `song` played in place of the queued video, if any.
     pub fn now_playing(&mut self, track: &Track, alt: Alternates, song: Option<Box<Track>>) {
-        self.current = Some(Playing {
+        self.current = Some(Arc::new(Playing {
             queued: track.id.clone(),
+            room: track.video_type == VideoType::Room,
             alt,
             song,
-        });
-        let s = self.pending(track, 0);
+        }));
+        self.announce(track);
+    }
+
+    /// The catalogue's words for the room's song that started last: its now playing.
+    pub fn named(&mut self, track: &Track) {
+        if matches!(&self.current, Some(p) if p.room && p.queued == track.id) {
+            self.announce(track);
+        }
+    }
+
+    fn announce(&mut self, track: &Track) {
+        let s = self.pending(track, 0, self.current.as_deref());
         let s = s.filter(|_| eligible(track.video_type, self.other_media));
         for sender in [&mut self.lastfm, &mut self.listenbrainz]
             .into_iter()
@@ -1022,25 +1038,10 @@ impl Scrobblers {
         }
     }
 
-    fn current_for(&self, id: &TrackId) -> Option<&Playing> {
-        self.current.as_ref().filter(|p| p.queued == *id)
-    }
-
-    pub(crate) fn current_alternates(&self, id: &TrackId) -> Option<Alternates> {
-        self.current_for(id).map(|p| p.alt.clone())
-    }
-
     #[cfg(all(test, feature = "test-support"))]
     pub(crate) fn waiting_pair(&mut self, service: Service) -> [&PendingScrobble; 2] {
         let s = self.sender(service).unwrap();
         [s.waiting.last().unwrap(), s.waiting_now.as_deref().unwrap()]
-    }
-
-    /// The catalogue's words for the room's song that started last: its now playing.
-    pub fn named(&mut self, track: &Track) {
-        if let Some(alt) = self.current_alternates(&track.id) {
-            self.now_playing(track, alt, None);
-        }
     }
 
     /// Last.fm on, at `url` (a test's stand-in), with nothing asked of the system's store.
@@ -1082,6 +1083,7 @@ impl Scrobblers {
         Heard {
             lastfm: user(&self.lastfm),
             listenbrainz: user(&self.listenbrainz),
+            playing: self.current.clone(),
         }
     }
 
@@ -1091,7 +1093,7 @@ impl Scrobblers {
         if !self.is_on() {
             return;
         }
-        let Some(s) = self.pending(track, unix(started)) else {
+        let Some(s) = self.pending(track, unix(started), heard.playing.as_deref()) else {
             log!("not scrobbled: {} has no artist", track.id.0);
             return;
         };
@@ -1271,14 +1273,13 @@ impl Scrobblers {
         }
     }
 
-    fn pending(&self, track: &Track, timestamp: i64) -> Option<PendingScrobble> {
+    fn pending(&self, track: &Track, at: i64, play: Option<&Playing>) -> Option<PendingScrobble> {
         // What a room's host wrote is never sent (`RoomSongs`).
         let meta = self.meta.filter(|_| track.video_type != VideoType::Room)?;
-        let playing = self.current_for(&track.id);
-        let track = playing.and_then(|p| p.song.as_deref()).unwrap_or(track);
-        let empty = Alternates::default();
-        let alt = playing.map_or(&empty, |p| &p.alt);
-        PendingScrobble::from_track(track, alt, meta, timestamp)
+        let play = play.filter(|p| p.queued == track.id);
+        let track = play.and_then(|p| p.song.as_deref()).unwrap_or(track);
+        let alt = play.map(|p| p.alt.clone()).unwrap_or_default();
+        PendingScrobble::from_track(track, &alt, meta, at)
     }
 
     fn senders(&self) -> impl Iterator<Item = &Sender> {

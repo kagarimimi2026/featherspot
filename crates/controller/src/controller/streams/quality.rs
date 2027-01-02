@@ -348,6 +348,38 @@ fn wait_for_scrobblers(c: &mut Controller) {
 }
 
 #[cfg(all(test, feature = "test-support"))]
+fn pending_room_play(c: &mut Controller, mut room: Track) {
+    use featherplay_core::{model::VideoType, player::Effect, scrobble::Alternates};
+    use std::time::{Instant, SystemTime};
+    room.video_type = VideoType::Room;
+    assert_eq!(
+        c.room_songs.ask([&room].into_iter(), Instant::now()),
+        Some(room.id.clone())
+    );
+    let tags = Alternates::new(Some("Video"), Some("Director"));
+    c.scrobblers.now_playing(&room, tags, None);
+    c.effect(Effect::Scrobble(room, SystemTime::now()));
+}
+
+#[cfg(all(test, feature = "test-support"))]
+fn finish_room_lookup(c: &mut Controller, video: &Track) {
+    use crate::{controller::Msg, scrobbler::Service};
+    c.message(Msg::TogetherFilled(
+        video.id.clone(),
+        Ok(Some(video.clone())),
+    ));
+    for service in [Service::Lastfm, Service::ListenBrainz] {
+        let [room, now] = c.scrobblers.waiting_pair(service);
+        assert_eq!(
+            (room.video_id.as_deref(), room.duration_s),
+            (Some("v"), Some(200))
+        );
+        assert_eq!((&*room.track, &*room.artist), ("Video", "Director"));
+        assert_eq!(now.video_id.as_deref(), Some("s"));
+    }
+}
+
+#[cfg(all(test, feature = "test-support"))]
 fn check_scrobbles(c: &mut Controller, video: &Track, duration: u32) {
     use crate::scrobbler::Service;
     use featherplay_core::player::Effect;
@@ -374,7 +406,7 @@ async fn previous_uses_the_loaded_songs_tags_and_ignores_the_videos_skips() {
         Msg, Segment, TogetherAction, source, stream_info,
         tests::{offline, track},
     };
-    use featherplay_core::{model::VideoType, player::Effect, scrobble::Alternates};
+    use featherplay_core::{model::VideoType, player::Effect};
     use std::time::Duration;
 
     let home = crate::test_home("previous-song");
@@ -388,6 +420,7 @@ async fn previous_uses_the_loaded_songs_tags_and_ignores_the_videos_skips() {
     assert!(c.together.guest_in_room());
     let mut video = track("v");
     video.video_type = VideoType::MusicVideo;
+    pending_room_play(&mut c, track("v"));
     let mut song = track("s");
     song.duration = Some(Duration::from_secs(155));
     video.counterpart = Some(Box::new(song));
@@ -443,6 +476,9 @@ async fn previous_uses_the_loaded_songs_tags_and_ignores_the_videos_skips() {
             .find(|e| matches!(e, Effect::TrackStarted(_)))
             .unwrap();
         c.effect(started);
+        if !restore {
+            finish_room_lookup(&mut c, &video);
+        }
         assert_eq!(c.player.queue().current().unwrap().id, id("v"));
         let skipped = vec![Segment {
             start: Duration::ZERO,
@@ -454,10 +490,6 @@ async fn previous_uses_the_loaded_songs_tags_and_ignores_the_videos_skips() {
         c.segments = Some((id("v"), skipped));
         c.skip_segment(Duration::ZERO);
         assert_eq!(c.player.position(), Duration::ZERO);
-        assert_eq!(
-            c.scrobblers.current_alternates(&id("v")),
-            Some(Alternates::new(Some("Song"), Some("Artist")))
-        );
         c.loaded(id("v"), source(&v), false);
         check_scrobbles(&mut c, &video, if restore { 156 } else { 155 });
     }
