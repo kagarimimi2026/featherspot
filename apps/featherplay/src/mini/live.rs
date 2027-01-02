@@ -121,7 +121,8 @@ impl Host {
             let (zoom, place) = hang.fit(room, zoom, size);
             (self.zoom, self.size) = (zoom, size);
             // Elsewhere it stays the desktop's to place.
-            self.placed = cfg!(windows) || can_choose();
+            self.placed =
+                cfg!(windows) || can_choose() || cfg!(target_os = "macos") && self.icon.is_some();
             if self.placed {
                 handle.set_display(display);
                 let taken = self.screen.as_ref().map(|(target, _)| taken(target));
@@ -135,10 +136,15 @@ impl Host {
 
     /// Where it opens and goes back to, unless it was put somewhere.
     fn usual(&self) -> Hang {
+        let screen = self.screen.as_ref().map(|(target, _)| target);
+        if cfg!(target_os = "macos")
+            && let Some(hang) = place::by_icon(self.icon.as_ref(), screen)
+        {
+            return hang;
+        }
         if !can_choose() {
             return Hang::new(edge());
         }
-        let screen = self.screen.as_ref().map(|(target, _)| target);
         let panel = || Hang::panel(taken(screen?));
         Hang::corner(self.corner)
             .or_else(|| place::by_icon(self.icon.as_ref(), screen))
@@ -148,12 +154,12 @@ impl Host {
 
     /// The tray icon was pressed here, as its panel says.
     pub(super) fn pressed(&mut self, at: (i32, i32), zoom: f32, deck: (f32, f32)) {
-        if !can_choose() {
+        if !cfg!(target_os = "macos") && !can_choose() {
             return;
         }
         let displays = rune::displays();
-        // Where the app can tell where it is, that is in pixels.
-        let Some((on, point)) = place::pressed(at, &displays, !can_place()) else {
+        let in_points = cfg!(target_os = "linux") && !can_place();
+        let Some((on, point)) = place::pressed(at, &displays, in_points) else {
             return;
         };
         let room = place::room(on);
@@ -960,6 +966,30 @@ mod tests {
         let told = seek.unwrap().1.value().unwrap();
         let mut times = (from..=seconds(&rt.state)).map(|s| crate::ui::times::length_ms(s * 1000));
         assert!(times.any(|time| time == told), "{told}, and not {from} s");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_menu_bar_press_opens_the_player_below_the_icon() {
+        let mut host = Host::default();
+        host.layout = Layout::new(1.);
+        let size = host.layout.size(false);
+        let room = (1440., 876.);
+        let click = Hang::by([1000., 24.], [0., 24., 0., 0.], room, size).unwrap();
+        host.icon = Some((DisplayTarget::UnderPointer, click));
+        host.opens = Some((DisplayTarget::UnderPointer, room));
+        let (window, handle) = OverlayHandle::pending();
+        host.handle = Some(handle);
+        host.place(false, 1., true, None);
+        let placement = window.core.requests.lock().unwrap().placement;
+        let Some(Some(rune::OverlayPlacement::Edge {
+            edge, align, inset, ..
+        })) = placement
+        else {
+            panic!("the menu bar did not place the mini player");
+        };
+        assert_eq!((edge, align), (ScreenEdge::Top, Align::End));
+        assert_eq!(inset, (440. - size.0 / 2.).round());
     }
 
     /// Two screens, and a window that lies where it is put or carried to.
