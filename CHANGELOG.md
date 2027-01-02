@@ -104,6 +104,7 @@ Notable changes to featherplay, newest first. The format follows
 - On macOS, **Licences** lists the components used on the Mac.
 - On macOS, featherplay forgets helpers that have finished so it won't try to stop them again when you quit.
 - Clearing the queue clears the system media controls, too.
+- On Linux, seeking from the desktop still works after a cover or duration arrives. Skipping to another copy of the same song now updates the desktop player.
 
 ## [0.14.2] - 2027-01-02
 

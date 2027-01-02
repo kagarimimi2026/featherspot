@@ -1,11 +1,13 @@
 use std::sync::mpsc;
 
+use featherplay_core::queue::EntryId;
 use zbus::{OwnedObjectPath, OwnedVariant, Proxy, block_on};
 
 use super::*;
 
 fn song(position: u64, playing: bool, speed: f32) -> MediaState {
     MediaState {
+        entry: Some(EntryId(1)),
         title: "Song & title".into(),
         artist: "Artist".into(),
         album: Some("Album".into()),
@@ -59,6 +61,7 @@ fn an_update_signals_what_changed_and_a_jump_is_seeked() {
     let next = apply(
         &mut state,
         Some(MediaState {
+            entry: Some(EntryId(2)),
             title: "Next".into(),
             ..song(0, true, 1.0)
         }),
@@ -110,7 +113,21 @@ fn both_seek_commands_obey_can_seek_and_ignore_stale_positions() {
     );
     assert!(changed.properties.contains(&"CanSeek"));
     assert!(player.can_seek());
+    assert!(changed.properties.contains(&"Metadata"));
+    assert_eq!(lock(&player.state).track_id(), stream_id);
+    player.set_position(stream_id.clone(), 42_000_000);
+    assert_eq!(
+        rx.try_recv(),
+        Ok(MediaEvent::SeekTo(Duration::from_secs(42)))
+    );
+
+    let mut copy = song(0, true, 1.0);
+    copy.entry = Some(EntryId(2));
+    let next = apply(&mut lock(&player.state), Some(copy), Instant::now());
+    assert!(next.properties.contains(&"Metadata"));
+    assert_eq!(next.seeked, None);
     let track = lock(&player.state).track_id();
+    assert_ne!(track, stream_id);
     player.set_position(stream_id, 42_000_000);
     player.set_position(track.clone(), -1);
     player.set_position(track.clone(), 201_000_000);

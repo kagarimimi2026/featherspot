@@ -370,8 +370,9 @@ impl Desktop {
             ..now_playing(t, p.playing, p.position)
         });
         // Not for me also skips an entry, even if the song plays twice.
+        let entry_changed = self.entry != p.queue.current;
         if self.menu.liked != liked
-            || self.entry != p.queue.current
+            || entry_changed
             || self.now.as_ref().map(|n| &n.track_id) != now.as_ref().map(|n| &n.track_id)
         {
             self.invalidate_target();
@@ -393,7 +394,7 @@ impl Desktop {
         self.episode = crate::controls::order::is_episode(p.current.as_ref());
         self.list = (now.is_some() && !p.radio)
             .then_some(matches!(p.queue.playing_from.page, Some(Place::Album(_))));
-        let changed = self.now != now;
+        let changed = entry_changed || self.now != now;
         self.now = now;
         changed
     }
@@ -421,7 +422,7 @@ impl Desktop {
     fn publish(&mut self, player_changed: bool) {
         if let Some(c) = &mut self.controls {
             c.native
-                .update(&self.menu, self.now.as_ref(), player_changed);
+                .update(&self.menu, self.now.as_ref(), self.entry, player_changed);
         }
     }
 }

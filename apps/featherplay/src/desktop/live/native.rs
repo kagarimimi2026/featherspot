@@ -3,6 +3,7 @@
 use std::sync::{Weak, atomic::Ordering};
 use std::time::Duration;
 
+use featherplay_core::queue::EntryId;
 use featherplay_integrations::{NowPlaying, UiCommand, tray_tooltip};
 #[cfg(not(target_os = "linux"))]
 use featherplay_platform::tray::MenuState;
@@ -49,8 +50,8 @@ fn media_handler(ui: Weak<Dispatch>) -> impl Fn(MediaEvent) + Send + 'static {
     }
 }
 
-fn media_state(now: Option<&NowPlaying>) -> Option<MediaState> {
-    now.map(MediaState::from)
+fn media_state(now: Option<&NowPlaying>, entry: Option<EntryId>) -> Option<MediaState> {
+    now.map(|np| np.media_state(entry))
 }
 
 #[cfg(windows)]
@@ -132,6 +133,7 @@ impl Native {
         &mut self,
         menu: &MenuState,
         now: Option<&NowPlaying>,
+        entry: Option<EntryId>,
         player_changed: bool,
     ) {
         if let Some(tray) = &self.tray {
@@ -144,7 +146,7 @@ impl Native {
         let mut controls = self.controls.borrow_mut();
         if let Some(media) = &mut controls.media {
             if player_changed {
-                media.update(media_state(now));
+                media.update(media_state(now, entry));
             }
             #[cfg(windows)]
             media.set_skip_enabled(menu.can_previous(), menu.can_next());
@@ -179,8 +181,36 @@ mod tests {
         assert!(d.player(&player, false));
         player.current = None;
         assert!(d.player(&player, false));
-        let shown = media_state(d.now.as_ref());
+        let shown = media_state(d.now.as_ref(), d.entry);
         assert_eq!(shown, None);
+    }
+
+    #[test]
+    fn late_length_and_cover_keep_the_same_media_entry() {
+        let mut d = Desktop::default();
+        let mut player = menu_player();
+        player.queue.current = Some(EntryId(1));
+        d.player(&player, false);
+        let first = media_state(d.now.as_ref(), d.entry).unwrap();
+        let song = player.current.as_mut().unwrap();
+        song.duration = Some(Duration::from_secs(90));
+        song.thumbnail = Some("demo://origami".into());
+        assert!(d.player(&player, false));
+        let updated = media_state(d.now.as_ref(), d.entry).unwrap();
+        assert_ne!(first, updated);
+        assert_eq!(first.entry, updated.entry);
+    }
+
+    #[test]
+    fn consecutive_copies_of_a_song_are_distinct_to_system_controls() {
+        let mut d = Desktop::default();
+        let mut player = menu_player();
+        let mut show = |entry| {
+            player.queue.current = Some(EntryId(entry));
+            assert!(d.player(&player, false));
+            media_state(d.now.as_ref(), d.entry)
+        };
+        assert_ne!(show(1), show(2));
     }
 }
 

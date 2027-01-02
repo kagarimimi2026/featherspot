@@ -378,13 +378,8 @@ fn apply(state: &mut State, np: Option<MediaState>, now: Instant) -> Changes {
         return changes;
     };
     let old = state.shown.as_ref();
-    let same_track = old.is_some_and(|s| {
-        s.title == np.title
-            && s.artist == np.artist
-            && s.album == np.album
-            && s.art_url == np.art_url
-            && s.duration == np.duration
-    });
+    let same_track = old.is_some_and(|s| s.entry == np.entry);
+    let metadata_changed = !same_track || old.is_some_and(|s| !s.same_metadata(&np));
     let first = old.is_none();
     let status_changed = old.map(|s| s.playing) != Some(np.playing);
     let rate_changed = old.map(|s| s.speed) != Some(np.speed);
@@ -393,6 +388,8 @@ fn apply(state: &mut State, np: Option<MediaState>, now: Instant) -> Changes {
     }
     if !same_track {
         state.track += 1;
+    }
+    if metadata_changed {
         changes.properties.push("Metadata");
     }
     if state.seek_length().is_some() != np.duration.is_some() {

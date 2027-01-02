@@ -130,17 +130,18 @@ impl Default for NowPlaying {
     }
 }
 
-impl From<&NowPlaying> for MediaState {
-    fn from(np: &NowPlaying) -> Self {
+impl NowPlaying {
+    pub fn media_state(&self, entry: Option<featherplay_core::queue::EntryId>) -> MediaState {
         MediaState {
-            title: np.title.clone(),
-            artist: np.artist.clone(),
-            album: np.album.clone(),
-            art_url: np.art_url.clone(),
-            duration: np.duration,
-            playing: np.playing,
-            position: np.position,
-            speed: np.speed,
+            entry,
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            art_url: self.art_url.clone(),
+            duration: self.duration,
+            playing: self.playing,
+            position: self.position,
+            speed: self.speed,
         }
     }
 }

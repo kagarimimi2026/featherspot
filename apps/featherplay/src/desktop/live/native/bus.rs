@@ -7,11 +7,12 @@ use featherplay_controller::log;
 use featherplay_integrations::{NowPlaying, tray_tooltip};
 use featherplay_platform::{Feature, media_controls::MediaControls, supports, tray::MenuState};
 
-use super::{Dispatch, Request, available, media_handler, media_state, tray};
+use super::{Dispatch, EntryId, Request, available, media_handler, media_state, tray};
 
 struct Snapshot {
     menu: MenuState,
     now: Option<NowPlaying>,
+    entry: Option<EntryId>,
 }
 
 type Pending = Arc<Mutex<Option<Snapshot>>>;
@@ -38,10 +39,10 @@ impl Native {
                 }
                 drop(target);
                 let mut media = available(MediaControls::without_window(media_handler(ui)));
-                let mut last = None;
+                let mut last = (None, None);
                 while receive.recv().is_ok() {
                     let next = data.lock().unwrap_or_else(PoisonError::into_inner).take();
-                    let Some(Snapshot { menu, now }) = next else {
+                    let Some(Snapshot { menu, now, entry }) = next else {
                         continue;
                     };
                     if let Some(icon) = &icon {
@@ -50,9 +51,9 @@ impl Native {
                     }
                     if let Some(media) = &mut media {
                         media.set_navigation(menu.can_previous(), menu.can_next());
-                        if last != now {
-                            media.update(media_state(now.as_ref()));
-                            last = now;
+                        if last.0 != entry || last.1 != now {
+                            media.update(media_state(now.as_ref(), entry));
+                            last = (entry, now);
                         }
                     }
                 }
@@ -71,11 +72,18 @@ impl Native {
         self.tray_registered == Some(true) && supports(Feature::Tray)
     }
 
-    pub(in super::super) fn update(&self, menu: &MenuState, now: Option<&NowPlaying>, _: bool) {
+    pub(in super::super) fn update(
+        &self,
+        menu: &MenuState,
+        now: Option<&NowPlaying>,
+        entry: Option<EntryId>,
+        _: bool,
+    ) {
         // Only the latest projection matters if the desktop falls behind.
         let snapshot = Snapshot {
             menu: menu.clone(),
             now: now.cloned(),
+            entry,
         };
         *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(snapshot);
         let _ = self.signal.try_send(());

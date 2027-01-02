@@ -164,13 +164,7 @@ impl MediaControls {
     /// Shows the current song, or closes the media card when the queue is cleared.
     pub fn update(&mut self, np: Option<MediaState>) {
         let Some(np) = np else { return self.clear() };
-        let same_track = self.shown.as_ref().is_some_and(|s| {
-            s.title == np.title
-                && s.artist == np.artist
-                && s.album == np.album
-                && s.art_url == np.art_url
-                && s.duration == np.duration
-        });
+        let same_track = self.shown.as_ref().is_some_and(|s| s.same_metadata(&np));
         let length = np
             .duration
             .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -270,6 +264,7 @@ mod tests {
 
     fn state(playing: bool, position_ms: u64, speed: f32) -> MediaState {
         MediaState {
+            entry: None,
             title: "Song".into(),
             artist: "Artist".into(),
             album: None,

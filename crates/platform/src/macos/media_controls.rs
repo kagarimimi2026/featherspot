@@ -95,13 +95,7 @@ impl MediaControls {
     /// Shows the current song, or clears Now Playing when the queue is cleared.
     pub fn update(&mut self, np: Option<MediaState>) {
         let Some(np) = np else { return self.clear() };
-        let same_track = self.shown.as_ref().is_some_and(|s| {
-            s.title == np.title
-                && s.artist == np.artist
-                && s.album == np.album
-                && s.art_url == np.art_url
-                && s.duration == np.duration
-        });
+        let same_track = self.shown.as_ref().is_some_and(|s| s.same_metadata(&np));
         if !same_track {
             let res = self.controls.set_metadata(MediaMetadata {
                 title: Some(&np.title),
