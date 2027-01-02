@@ -230,6 +230,7 @@ pub(super) fn heard_output(s: &State) -> &SpeakerOutput {
 pub(super) fn volume_output_changed(s: &mut State) {
     // A gesture or saved mute level for one output must not change another.
     s.controls.volume_output = s.controls.volume_output.wrapping_add(1);
+    s.controls.pending_volume = None;
     s.controls.far_drag = None;
     s.wheel.stop_volume();
     s.controls.volume_drag = None;

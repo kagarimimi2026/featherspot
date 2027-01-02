@@ -424,6 +424,7 @@ mod tests {
         let s = &mut rt.state;
         let id = String::from("tv");
         let name = String::from("Kitchen");
+        s.settings.volume_step = 5;
         s.event(UiEvent::Speakers(SpeakersState {
             output: SpeakerOutput::Playing {
                 id: id.clone(),
@@ -434,6 +435,9 @@ mod tests {
             speakers: vec![Speaker { id, name }],
         }));
         let mut actions = s.transport.capture_actions();
+        let mut player = s.player.clone().unwrap();
+        player.volume = 0.15;
+        s.event(UiEvent::Player(player.clone()));
         crate::controls::step_volume(s, 1);
         assert!(
             matches!(actions.try_recv(), Ok(Action::SetVolume { speaker: Some(id), .. }) if id == "tv")
@@ -452,10 +456,12 @@ mod tests {
             "reconnected or saved the old drag"
         );
         assert_eq!(crate::controls::volume::name(s), "Volume");
+        player.volume = 0.8;
+        s.event(UiEvent::Player(player.clone()));
         crate::controls::step_volume(s, 1);
         assert!(matches!(
             actions.try_recv(),
-            Ok(Action::SetVolume { speaker: None, .. })
+            Ok(Action::SetVolume { speaker: None, value, .. }) if (value - 0.85).abs() < 0.001
         ));
         s.event(UiEvent::Aside(None));
         crate::controls::flush_volume(s);
@@ -464,6 +470,44 @@ mod tests {
             "saved a preview change to the speaker"
         );
         assert_eq!(crate::controls::volume::name(s), "Volume, Kitchen");
+        // The preview's last step hasn't been acknowledged yet.
+        player.volume = 0.15;
+        player.volume_asked = 1;
+        s.event(UiEvent::Player(player));
+        crate::controls::step_volume(s, 1);
+        let action = actions.try_recv().unwrap();
+        assert!(
+            matches!(&action, Action::SetVolume { speaker: Some(id), value, .. }
+                if id == "tv" && (*value - 0.20).abs() < 0.001),
+            "{action:?}"
+        );
+    }
+
+    #[test]
+    fn pending_steps_end_when_a_speaker_connects_is_lost_or_is_left() {
+        let _scope = HeadlessScopeGuard::enter();
+        let mut rt = window();
+        let mut player = rt.state.player.clone().unwrap();
+        let speaker = SpeakerOutput::Playing {
+            id: "tv".into(),
+            name: "Kitchen".into(),
+            volume: Some(15),
+        };
+        rt.state.settings.volume_step = 5;
+        player.volume = 0.8;
+        rt.state.event(UiEvent::Player(player.clone()));
+        for (output, level) in [
+            (speaker.clone(), 0.15),
+            (lost(LostWhy::Gone), 0.8),
+            (speaker, 0.15),
+            (SpeakerOutput::ThisPc, 0.8),
+        ] {
+            crate::controls::step_volume(&mut rt.state, 1);
+            report(&mut rt, output, false);
+            player.volume = level;
+            rt.state.event(UiEvent::Player(player.clone()));
+            assert_eq!(rt.state.player.as_ref().unwrap().volume, level);
+        }
     }
 
     #[test]

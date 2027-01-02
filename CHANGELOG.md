@@ -14,7 +14,7 @@ Notable changes to featherplay, newest first. The format follows
 - If YouTube asks you to sign in again or blocks your network on an age-restricted song, featherplay tells you which check failed.
 - **Sound path** shows the same music video title as the player bar.
 - On Linux and macOS, a missed reply from the sound system no longer turns off headphone tuning or changes the output name.
-- While you listen to an import match, the volume slider leaves the paused network speaker at its own volume, even if the preview ends during a drag.
+- Switching between a network speaker and this PC keeps each at its own volume, even if an import preview ends during a drag or between volume steps.
 - During an import preview, **Play on** keeps the queue’s speaker selected. Choosing it again leaves it paused.
 - An import preview keeps time at its own playback speed, even when the paused podcast has a different speed.
 - Choosing another output on this PC in **Play on** moves the import preview there too.
