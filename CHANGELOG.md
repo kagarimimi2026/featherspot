@@ -96,6 +96,7 @@ Notable changes to featherplay, newest first. The format follows
 - On Linux, the desktop's **Next** button turns off when you're listening to live radio with nothing queued after it.
 - When sign-in fails, the log says which step failed without including private sign-in details.
 - In **Listen together**, featherplay asks again for missing song details as soon as you sign in.
+- An HTTPS proxy set to port 80 keeps that port.
 
 ## [0.14.2] - 2027-01-02
 
