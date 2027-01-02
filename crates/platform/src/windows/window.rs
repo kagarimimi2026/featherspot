@@ -605,12 +605,16 @@ unsafe extern "system" fn displays_proc(
     // The window handles the message first, then the icon follows.
     // SAFETY: the arguments this subclass was called with.
     let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-    if matches!(msg, WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE) {
+    if displays_changed(msg) {
         // SAFETY: `data` is the box from `when_displays_change`, alive until WM_NCDESTROY.
         let changed = unsafe { &*(data as *const Changed) };
         changed();
     }
     result
+}
+
+pub(super) fn displays_changed(msg: u32) -> bool {
+    matches!(msg, WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE)
 }
 
 /// Whether a WM_SETTINGCHANGE's LPARAM names "ImmersiveColorSet".

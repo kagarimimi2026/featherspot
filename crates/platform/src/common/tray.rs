@@ -23,6 +23,8 @@ pub enum TrayEvent {
     /// A double click with the left button (on Linux, a middle click: the desktop's secondary
     /// activation): the app brings back a window hidden to the tray.
     DoubleClick,
+    /// The taskbar's theme or scale may have changed, even on a tray-only startup.
+    RefreshIcon,
     /// A right click: the menu opens.
     Menu,
     /// The pointer came onto the icon or moved over it: the hover text may show. Windows

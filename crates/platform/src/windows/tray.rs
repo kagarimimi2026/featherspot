@@ -74,6 +74,8 @@ fn chose(id: &str, on_event: &dyn Fn(TrayEvent)) -> bool {
 /// What a callback from the shell becomes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Callback {
+    /// Windows changed the taskbar's theme or scale.
+    Refresh,
     /// Passed on to tray-icon.
     Legacy(u32),
     /// The menu is about to open: passed on to tray-icon, which shows it in the taskbar's
@@ -103,6 +105,14 @@ struct Subclass {
     on_event: OnEvent,
 }
 
+fn message(msg: u32, lparam: LPARAM) -> Option<Callback> {
+    if window::displays_changed(msg) {
+        Some(Callback::Refresh)
+    } else {
+        (msg == TRAY_CALLBACK).then(|| callback(lparam.0 as u32))
+    }
+}
+
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -113,8 +123,9 @@ unsafe extern "system" fn subclass_proc(
 ) -> LRESULT {
     // SAFETY: `data` is the `Subclass` that `Tray` owns until it removes this procedure.
     let st = unsafe { &*(data as *const Subclass) };
-    if msg == TRAY_CALLBACK {
-        match callback(lparam.0 as u32) {
+    if let Some(action) = message(msg, lparam) {
+        match action {
+            Callback::Refresh => (st.on_event)(TrayEvent::RefreshIcon),
             Callback::Event(ev) => {
                 (st.on_event)(ev);
                 return LRESULT(0);
@@ -346,6 +357,17 @@ mod tests {
         for (case, msg, expected) in cases {
             assert_eq!(callback(msg), expected, "{case}");
         }
+    }
+
+    #[test]
+    fn windows_settings_and_scale_changes_refresh_the_tray_without_a_click() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE,
+        };
+        for msg in [WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_DPICHANGED] {
+            assert_eq!(message(msg, LPARAM(0)), Some(Callback::Refresh));
+        }
+        assert_eq!(message(WM_NCDESTROY, LPARAM(0)), None);
     }
 
     #[test]

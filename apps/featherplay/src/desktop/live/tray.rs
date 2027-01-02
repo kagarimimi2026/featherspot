@@ -33,9 +33,12 @@ pub(super) fn handle(s: &mut State, event: TrayEvent, revision: u64) -> bool {
             c.native.hover(d.now.as_ref(), at);
             return false;
         }
-        TrayEvent::Menu => {
+        TrayEvent::Menu | TrayEvent::RefreshIcon => {
             #[cfg(not(target_os = "linux"))]
             c.native.refresh_icon();
+            if event == TrayEvent::RefreshIcon {
+                return false;
+            }
             c.opened_for = Some(revision);
             crate::mini::close_unpinned(s);
             return true;
