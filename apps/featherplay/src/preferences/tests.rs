@@ -941,6 +941,34 @@ fn where_no_keys_are_heard_quick_search_gives_the_command_to_copy() {
     assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
 }
 
+#[cfg(feature = "probe")]
+#[test]
+fn sound_keeps_the_playing_speaker_after_a_missed_scan() {
+    use featherplay_controller::controller::{SpeakerOutput, SpeakersState, UiEvent};
+    let _scope = HeadlessScopeGuard::enter();
+    for find in [true, false] {
+        let mut rt = window(|s| {
+            s.preferences.tab = Tab::Sound;
+            s.settings.find_speakers = find;
+            s.event(UiEvent::Speakers(SpeakersState {
+                searching: false,
+                speakers: Vec::new(),
+                output: SpeakerOutput::Playing {
+                    id: "tv".into(),
+                    name: "Kitchen".into(),
+                    volume: None,
+                },
+            }));
+        });
+        assert!(rt.accessibility_tree().nodes.iter().any(|(_, n)| {
+            n.author_id() == Some("pref-Output device") && n.value() == Some("Kitchen")
+        }));
+        rt.click("pref-Output device");
+        settle(&mut rt);
+        assert!(rt.find_by_role("option", "Kitchen").is_ok());
+    }
+}
+
 /// A long list begins at the entry that is chosen, wherever it opens and by whichever way. That
 /// one has the focus, also once more devices are found, until somebody goes elsewhere.
 #[cfg(feature = "probe")]

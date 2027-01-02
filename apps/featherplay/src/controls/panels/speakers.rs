@@ -1,7 +1,5 @@
 //! Play on and the output choices shared with Sound settings.
-use featherplay_controller::controller::{
-    Action, Change, LostWhy, Speaker, SpeakerAction, SpeakerOutput,
-};
+use featherplay_controller::controller::{Action, Change, LostWhy, SpeakerAction, SpeakerOutput};
 use featherplay_controller::task;
 use featherplay_core::tr;
 use rune::{El, col};
@@ -42,12 +40,25 @@ pub(crate) fn active_speaker(s: &State) -> Option<&str> {
     active(&s.controls.speakers.as_ref()?.output)
 }
 
-pub(crate) fn network_speakers(s: &State) -> &[Speaker] {
-    s.controls
-        .speakers
-        .as_ref()
+pub(crate) fn network_speakers(s: &State) -> impl Iterator<Item = (&str, &str)> {
+    let state = s.controls.speakers.as_ref();
+    let found = state
         .filter(|_| s.settings.find_speakers)
-        .map_or(&[], |state| &state.speakers)
+        .map_or(&[][..], |state| state.speakers.as_slice());
+    // A renderer can still be playing even when it misses a discovery scan.
+    let missing = match state.map(|state| &state.output) {
+        Some(SpeakerOutput::Connecting { id, name } | SpeakerOutput::Playing { id, name, .. })
+            if !found.iter().any(|speaker| speaker.id == *id) =>
+        {
+            Some((id.as_str(), name.as_str()))
+        }
+        _ => None,
+    };
+    found
+        .iter()
+        .map(|speaker| (speaker.id.as_str(), speaker.name.as_str()))
+        .chain(missing)
+        .map(|(id, name)| (id, preferences::output_name(name)))
 }
 
 pub(crate) fn pick_device(s: &mut State, id: Option<String>) {
@@ -63,7 +74,7 @@ pub(crate) fn pick_device(s: &mut State, id: Option<String>) {
 }
 
 pub(crate) fn pick_speaker(s: &mut State, id: &str) {
-    if active_speaker(s) != Some(id) && network_speakers(s).iter().any(|speaker| speaker.id == id) {
+    if active_speaker(s) != Some(id) && network_speakers(s).any(|(found, _)| found == id) {
         s.send(Action::Speakers(SpeakerAction::Connect(id.to_owned())));
     }
 }
@@ -243,19 +254,13 @@ fn network(s: &State, list: &mut Vec<El>) {
         .speakers
         .as_ref()
         .map_or(&SpeakerOutput::ThisPc, |state| &state.output);
-    let found = network_speakers(s);
     list.push(menu::sub(&s.look, &s.tr("On your network")));
-    for speaker in found {
-        list.push(speaker_row(s, &speaker.id, &speaker.name, output));
-    }
-    // A renderer can still be playing even when it misses a discovery scan.
-    if let SpeakerOutput::Connecting { id, name } | SpeakerOutput::Playing { id, name, .. } = output
-        && !found.iter().any(|speaker| speaker.id == *id)
-    {
+    let start = list.len();
+    for (id, name) in network_speakers(s) {
         list.push(speaker_row(s, id, name, output));
     }
     let reason = hint(output);
-    if found.is_empty() && active(output).is_none() {
+    if list.len() == start {
         if !s.controls.speaker_ui.answered {
             list.push(told(s, "play-looking", &s.tr("Looking for speakers…")));
         } else if reason.is_none() {

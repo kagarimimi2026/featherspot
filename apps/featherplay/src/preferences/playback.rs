@@ -108,11 +108,11 @@ pub(super) fn output(f: &Form<'_>, e: &Entry) -> Row {
             ..Answer::new(Output::Pc(Some(id.to_owned())), id.to_owned())
         });
     }
-    for (i, speaker) in controls::network_speakers(s).iter().enumerate() {
+    for (i, (id, name)) in controls::network_speakers(s).enumerate() {
         answers.push(Answer {
-            id: Some(format!("speaker-{}", speaker.id)),
+            id: Some(format!("speaker-{id}")),
             head: (i == 0).then(|| f.tr("On your network")),
-            ..Answer::new(Output::Speaker(speaker.id.clone()), speaker.name.clone())
+            ..Answer::new(Output::Speaker(id.to_owned()), name.to_owned())
         });
     }
     let now = match speaker {

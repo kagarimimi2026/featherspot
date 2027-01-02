@@ -20,6 +20,7 @@ Notable changes to featherplay, newest first. The format follows
 - The mini player shows the import match you’re hearing. **Pause** ends the preview, and you can’t rate, skip or seek the paused song by mistake.
 - You can turn off or extend a running sleep timer during an import preview or with nothing playing.
 - **Play on** calls a device without a name **Unnamed output**, just as Sound settings do.
+- **Settings > Sound** keeps the playing speaker selected even if a search misses it.
 - A screen reader that has just started hears the right time from the seek bar, not the time of an earlier moment.
 - **Previous** keeps the start of the last song ready even if you seek or change outputs during a crossfade.
 
