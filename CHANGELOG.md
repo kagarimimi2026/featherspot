@@ -111,6 +111,7 @@ Notable changes to featherplay, newest first. The format follows
 - Turning on **Download updates automatically** starts an available download without waiting for the next daily check.
 - The mini player still gets a sharper cover when the song leaves a list in the main window.
 - Custom themes load with `.TOML` or mixed-case extensions, too.
+- Log cleanup leaves unrelated temporary files alone, even when their names start with a log filename.
 
 ## [0.14.2] - 2027-01-02
 
