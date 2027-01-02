@@ -110,6 +110,7 @@ Notable changes to featherplay, newest first. The format follows
 - On macOS, clicking the menu bar icon opens the mini player just below it.
 - Turning on **Download updates automatically** starts an available download without waiting for the next daily check.
 - The mini player still gets a sharper cover when the song leaves a list in the main window.
+- Custom themes load with `.TOML` or mixed-case extensions, too.
 
 ## [0.14.2] - 2027-01-02
 

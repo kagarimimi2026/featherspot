@@ -90,7 +90,9 @@ pub fn read_themes(dir: &Path, all: bool) -> Option<Themes> {
     let mut seen: Vec<Seen> = Vec::new();
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        if path.extension().is_some_and(|e| e == "toml")
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
             && let Ok(meta) = fs::metadata(&path)
             && meta.is_file()
         {
@@ -491,5 +493,8 @@ mod tests {
         fs::remove_file(dir.path().join("one.toml")).unwrap();
         use_themes(read_themes(dir.path(), false).unwrap());
         assert!(find("one").is_none());
+        file("mine.TOML", "extends = 'dracula'");
+        use_themes(read_themes(dir.path(), true).unwrap());
+        assert_eq!(find("mine").map(|p| p.bg), Some(0x282A36));
     }
 }
