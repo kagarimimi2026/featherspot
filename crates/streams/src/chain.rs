@@ -1110,16 +1110,9 @@ impl Chain {
                 wait_gate(&stream).await;
                 Ok(stream)
             }
-            // The account's own answer is an age check too: not age-verified.
             Err(NativeError::Skip(m)) => {
-                log::info!(
-                    "resolve {}: age-restricted, and the account may not play it",
-                    id.0
-                );
-                Err(ResolveError::AgeRestricted {
-                    signed_in: true,
-                    message: m,
-                })
+                log::info!("resolve {}: age-restricted, account request refused", id.0);
+                Err(account_challenge(&m).unwrap_or(ResolveError::Unavailable(m)))
             }
             Err(e) => {
                 log::warn!(

@@ -1384,6 +1384,25 @@ async fn an_age_restricted_song_asks_as_the_account_alone() {
     );
     assert_eq!(s.calls(), ["native", "signed"]);
 
+    for (message, signed_in) in [
+        ("LOGIN_REQUIRED", Some(false)),
+        ("LOGIN_REQUIRED: confirm you're not a bot", Some(true)),
+        ("account request refused", None),
+    ] {
+        let s = Script::default().signed(Err(NativeError::Skip(message.into())));
+        let expected = match signed_in {
+            Some(signed_in) => ResolveError::BotCheck {
+                signed_in,
+                message: message.into(),
+            },
+            None => ResolveError::Unavailable(message.into()),
+        };
+        assert_eq!(
+            within(chain.resolve(&s, &id())).await.unwrap_err(),
+            expected
+        );
+    }
+
     // The native step off: yt-dlp's embedded client says so, and the default clients are
     // skipped.
     let s = Script {
