@@ -320,6 +320,17 @@ find_speakers = false
 '@ | Set-Content -LiteralPath "$settings\session.json"
     $null = New-Item -ItemType Directory -Force -Path "$settings\stats"
     [IO.File]::WriteAllBytes($history, $historyBytes)
+    # A new machine may still be starting its sign-in entries, and would start this one too:
+    # the test's own start would hand over to it and end. ARM64 machines never start any,
+    # and the standard account has no desktop.
+    if ($arch -eq 'X64' -and $Suite -ne 'standard') {
+        Wait-Until {
+            $explorer = Get-Process -Name explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+            $explorer -and (Get-WinEvent -ErrorAction SilentlyContinue -FilterHashtable @{
+                LogName = 'Microsoft-Windows-Shell-Core/Operational'; Id = 9706; StartTime = $explorer.StartTime
+            } | Where-Object { $_.Properties[0].Value -eq 'Software\Microsoft\Windows\CurrentVersion\Run' })
+        } 'Windows to finish its sign-in entries' 120
+    }
     if (-not (Test-Path -LiteralPath $run)) { $null = New-Item -Path $run }
     Set-ItemProperty -LiteralPath $run -Name featherplay -Value "`"$exe`" --autostart"
     if (-not ('InstallerTest.TestProfile' -as [type])) { Add-Type -Path "$PSScriptRoot\TestProfile.cs" }
@@ -347,9 +358,13 @@ function Assert-Kept {
 function Wait-Player($Player, $Version, $Mode) {
     # Old versions used featherplay.log. Newer versions name it after startup time.
     Wait-Until {
-        if ($Player.HasExited) { throw "Player exited early ($($Player.ExitCode))" }
         $log = Get-ChildItem -LiteralPath "$cache\logs" -Filter '*.log' -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($Player.HasExited) {
+            Write-Host "Started $($Player.StartTime.ToString('o')), exited $($Player.ExitTime.ToString('o')). Last log: $($log.FullName)"
+            if ($log) { Get-Content -LiteralPath $log.FullName -Tail 40 | Write-Host }
+            throw "Player exited early ($($Player.ExitCode))"
+        }
         # A reinstall can have the same version. Ignore the previous run's log.
         if (-not $log -or $log.LastWriteTimeUtc -lt $Player.StartTime.ToUniversalTime()) { return $false }
         $content = Get-Content -LiteralPath $log.FullName -Raw
@@ -547,8 +562,10 @@ function Remove-Player([switch]$Reference) {
             # after Inno encounters the sharing violation at this exact path.
             $attempt = 'Deleting file: ' + [regex]::Escape($desktopLink) + '\r?\n[^\r\n]*Failed to delete the file;[^\r\n]*\(32\)'
             Wait-Until {
-                if ($first.HasExited) { throw 'Uninstall ended before the desktop lock was observed' }
-                (Get-Content -Raw -LiteralPath "$logs\uninstall.log" -ErrorAction SilentlyContinue) -match $attempt
+                # It can end right after the attempt. Look at it first, then at the log.
+                $ended = $first.HasExited
+                if ((Get-Content -Raw -LiteralPath "$logs\uninstall.log" -ErrorAction SilentlyContinue) -match $attempt) { return $true }
+                if ($ended) { throw 'Uninstall ended before the desktop lock was observed' }
             } 'a blocked desktop shortcut deletion' 45 25
             Start-Sleep -Milliseconds 1000
             $held.Dispose()

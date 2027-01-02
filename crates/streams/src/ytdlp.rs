@@ -11,7 +11,7 @@ use crate::chain::{Chain, Check, Probed, Reach, Steps};
 use crate::expiry::query_param;
 use crate::health::{Clients, SIGNED};
 use crate::lenient;
-use crate::native::{EMBEDDED, NativeError, NativeResolver, VISIONOS};
+use crate::native::{EMBEDDED, NativeError, NativeResolver, direct_client};
 use crate::sidecars::{Installer, tail};
 use crate::{
     Ahead, Downloads, Preprocessor, Quality, ResolveError, ResolvedStream, Sidecars, SignedPlayer,
@@ -104,6 +104,7 @@ pub fn parse_ytdlp_json(json: &str, now: SystemTime) -> Result<ResolvedStream, R
         .filesize
         .or_else(|| query_param(&url, "clen")?.parse().ok());
     Ok(ResolvedStream {
+        hls: None,
         url,
         mime,
         itag,
@@ -166,7 +167,8 @@ pub fn classify_failure(code: i32, stderr: &str) -> ResolveError {
         // A missing format (251 or 140) usually means signature solving broke, not that the
         // track has none: yt-dlp says "Requested format is not available" for either.
         let tool_side = l.contains("http error") || l.contains("requested format");
-        if !tool_side && UNPLAYABLE.iter().any(|p| l.contains(p)) {
+        let mut refused = UNPLAYABLE.iter().chain(&crate::native::SONG_REFUSALS);
+        if !tool_side && refused.any(|p| l.contains(p)) {
             return ResolveError::Unavailable(line.trim_start_matches("ERROR:").trim().to_string());
         }
     }
@@ -193,16 +195,14 @@ type Told = Box<dyn Fn(&TrackId) + Send + Sync>;
 /// ~2.5 s in all instead of ~4 s plus the ~5 s gate of the TV clients.
 const EMBEDDED_ARGS: &str =
     "youtube:player_client=web_embedded;player_skip=webpage,initial_data;skip=hls";
-/// Resolves streams, without cookies (cookies made resolving ~2x slower with the same
-/// result, measured 2026-10-26). Only a song the anonymous clients refuse for its age check
-/// is asked once more as the signed-in account (`with_signed_player`), natively; yt-dlp
-/// never gets the account's cookies. The steps, in the order and with the rules of
-/// `Chain::resolve`:
+/// Premium first asks the signed-in web player and uses the High routes if that fails.
+/// The account also answers age and bot checks and a final refusal at playback, always
+/// natively: yt-dlp never gets its cookies. The ordinary steps, in the order and with the
+/// rules of `Chain::resolve`:
 ///
 /// 1. The native step, asked from Rust (`native`: one request per client, ~0.3 s once the
-///    player is cached): visionOS, then a TV, then the embedded player, each while it's on
-///    (`crate::health`). It needs no helper: the player's challenges run in the QuickJS
-///    built in.
+///    player is cached). A visionOS refusal can add IOS_PRODUCER before the TV and
+///    embedded clients. The player's challenges run in the built-in QuickJS.
 /// 2. The embedded client through yt-dlp (`EMBEDDED_ARGS`, ~2.6 s), while that client is
 ///    on: off for hours once its answers have no URLs (SABR only, since 2026-12-14).
 /// 3. yt-dlp's default clients, with no `--extractor-args`, so they follow yt-dlp's own
@@ -215,7 +215,7 @@ pub struct YtDlpResolver {
     sidecars: Sidecars,
     chain: Chain,
     native: Option<NativeResolver>,
-    /// The signed-in account's `player` request, for age-restricted songs only.
+    /// The signed-in account's `player` request.
     signed: Option<SignedPlayer>,
     /// The songs whose resolve waits for the helpers' download now.
     waiting: Mutex<Vec<TrackId>>,
@@ -267,7 +267,7 @@ impl YtDlpResolver {
         }
     }
 
-    fn with_native(sidecars: Sidecars, native: Option<NativeResolver>) -> Self {
+    pub(crate) fn with_native(sidecars: Sidecars, native: Option<NativeResolver>) -> Self {
         let clients = match &native {
             Some(n) => n.clients().clone(),
             None => Arc::new(Clients::load(None)),
@@ -293,12 +293,15 @@ impl YtDlpResolver {
 
     /// The format later resolves ask for; one running keeps the one it started with.
     pub fn set_quality(&self, q: Quality) {
-        self.quality.store(quality_to_u8(q), Ordering::Relaxed);
+        if self.quality.swap(quality_to_u8(q), Ordering::Relaxed) != quality_to_u8(q) {
+            self.chain.premium.clear();
+        }
     }
 
     fn quality(&self) -> Quality {
         match self.quality.load(Ordering::Relaxed) {
             1 => Quality::Standard,
+            2 => Quality::Premium,
             _ => Quality::High,
         }
     }
@@ -318,8 +321,7 @@ impl YtDlpResolver {
         self
     }
 
-    /// How a song the anonymous clients refuse for its age check is asked as the signed-in
-    /// account: `ask(video, sts)`, the account's own `player` answer (`SignedPlayer`).
+    /// `ask(video, sts, session)` gives the account's own `player` answer (`SignedPlayer`).
     pub fn with_signed_player(mut self, ask: SignedPlayer) -> Self {
         self.signed = Some(ask);
         self
@@ -473,10 +475,23 @@ impl YtDlpResolver {
     /// played is no longer handed over for it (`Clients::unverify`).
     pub fn refused(&self, id: &TrackId, url: &str, at_byte: u64) {
         self.clients.unverify(url);
+        if let Some(itag) = crate::premium_format(url) {
+            self.chain.premium.refused(id, itag);
+            return;
+        }
+        if url.starts_with("https://manifest.googlevideo.com/") {
+            self.chain.native_refused(id);
+            return;
+        }
         let Some(client) = query_param(url, "c") else {
             return;
         };
         if client == SIGNED {
+            if self.quality() == Quality::Premium
+                && query_param(url, "itag").as_deref() == Some("251")
+            {
+                self.chain.premium.refused(id, 251);
+            }
             log::info!(
                 "resolve {}: a signed-in URL was refused at byte {at_byte}",
                 id.0
@@ -498,6 +513,13 @@ impl YtDlpResolver {
                 n.refused();
             }
         } else {
+            if direct_client(&client)
+                && self.clients.page_of(url).is_some()
+                && let Some(n) = &self.native
+                && !n.drop_visitor(url)
+            {
+                return;
+            }
             self.clients.refused_at_start(&client);
         }
     }
@@ -524,18 +546,6 @@ impl YtDlpResolver {
         if let Some(n) = &self.native {
             n.route_changed();
         }
-    }
-
-    /// `resolve`, ahead of a click: its yt-dlp steps wait for those of other resolves
-    /// ahead, so one yt-dlp runs ahead at a time. Notify `urgent` when the player asks for
-    /// `id` meanwhile: the resolve then stops waiting. `ahead`: how soon that may be.
-    pub async fn resolve_ahead(
-        &self,
-        id: &TrackId,
-        urgent: &Notify,
-        ahead: Ahead,
-    ) -> Result<ResolvedStream, ResolveError> {
-        self.run_chain(id, Some((urgent, ahead))).await
     }
 
     /// One step of `resolve` on its own, without cookies: no fallback, no `yt-dlp -U`, no
@@ -647,14 +657,17 @@ impl YtDlpResolver {
 
 impl StreamResolver for YtDlpResolver {
     async fn resolve(&self, id: &TrackId) -> Result<ResolvedStream, ResolveError> {
-        self.run_chain(id, None).await
+        self.resolve_for_play(id, None, None).await
     }
 }
 
 impl YtDlpResolver {
-    async fn run_chain(
+    /// Only playback can spend a login's last try. A preview has no session here.
+    /// A hint leaves this try to the player unless the player already took over.
+    pub async fn resolve_for_play(
         &self,
         id: &TrackId,
+        session: Option<u64>,
         ahead: Option<(&Notify, Ahead)>,
     ) -> Result<ResolvedStream, ResolveError> {
         if id.0.is_empty()
@@ -668,9 +681,43 @@ impl YtDlpResolver {
                 id.0
             )));
         }
+        let quality = self.quality();
+        let mut signed = None;
+        if quality == Quality::Premium
+            && let Some(native) = &self.native
+            && let Some(ask) = &self.signed
+        {
+            let wanted = self.chain.premium.formats(id);
+            if !wanted.is_empty()
+                && let Some(answer) = crate::js::for_player(
+                    ahead.is_none(),
+                    native.resolve_signed(&id.0, wanted, ask, session),
+                )
+                .await
+            {
+                match answer {
+                    Err(e) if e.rate_limit().is_some() => {
+                        return Err(ResolveError::Network(e.to_string()));
+                    }
+                    Ok(stream) if wanted.contains(&stream.itag) => {
+                        if stream.available_at.is_none() {
+                            return crate::chain::routed(Ok(stream));
+                        }
+                    }
+                    // This is already the first choice at High. Asking again can
+                    // only delay playback or settle for a lower quality.
+                    Ok(stream) if stream.itag == 251 && stream.available_at.is_none() => {
+                        return crate::chain::routed(Ok(stream));
+                    }
+                    other => signed = Some(other),
+                }
+            }
+        }
         let steps = Live {
             r: self,
-            quality: self.quality(),
+            session,
+            signed,
+            quality,
             aside: matches!(ahead, Some((_, Ahead::Maybe))),
         };
         match ahead {
@@ -716,6 +763,8 @@ impl Drop for Waiting<'_> {
 /// The steps as `resolve` runs them, for `Chain::resolve`.
 struct Live<'a> {
     r: &'a YtDlpResolver,
+    session: Option<u64>,
+    signed: Option<Result<ResolvedStream, NativeError>>,
     /// Read once when the resolve starts.
     quality: Quality,
     /// A song prepared in case it's clicked (`Ahead::Maybe`): its native failure doesn't
@@ -724,6 +773,18 @@ struct Live<'a> {
 }
 
 impl Steps for Live<'_> {
+    fn session(&self) -> Option<u64> {
+        self.session
+    }
+
+    fn has_signed_answer(&self) -> bool {
+        match &self.signed {
+            Some(Ok(_)) => true,
+            Some(Err(NativeError::Skip(m))) => m.starts_with("UNPLAYABLE"),
+            _ => false,
+        }
+    }
+
     async fn native(&self, id: &TrackId) -> Option<Result<ResolvedStream, NativeError>> {
         let native = self.r.native.as_ref()?;
         Some(if self.aside {
@@ -754,11 +815,17 @@ impl Steps for Live<'_> {
     }
 
     async fn signed(&self, id: &TrackId) -> Option<Result<ResolvedStream, NativeError>> {
+        if self.r.chain.premium.high_refused(id) {
+            return None;
+        }
+        if let Some(answer) = &self.signed {
+            return Some(answer.clone());
+        }
         let ask = self.r.signed.as_ref()?;
         self.r
             .native
             .as_ref()?
-            .resolve_signed(&id.0, self.quality, ask)
+            .resolve_signed(&id.0, self.quality.itags(), ask, self.session)
             .await
     }
 
@@ -814,20 +881,27 @@ impl Steps for Live<'_> {
     }
 
     /// A far check's verdict goes to its client's health (`Clients::checked`), as the
-    /// native step's when the native step gave the URL; a refused first byte of a visionOS
+    /// native step's when the native step gave the URL; a refused first byte of a direct
     /// URL counts as a refusal (`Clients::refused_at_start`). Whether it was a far check is
     /// what the check did, not whether one would be made now.
     fn checked(&self, url: &str, probed: Probed) {
         let Some(client) = query_param(url, "c") else {
             return;
         };
+        if direct_client(&client)
+            && probed.check == Check::Refused
+            && self.r.clients.page_of(url).is_some()
+            && let Some(n) = &self.r.native
+        {
+            n.drop_visitor(url);
+        }
         match probed.reach {
             Reach::Short | Reach::Far => {
                 let native = self.r.clients.page_of(url).is_some();
                 self.r.clients.checked(&client, url, probed, native);
             }
-            Reach::First if client == VISIONOS && probed.check == Check::Refused => {
-                self.r.clients.refused_at_start(VISIONOS);
+            Reach::First if direct_client(&client) && probed.check == Check::Refused => {
+                self.r.clients.refused_at_start(&client);
             }
             Reach::First => {}
         }
@@ -939,6 +1013,7 @@ fn quality_to_u8(q: Quality) -> u8 {
     match q {
         Quality::High => 0,
         Quality::Standard => 1,
+        Quality::Premium => 2,
     }
 }
 
@@ -1062,6 +1137,7 @@ mod proptests {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         Ok(ResolvedStream {
+            hls: None,
             url,
             mime,
             itag,

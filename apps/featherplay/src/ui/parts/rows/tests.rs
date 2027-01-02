@@ -38,7 +38,7 @@ fn press(rt: &mut Rt, key: &str) {
     click(rt, at);
 }
 
-const MENUS: [Menu; 4] = [
+const MENUS: [Menu; 5] = [
     Menu {
         page: "still-queue",
         size: (1100., 760.),
@@ -74,6 +74,13 @@ const MENUS: [Menu; 4] = [
         ],
         wheel: (-144., 3),
     },
+    Menu {
+        page: "still-lyrics",
+        size: (480., 600.),
+        open: |rt| press(rt, "lyrics-menu"),
+        keys: ["lyrics-settings", "lyrics-settings-ground", "lyrics-menu"],
+        wheel: (0., 5),
+    },
 ];
 
 fn window(page: &str, size: (f32, f32)) -> Rt {
@@ -107,11 +114,11 @@ fn rows(rt: &Rt, menu: &Menu) -> (Option<[f32; 4]>, Seen) {
     let [name, ground, _] = menu.keys;
     let (mut under, mut rows) = (None, Seen::new());
     let all = rt.elements();
-    // A dropdown shows its rows only inside this, which takes no part in clips.
-    const INSIDE: &str = "/dropdown-inside/";
+    // A menu shows its rows only inside this, which takes no part in clips.
+    const INSIDE: &str = "/menu-inside/";
     let masks: Vec<_> = all
         .iter()
-        .filter(|e| e.key.as_deref() == Some("dropdown-seen"))
+        .filter(|e| e.key.as_deref() == Some("menu-seen"))
         .filter_map(|e| Some((e.path.split_once(INSIDE)?.0.to_owned(), e.rect)))
         .collect();
     for mut e in all {
@@ -466,6 +473,39 @@ fn only_the_words_fade_with_reduced_motion_and_nothing_waits_while_hidden() {
         crate::probe::press(&mut rt, Key::Enter);
         assert!(rt.presented("more-speed").unwrap().1 > 0.99);
         assert_eq!(rt.presented("bar-popup-ground"), Some(ground));
+    }
+}
+
+#[test]
+fn more_and_the_lyrics_menus_never_show_an_empty_ground() {
+    let _scope = HeadlessScopeGuard::enter();
+    let languages = Menu {
+        open: |rt| {
+            rt.update(|s, _| crate::lyrics::preview_words(s, "original"));
+            crate::probe::ceilings::settle(rt);
+            press(rt, "lyrics-language");
+        },
+        keys: ["lyrics-languages", "lyrics-languages-ground", ""],
+        ..MENUS[4]
+    };
+    for menu in [&MENUS[0], &MENUS[4], &languages] {
+        let what = menu.keys[0];
+        let mut rt = window(menu.page, menu.size);
+        (menu.open)(&mut rt);
+        for frame in 0..120 {
+            if frame == 60 {
+                crate::probe::press(&mut rt, Key::Escape);
+            }
+            rt.frame(1. / 120.);
+            let (ground, items) = rows(&rt, menu);
+            let [_, y, _, h] = ground.unwrap_or_default();
+            if h > 60. {
+                let ink = items.values().any(|(_, [_, top, _, high], seen)| {
+                    *seen > 0.1 && top + high > y && *top < y + h
+                });
+                assert!(ink, "{what} is empty at frame {frame}, ground {ground:?}");
+            }
+        }
     }
 }
 

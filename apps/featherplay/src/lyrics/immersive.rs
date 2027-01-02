@@ -12,7 +12,7 @@ pub(super) fn toggle(s: &mut State) {
     if !exit_immersive(s) && s.page.is_stage() && s.settings.lyrics {
         s.lyrics.small = s.song.width() < 800.;
         s.lyrics.immersive = true;
-        s.lyrics.menu = false;
+        super::menu::close(s);
     }
 }
 
@@ -55,7 +55,10 @@ fn full_screen(_s: &State, tx: &mut Tx, on: bool) {
     if let Some(handle) = &_s.desktop.window
         && let Some(window) = handle.native_window()
     {
-        use rune_window::platform::windows::WindowExtWindows;
+        use featherplay_platform::window::{Handle, leave_full_screen};
+        use rune_window::{
+            platform::windows::WindowExtWindows, raw_window_handle::HasWindowHandle,
+        };
         use std::sync::atomic::Ordering::Relaxed;
 
         // Rune buffers resize events during the current turn. Run the native
@@ -65,7 +68,15 @@ fn full_screen(_s: &State, tx: &mut Tx, on: bool) {
         CHANGES.fetch_add(1, Relaxed);
         if window.post_win32_deferred_action(Box::new(move |live| {
             if live && let Some(window) = target.upgrade() {
-                rune_host::window::chrome::set_full_screen(&window, on);
+                let switch = || rune_host::window::chrome::set_full_screen(&window, on);
+                if !on
+                    && let Ok(raw) = window.window_handle()
+                    && let Some(h) = Handle::from_raw(raw.as_raw())
+                {
+                    leave_full_screen(h, switch);
+                } else {
+                    switch();
+                }
                 handle.reapply_win32_styles_base(&window);
                 handle.reapply_win32_opacity(&window);
             }
@@ -248,8 +259,11 @@ pub(crate) fn immersive_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> boo
             return true;
         }
         if s.lyrics.menu {
-            s.lyrics.menu = false;
-            match s.lyrics.asked.take() {
+            let asked = s.lyrics.asked.take();
+            let language = s.lyrics.language;
+            super::menu::close(s);
+            match asked {
+                None if language => tx.focus(super::menu::LANGUAGE, true),
                 Some((_, line)) => tx.focus(line.key, true),
                 None => tx.focus(TRIGGER, true),
             }

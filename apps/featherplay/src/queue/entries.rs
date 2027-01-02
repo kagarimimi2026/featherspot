@@ -729,6 +729,17 @@ fn a_key_opens_up_next_at_once_after_the_pointer_too() {
 fn what_was_removed_comes_back_with_undo() {
     let mut d = Desk::new();
     let was = d.ids();
+    d.focus(1);
+    d.press(Key::ContextMenu, Mods::NONE);
+    assert!(d.rt.find("song-remove-queue").is_some());
+    d.rt.click("song-remove-queue");
+    d.changed(&was);
+    let left = d.ids();
+    assert_eq!(left, [&was[..1], &was[2..]].concat());
+    d.rt.click("notice-act");
+    d.changed(&left);
+    assert_eq!(d.ids(), was);
+
     d.pick(&[1, 3]);
     d.press(Key::Delete, Mods::NONE);
     d.changed(&was);
@@ -817,7 +828,7 @@ fn what_undo_needs_goes_with_its_message() {
 #[test]
 fn undo_does_not_wait_for_a_crossfade() {
     let mut d = Desk::new();
-    let mut sent = d.rt.state.transport.capture_actions();
+    let (mut sent, _news) = d.rt.state.transport.scripted();
     let mut next = d.rt.state.player.clone().unwrap();
     let remove = |d: &mut Desk| {
         d.focus(1);
@@ -907,6 +918,54 @@ fn songs_that_were_added_can_be_taken_out_again() {
         d.changed(&now);
         assert_eq!(d.ids(), was, "{says}");
     }
+}
+
+#[test]
+fn another_play_offers_only_the_waiting_picks_once() {
+    let mut d = Desk::new();
+    let tracks = d.rt.state.player.as_ref().unwrap().upcoming[..4].to_vec();
+    let picks = vec![tracks[2].clone(), tracks[3].clone(), tracks[2].clone()];
+    let mut mixed = picks.clone();
+    mixed[0].video_type = featherplay_core::model::VideoType::Episode;
+    assert_eq!(super::added(&mixed[..1]), "1 episode you added");
+    assert_eq!(super::added(&mixed), "3 items you added");
+    let s = &mut d.rt.state;
+    assert!(s.edit_queue(QueueAction::PlayNextAll(picks.clone()), s.source()));
+    d.answered();
+    let mut previous = None;
+    for start in [0, 1] {
+        let s = &mut d.rt.state;
+        assert!(s.play_tracks(tracks.clone(), start, s.source()));
+        d.answered();
+        if let Some(station) = previous {
+            let s = &mut d.rt.state;
+            assert!(s.edit_queue(QueueAction::RestorePicks(station), s.source()));
+            d.answered();
+            assert_eq!(d.ids().len(), 2);
+        }
+        previous = Some(d.rt.state.player.as_ref().unwrap().queue.station);
+        assert!(
+            d.said()
+                .is_some_and(|text| text.contains("3 songs you added"))
+        );
+    }
+    let before = d.ids();
+    d.rt.click("notice-undo");
+    d.changed(&before);
+    let mut expected = picks.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    expected.extend(before);
+    assert_eq!(d.ids(), expected);
+    assert!(
+        matches!(d.rt.state.player.as_ref().unwrap().queue.added.as_slice(), [r] if *r == (0..3))
+    );
+    assert_eq!(d.said(), None);
+    let s = &mut d.rt.state;
+    assert!(s.edit_queue(QueueAction::Clear, s.source()));
+    d.answered();
+    let s = &mut d.rt.state;
+    assert!(s.play_tracks(tracks, 0, s.source()));
+    d.answered();
+    assert_eq!(d.said(), None);
 }
 
 #[test]

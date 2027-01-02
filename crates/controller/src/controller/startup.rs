@@ -13,9 +13,7 @@ use featherplay_streams::{Downloads, ResolveError, Sidecars, YtDlpResolver};
 use tokio::sync::mpsc;
 
 use super::session_file::SessionSaves;
-use super::{
-    Controller, Msg, Options, UiEvent, UiLink, account, prefs, queue, reconnect, stream_quality,
-};
+use super::{Controller, Msg, Options, UiEvent, UiLink, account, prefs, queue, reconnect};
 use crate::catalog::{Catalog, Source};
 use crate::scrobbler::Scrobblers;
 
@@ -56,25 +54,39 @@ async fn install_helpers(resolver: &super::resolver::Resolver) -> bool {
     }
 }
 
-/// The signed-in account's `player` answer, for an age-restricted song only (the resolver
-/// asks it for nothing else): whichever session is live when it's asked. `None` signed
-/// out, or while the session can't connect.
+/// Only the live session can answer a signed-in request. A visitor and a session
+/// waiting to reconnect have no account route.
 fn signed_player(catalog: Catalog) -> featherplay_streams::SignedPlayer {
-    Box::new(move |video, sts| {
-        let source = catalog.source();
+    Box::new(move |video, sts, expected| {
+        let account = catalog.stream_account();
         let video = video.to_string();
         Box::pin(async move {
-            let Source::Live(api) = source else {
+            let (generation, api) = account?;
+            if expected.is_some_and(|session| session != generation) {
                 return None;
-            };
-            Some(api.stream_player(&video, sts).await.map_err(|e| match e {
-                featherplay_ytm::ApiError::Network(_) => {
-                    featherplay_streams::SignedError::Network(e.to_string())
-                }
-                e => featherplay_streams::SignedError::Other(e.to_string()),
-            }))
+            }
+            Some(api.stream_player(&video, sts).await.map_err(signed_error))
         })
     })
+}
+
+fn signed_error(e: featherplay_ytm::ApiError) -> featherplay_streams::SignedError {
+    use featherplay_streams::SignedError;
+    use featherplay_ytm::ApiError;
+    if e.too_many() {
+        SignedError::RateLimited
+    } else if matches!(
+        e,
+        ApiError::AuthExpired | ApiError::ConsentRequired | ApiError::SignInRequired
+    ) {
+        SignedError::SignInRequired
+    } else if e.refused() {
+        SignedError::Refused
+    } else if e.unanswered() {
+        SignedError::Network(e.to_string())
+    } else {
+        SignedError::Other(e.to_string())
+    }
 }
 
 impl Controller {
@@ -143,7 +155,6 @@ impl Controller {
                 })
                 .with_signed_player(signed_player(ui.catalog.clone())),
         );
-        resolver.set_quality(stream_quality(settings.streaming_quality));
         let _ = (probe, TOOL_VERSIONS_AFTER);
 
         let mut initial = Vec::new();
@@ -225,6 +236,7 @@ impl Controller {
                     }
                     reconnect::Outcome::Unreachable => {
                         unreachable = Some(reconnect::Reconnect::after_failure(Instant::now()));
+                        ui.catalog.set_unreachable(&cookies, identity);
                         None
                     }
                 }
@@ -233,8 +245,6 @@ impl Controller {
 
         if let Some(api) = &api {
             ui.catalog.set(Source::Live(api.clone()));
-        } else if unreachable.is_some() {
-            ui.catalog.set(Source::Unreachable);
         }
         // Unreachable keeps the signed-in look: the session is likely fine, and signed out
         // would send the window to Sign in. The performance harness's fixtures stand for an
@@ -365,6 +375,7 @@ impl Controller {
             paths,
             volume: opts.volume,
             volume_asked: 0,
+            preview_speed: None,
             fixture_stream: opts.fixture_stream,
             initial,
             streams,
@@ -490,6 +501,7 @@ impl Controller {
             paths,
             volume: Some(0.0),
             volume_asked: 0,
+            preview_speed: None,
             fixture_stream: None,
             initial: Vec::new(),
             streams,
@@ -708,6 +720,32 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+
+    #[test]
+    fn only_a_missing_answer_can_release_a_signed_attempt() {
+        use featherplay_streams::SignedError::*;
+        use featherplay_ytm::ApiError;
+        let map = |why: &str| signed_error(featherplay_ytm::ApiError::Network(why.into()));
+        assert_eq!(map("YouTube Music refused the request"), Refused);
+        assert_eq!(map("API error code 429"), RateLimited);
+        assert!(matches!(map("API error code 500"), Other(_)));
+        assert!(matches!(map("error sending request"), Network(_)));
+        for error in [
+            ApiError::AuthExpired,
+            ApiError::ConsentRequired,
+            ApiError::SignInRequired,
+        ] {
+            assert_eq!(signed_error(error), SignInRequired);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_last_try_cannot_follow_a_change_of_account() {
+        let catalog = Catalog::new(tokio::runtime::Handle::current()).unwrap();
+        // A guest in the live slot fails locally if asked, without using the network.
+        catalog.set(Source::Live(featherplay_ytm::YtMusic::guest().unwrap()));
+        assert!(signed_player(catalog)("song", 1, Some(7)).await.is_none());
+    }
 
     struct CustomReset;
     impl Drop for CustomReset {

@@ -208,6 +208,9 @@ pub(super) fn ensure(s: &mut State, kind: Kind) {
             let Ok((list, read)) = result else {
                 return;
             };
+            if read.complete {
+                browse::recovery::online(s);
+            }
             received(s, slot, list, read, asked);
         },
     );
@@ -534,11 +537,11 @@ pub(crate) fn sidebar_head(s: &State, fold: &Fold) -> Option<El> {
         };
         return Some(base.child(fold.instead().on(there)));
     }
-    let turns = fade.on(other(s, short).absolute(176., 9.).on_press(turns));
+    let turns = fade.on(other(s, short).absolute(nav::END, 9.).on_press(turns));
     let names = |key: &str, names: El| motion::answers(names.key(key).absolute(0., 0.), still);
     if !short {
-        let tabs = fade.on(tabs(s).absolute(0., 9.));
-        let tabs = names("sidebar-kinds", el().size(172., 46.).child(tabs));
+        let tabs = fade.on(tabs(s).absolute(4., 9.));
+        let tabs = names("sidebar-kinds", el().size(nav::END, 46.).child(tabs));
         return Some(base.child(tabs).child(turns));
     }
     // Recent has its name over its own rows, or here where nothing is over those.
@@ -553,16 +556,16 @@ pub(crate) fn sidebar_head(s: &State, fold: &Fold) -> Option<El> {
     };
     let title = title.key("sidebar-list-name").absolute(10., 17.);
     let clear = alone.then(|| {
-        let clear = row().absolute(0., 11.).size(144., 32.).center_y();
+        let clear = row().absolute(0., 11.).size(nav::END - 32., 32.).center_y();
         clear.justify_end().children(clear_recent(s))
     });
     let plus = Glyph::Plus.el(18., look.ink2).group_color(look.ink);
     let new = button(s, NEW, &s.tr("New playlist"), plus)
-        .absolute(144., 9.)
+        .absolute(nav::END - 32., 9.)
         .on_press(create(&source));
     let new = drops::on_new(s, new);
     let title = el()
-        .size(176., 46.)
+        .size(nav::END, 46.)
         .child(fade.on(title))
         .children(clear.map(|clear| fade.on(clear)));
     let title = names("sidebar-short", title.child(fade.on(new)));
@@ -669,7 +672,7 @@ fn tabs(s: &State) -> El {
             }
         })
     });
-    Slots::line(&sizes, 32., 2., 172.).row(base, "sidebar-kind", None, None, still, items)
+    Slots::line(&sizes, 32., 2., nav::END - 4.).row(base, "sidebar-kind", None, None, still, items)
 }
 
 fn supplement(s: &mut State, _: &mut Tx) {
@@ -957,7 +960,7 @@ pub(crate) fn sidebar(s: &State, drawn: SidebarRows, room: Option<f32>) -> El {
     }
     if let (Some(none), Some(fade)) = (none, fade) {
         let none = ui::parts::words(&none, Type::SecondLine, look.ink2);
-        list = list.child(fade.on(none.w(WIDE).px(12.).pt(6.)));
+        list = list.child(fade.on(none.w(WIDE).px(10.).pt(6.)));
     }
     if let Some(menu) = super::menu::popup(s) {
         group = group.portal("home-popup", menu);
@@ -1237,7 +1240,7 @@ fn sidebar_item(
     };
     let look = &s.look;
     let source = s.source();
-    let place = entry.place();
+    let place = Rc::new(entry.place());
     let active = browse::showing_place(s, &place);
     let marked = super::menu::marks(s, &place);
     let name = plain(&entry.title);
@@ -1272,7 +1275,7 @@ fn sidebar_item(
                 && !crate::account::pending(s)
                 && sidebar_row(s, &place).is_some()
             {
-                super::menu::open_row(s, place.clone(), at);
+                super::menu::open_row(s, Place::clone(&place), at);
             }
         }
     };
@@ -1331,12 +1334,12 @@ fn sidebar_item(
             move |s: &mut State, tx: &mut Tx| {
                 // A key that is held was for the one that had the focus then.
                 if !tx.key_repeat() && same_login(s, &source) && sidebar_row(s, &place).is_some() {
-                    browse::open_place(s, place.clone());
+                    browse::open_place(s, Place::clone(&place));
                 }
             }
         });
     if same_login(s, &source) {
-        item = drops::on_row(s, item, list, entry, menu.clone());
+        item = drops::on_row(s, item, (list, entry, &place), menu.clone());
     }
     let scope = scope.to_owned();
     // The pins take another order with Alt and the arrows.
@@ -1351,7 +1354,7 @@ fn sidebar_item(
             }
             return true;
         }
-        if inside && let Place::Playlist(id) = &place {
+        if inside && let Place::Playlist(id) = &*place {
             if event.key == Key::Left
                 && event.mods.is_empty()
                 && let Some(folder) = folders::folder_of(s, &id.0)

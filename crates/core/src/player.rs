@@ -10,7 +10,7 @@ mod episodes;
 mod live;
 use crate::live::LiveState;
 use crate::radio::RadioPage;
-pub use episodes::{EpisodeMarks, EpisodeProgress, PLAYBACK_SPEEDS, SIGNED_OUT};
+pub use episodes::{EpisodeMarks, EpisodeProgress, PLAYBACK_SPEEDS, SIGNED_OUT, SPEED_RANGE};
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -119,14 +119,12 @@ pub enum Input {
     /// The current stream's URL stopped working (HTTP 403): resolve again at the current
     /// position. Not counted as a failure, up to `MAX_EXPIRED_RETRIES` in a row.
     StreamExpired,
-    /// The streams of these tracks are gone (the client that issued their URLs was turned
-    /// off, or a preload's URL was refused): the ones kept aside for later go too (the next
-    /// track's preload, and with it the join on with no gap, the spare, the parked one),
-    /// and the next track is resolved again. The current track plays on.
+    /// Another format of this song is next, outside the expired address retry budget.
+    FormatRefused,
+    /// Forget the preload, spare and parked streams for these tracks and prepare
+    /// the next one again. The current track plays on.
     StreamsDropped(Vec<TrackId>),
-    /// The stream of this track kept aside was refused again soon after it was resolved
-    /// again: it goes as with `StreamsDropped`, but the next track isn't resolved again
-    /// now, only when it's reached, so a URL refused every time can't loop.
+    /// As for StreamsDropped, but defer the next lookup until Play to avoid a loop.
     StreamRefusedAgain(TrackId),
     /// The current stream failed. Keep the final playhead for a retry on this track.
     AudioFailed {
@@ -498,6 +496,7 @@ pub struct Player {
     passed_refused: bool,
     told_refused: bool,
     expired_retries: u32,
+    format_retries: u32,
     /// One fresh stream address per play, independent of expired URL retries.
     server_retried: bool,
     limits: HashMap<TrackId, Limit>,
@@ -571,6 +570,7 @@ impl Player {
             passed_refused: false,
             told_refused: false,
             expired_retries: 0,
+            format_retries: 0,
             server_retried: false,
             limits: HashMap::new(),
             preload: Preload::Idle,
@@ -833,11 +833,8 @@ impl Player {
                 }
             }
         }
-        let undoable = self.queue.undoable();
-        let leaves_undo = self.leaves_undo(&input);
-        if !leaves_undo {
-            self.queue.no_undo();
-        }
+        let undoable = self.queue.offer();
+        let leaves_undo = self.prepare_undo(&input);
         // A restored session is the one on disk. Any other input that did something may
         // have changed it (on the safe side: a spurious save is cheap); a tick changes it
         // only by moving the position.
@@ -907,7 +904,9 @@ impl Player {
             }
             Input::AudioEnded => self.audio_ended(&mut out),
             Input::AudioJoined => self.audio_joined(&mut out),
-            Input::StreamExpired => self.stream_expired(&mut out),
+            Input::StreamExpired | Input::FormatRefused => {
+                self.stream_expired(matches!(input, Input::StreamExpired), &mut out)
+            }
             Input::StreamsDropped(ids) => self.streams_dropped(&ids, true, &mut out),
             Input::StreamRefusedAgain(id) => self.streams_dropped(&[id], false, &mut out),
             Input::AudioFailed { failure, position } => {
@@ -1204,7 +1203,7 @@ impl Player {
                 out.push(Effect::SongsSkipped);
             }
         }
-        if self.queue.undoable() != undoable && !out.contains(&Effect::StateChanged) {
+        if self.queue.offer() != undoable && !out.contains(&Effect::StateChanged) {
             out.push(Effect::StateChanged);
         }
         if std::mem::take(&mut self.passed_refused)
@@ -1226,6 +1225,17 @@ impl Player {
         out
     }
 
+    fn prepare_undo(&mut self, input: &Input) -> bool {
+        let keep = self.leaves_undo(input);
+        match input {
+            Input::PlayTracks { tracks, .. } if !tracks.is_empty() => self.queue.keep_picks(),
+            Input::PlayRadio(page, _) if !page.tracks.is_empty() => self.queue.keep_picks(),
+            _ if !keep => self.queue.no_undo(),
+            _ => {}
+        }
+        keep
+    }
+
     /// Whether the last edit can still be undone after this. An edit by a person takes that
     /// away, unless it changes nothing. The rest does not, as it happens to the queue
     /// without the edit too (`Queue::also`, `Queue::went_on`).
@@ -1243,6 +1253,7 @@ impl Player {
             | Input::AudioEnded
             | Input::AudioJoined
             | Input::StreamExpired
+            | Input::FormatRefused
             | Input::StreamsDropped(_)
             | Input::StreamRefusedAgain(_)
             | Input::AudioFailed { .. }
@@ -1816,6 +1827,7 @@ impl Player {
         let fade = self.prefs.listening_time(span).min(left.max(MIN_FADE));
         self.failures.clear();
         self.expired_retries = 0;
+        self.format_retries = 0;
         if self.move_on() {
             self.fade_in = Some(fade);
             self.enter_track(out);
@@ -1944,6 +1956,7 @@ impl Player {
         }
         self.failures.clear();
         self.expired_retries = 0;
+        self.format_retries = 0;
         self.episodes.complete();
         let pause = std::mem::take(&mut self.pause_at_end);
         if pause {
@@ -1984,6 +1997,7 @@ impl Player {
         }
         self.failures.clear();
         self.expired_retries = 0;
+        self.format_retries = 0;
         if !self.move_on() {
             return;
         }
@@ -2053,7 +2067,7 @@ impl Player {
         }
     }
 
-    fn stream_expired(&mut self, out: &mut Vec<Effect>) {
+    fn stream_expired(&mut self, expired: bool, out: &mut Vec<Effect>) {
         if self.live.is_some() || !matches!(self.phase, Phase::Loaded { .. }) {
             return;
         }
@@ -2064,8 +2078,12 @@ impl Player {
             self.stream = None;
             return;
         }
-        self.expired_retries += 1;
-        if self.expired_retries > MAX_EXPIRED_RETRIES {
+        if expired {
+            self.expired_retries += 1;
+        } else {
+            self.format_retries += 1;
+        }
+        if self.expired_retries > MAX_EXPIRED_RETRIES || self.format_retries > 2 {
             out.push(Effect::Pause);
             self.fail(Failure::other("the stream URL keeps expiring"), out);
             return;
@@ -2222,6 +2240,7 @@ impl Player {
         self.scrobble_start_pending = false;
         self.failures.clear();
         self.expired_retries = 0;
+        self.format_retries = 0;
         self.server_retried = false;
         self.preload = Preload::Idle;
         self.parked = None;
@@ -2245,7 +2264,10 @@ impl Player {
         self.failures.push(failure.kind);
         self.phase = Phase::Empty;
         self.stream = None;
-        if !self.play_intent || failure.kind.immediate_stop().is_some() {
+        if !self.play_intent
+            || failure.kind.immediate_stop().is_some()
+            || ((self.expired_retries > 0 || self.format_retries > 0) && self.announced)
+        {
             // Only skip while playing, and only for a problem with this song.
             // A late failure after Pause or a lost output must keep our place.
             self.stop(failure.detail, out);
@@ -2339,6 +2361,7 @@ impl Player {
         self.announced = false;
         self.crossfade_late = false;
         self.expired_retries = 0;
+        self.format_retries = 0;
         self.server_retried = false;
         // The previous entry's play time stops counting; the new one starts on `AudioStarted`.
         self.scrobble = ScrobbleTracker::default();

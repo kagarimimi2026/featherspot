@@ -70,6 +70,8 @@ Under `apps/featherplay/src/`, start with these modules.
   Covers and their placeholders use the full grid width. Song lists,
   History and Stats limit their rows to `ui::size::SONG_COLUMN`.
   Collections measure the cover separately.
+  A short window stacks the header above the songs when the minimum cover
+  would take space reserved for the title, credits, actions and player bar.
   When a cover moves above a list or back beside it, `browse::view`
   keeps the scroll view under the same parent. When the header mounts,
   it adjusts the scroll offset to keep the songs at the same height on
@@ -103,6 +105,7 @@ Under `apps/featherplay/src/`, start with these modules.
   `stage::next` draws Up next as one surface, whatever its shape. The shell passes the
   width the page regains when the panel closes, so `home::shelves` can keep songs on
   their rows. `home::rail` and `browse::rows` count whole columns for a page turn.
+  Both use `ui::parts::list::shelf_arrow` to take unavailable directions out of keyboard navigation.
   `ui::parts::list::ShelfEdges` lets the next and previous columns show through the
   page padding. A single clip fades the strip into the surface beneath it. The padding
   falls outside the first and last cards, so the fade leaves both ends clear.
@@ -166,11 +169,24 @@ Under `apps/featherplay/src/`, start with these modules.
   alike. `tried` keeps an error on the page while its request is made again, and
   `ui/parts/quiet.rs` draws the sleeve and the words, and a small one for a page that
   stands while its next part or its renewal did not come.
+  `browse/recovery.rs` watches one visible read that got no answer
+  (`ApiError::unanswered`). Home and Explore use the Home request ID.
+  Search, details and Library use the Browse generation. The next try waits
+  5, 15 or 45 seconds. A network notice or a successful catalogue read can
+  bring it forward. Leaving the page or changing accounts drops the wait.
+  Hiding the window cancels it and showing it allows one more try.
+  When the connection drops or returns (`connection`), `State::event` puts the page and its
+  history back only if `Catalog::login` still names the same login.
+  Library keeps eligibility on each failed shelf and reuses the website
+  grid when only Music needs another read. The saved login's reconnect
+  schedule, split video search and later podcast pages are separate.
   `browse.rs` handles the
   library, lists and search results. For Back and Forward, `browse/ahead.rs` keeps
   completed answers for up to six recent searches, for five minutes. Each visit has
   its own answers for All and the filters. All supplies the top result. A new search
-  for the same words gets its own answer.
+  for the same words gets its own answer. Each answer carries its own spelling hint
+  from `didYouMeanRenderer`. Only the Music reply supplies it in Videos. The
+  suggestion starts a new visit under the active filter when pressed.
   A show keeps its next shelf with the visit. `browse/podcasts.rs` requests one
   page on Load more or starts a new order from a matching service menu. The
   queue keeps the order at Play. Only the small `Track.episode` reference goes
@@ -274,6 +290,12 @@ Under `apps/featherplay/src/`, start with these modules.
   `queue/related.rs` keeps the answers of the last 32 songs and the requests still on their way,
   so a song is asked about once per account by itself. One that failed is asked for again on a
   later visit, when the song's sound comes through after a stall, or with Try again.
+  Starting a new list or radio keeps just the waiting `picked_ranges` for a
+  **Play next** message. Another play transfers those songs to the new offer.
+  `Queue::station` identifies the replacement even when a radio arrives later.
+  The controller checks that number before restoring or forgetting the picks.
+  Restoration uses `PlayNextAll` so later pages respect the promised order.
+  The offer lives only in memory and expires with the message or a new edit.
   For Undo of songs that were added, removed or moved together, `queue/undo.rs` in `crates/core`
   keeps a second queue that never had it. What is no edit happens to both: a song ends, a late
   page or a radio's songs arrive, something is learned of a song. Undo puts that queue in place
@@ -303,8 +325,9 @@ Under `apps/featherplay/src/`, start with these modules.
   tells it what was pressed, so the ring is there in the next frame, and the edit's number
   (`QueueInfo::answered`) tells it when the controller's state is newer than the press. A
   sign's values are `Live`, so any number of rows draw it and none of them is built again
-  while it moves. `MOVES` is how long the bars move once a song sounds. After that, and while
-  no row shows it, it asks for no frame.
+  while it moves. In the focused window the bars move at 15 frames a second. Losing focus
+  eases them back to rest. A hidden window, a sign outside the viewport or reduced motion
+  puts them at rest immediately. Resting bars ask for no frames.
 - `song.rs` draws the song's page: the cover, the title and the words on the cover's own
   colours. `song/measure.rs` says where each part stands for a window, a look (cover, cover
   and words, words alone) and a text size. `song/ground.rs` makes the ground, an 80 by 50
@@ -341,6 +364,19 @@ Under `apps/featherplay/src/`, start with these modules.
   `lyrics/page/back.rs` is the way back to the line that is sung, once someone has read ahead.
   `lyrics/mount.rs` hands it the song, the clock and the inks. `lyrics/menu.rs` holds what can
   be done with the words, and `lyrics/immersive.rs` full screen and the page's keys.
+  The language menu and More share the same row of tools. The language
+  menu reads the requests already held by `lyrics/lookup.rs`.
+  `parallel::pronunciation` matches a reading to timed words once. When
+  the match is uncertain, the whole reading uses a single time span.
+  `page/phrases.rs` chooses a shared break in two long rows. The voice
+  and reading slide inside their own clips while the translation stays put.
+  Scrolling restores all rows and leaves playback alone.
+  On Windows, `crates/platform/src/windows/window/fullscreen.rs` intercepts the move to the
+  restore size that Windows requests before maximising. It saves those bounds for
+  Restore and lets a normal window go straight to its old size.
+  `song/measure.rs` centres the timing strip on the bar's Play button where it fits.
+  `lyrics/mount.rs` ends the scrollable words and their fade above the measured
+  strip, including when its controls wrap or the page shows only two lines.
   A line of the page at rest is drawn from fixed values. It follows its `Live` values only while
   something moves, as Rune paints what follows one again in every frame.
   `song::words` is the one answer to whether the lines can be seen on that page. Tapping,
@@ -457,11 +493,11 @@ Under `apps/featherplay/src/`, start with these modules.
   keys do. `ui/parts/opening.rs` is the movement of what opens out of a button: the volume, Up
   next and every menu of the bar, of a song and of a card. What Up next holds rides with the
   corner that leads, and its `Parts` show names and what ends a row once there is room for
-  them. A menu lies in its last place from its first frame to its last, and nothing cuts it. Only
-  its ground grows and shrinks, and each row can be seen as far as that lies under it
-  (`ui/parts/rows.rs`), also while somebody scrolls. There is no copy of it as it opens, so focus,
-  pointer and lists are as they are later. A clip would keep the presses from a row, and so would
-  no opacity at all, which is why it never has less than `LEAST`. The ground takes no presses:
+  them. A menu lies in its last place from its first frame to its last. Menus, dropdowns and
+  what `frosted/soft.rs` opens from a button share a rounded mask (`ui/parts/rows.rs`) that cuts the paint at the edge of the moving
+  ground. The rows follow its width in both directions. Once it settles the mask and its
+  separate layer go away. Focus, presses and scrolling work across the whole list from the
+  start, even where the edge has yet to reach. The ground takes no presses:
   beside what the menu will be they close it. Closing goes the same way back, with the last build
   of the menu under another name, since Rune gives the focus back once the menu itself has gone.
   When a menu moves to another anchor, `menu::keep_row` restores the focused command
@@ -499,6 +535,13 @@ Under `apps/featherplay/src/`, start with these modules.
   (`account/live/frame.rs`): its address comes only from WebView2, and closing it by hand lets
   the page read the session first. The question before a sign-out stands over any page, and
   `State::asking` is true while it or the one before closing does.
+  The existing account switcher supplies each identity's Music Premium badge
+  (`accountItem.unlimitedStatus`, read by `ytm::convert::accounts`). A complete row
+  without a badge means free. A partial reply, an unknown plan or an offline start
+  keeps the last answer in `premium.json` in the identity's Library cache, bound
+  to the same login fingerprint as the folder lookup. Only the quality preference
+  travels in settings exports. When Premium is unavailable, the setting shows High
+  and keeps the saved Premium choice. Older versions read that choice as High.
   Settings are listed once, in `preferences/table.rs`, with the section, the words people search
   for and the setting each hangs under. The page, its search, the suggestions in the music search
   and the tests go through that list. What a setting needs is checked there too, by
@@ -528,33 +571,46 @@ Under `apps/featherplay/src/`, start with these modules.
   `ui/parts.rs` and `ui/parts/` have the shared parts of the new design, each drawn once from
   those files: buttons, sliders, menus, notices, rows, cards and covers. The player bar is
   made from them. The probe's gallery (`probe/gallery.rs`) shows each of them alone.
+  Rune fades the tips in and out and skips the wait between neighbouring buttons.
+  It has one tip style per window. Over the bar and Up next, `Look::tip` borrows the
+  song's hue for the tip, time stamp and volume surface, preserving text contrast.
+  `ui/parts/cover.rs` draws a light rim inside dark discs on artwork. The veil
+  follows the same hover group as the buttons, including keyboard focus.
+  A button that shades the whole picture needs no separate rim.
   `ui/parts/dropdown.rs` draws every choice that opens a list, from Settings to
   sign-in. A choice among the commands of a menu is a `menu::item`, which marks the chosen
   row the same way (`dropdown::badge`).
+  An answer can have a second line or a hint at the end. `Can::No` replaces
+  the hint with the reason, keeps keyboard focus and omits the press handler.
   The page keeps the control and its focus target. What opens (`Sheet`) is laid out once,
-  at its final size, with its top on the button. While it opens and closes, `Flight::paint`
+  at its final size, anchored to the button's layout so its press animation cannot move the list.
+  While it opens and closes, `Flight::paint`
   moves the edge, the selected name and the ground under it between the button and the
-  chosen row, and shows each row as the edge passes it. A sheet can hold more than answers
+  chosen row, and shows each row as the edge passes it. Row backgrounds and the search
+  field follow the moving edge without rewrapping the text. A sheet can hold more than answers
   and have several pages (the headphones in Settings > Sound), which change in the same
-  place. The closing picture takes no input, and the place of an answer that was clicked
+  place. Dropdowns and menus share `pop::Presses` to recognise the opening double click
+  across controls. A second press there closes the dropdown. Moving to another answer
+  starts a new press. The closing picture takes no input, and the place of an answer that was clicked
   takes the second press of a double click.
   `ui/parts/dialog.rs` sets the frame, heading, artwork and actions for questions. In a low
   window what a question says scrolls (`dialog::question`). Its answers stay in view, and so
   does what has the focus.
-  `playlists/sheet.rs` animates the playlist name and visibility form for new playlists,
-  renames, copies and Save Up next. The modal owns the keyboard and restores the previous focus.
-  The sidebar, Library, playlist pages and picker share names and ownership by
-  playlist ID for menus and initial questions. On confirmation, Rename, Undo and
-  Delete read the playlist header once. A missing or unowned playlist loses
-  its local creation record so an empty Library reply cannot restore it.
-  Only a Delete command for that ID in the editable header proves ownership.
-  A failed check or a change of login cancels the write. Rename and Delete ask
-  again if the title differs, except when the service still returns the exact
-  name replaced by a recent local rename to the title in the question.
-  The Delete question owns its check. Closing it invalidates the reply and
-  frees the playlist immediately. Each edit retires the previous notice for
-  that ID. A retry reopens the question with the current name and any proposed
-  rename. Only the latest rename can offer Undo.
+  `playlists/sheet.rs` animates the form for new playlists, edits, copies and Save
+  Up next. The modal owns the keyboard and restores the previous focus. The sidebar,
+  Library, playlist pages and picker share names and ownership by playlist ID.
+  `playlists/editor.rs` reads a fresh editable header on opening and before saving.
+  Only a Delete command for that ID proves ownership. The editor uses the full
+  description in the edit form. A changed header stops the save and keeps the draft.
+  `PlaylistChange` carries only changed text. An edit is sent once, then read back
+  even if the answer was lost. **Check details** never repeats the write.
+  Only a confirmed name-only change offers Undo. Undo and Delete check the current
+  name and ownership, allowing the exact previous name during local rename lag.
+  A first read may be too early for a newly created playlist. Check details lets
+  the listener read again without losing the creation record. A change of login
+  invalidates the question and its replies. Closing a Delete question cancels its
+  check and frees the playlist immediately. Each edit retires the previous notice
+  for that ID. A retry of a failed Undo or Delete reopens the question.
   Later playlist pages join the queue by play request and playlist ID, even if the
   title has changed since the first page. `Saves::mend_source` uses the same rule as
   playlist pages for play requests, later pages and player snapshots. A local rename
@@ -637,7 +693,9 @@ Under `apps/featherplay/src/`, start with these modules.
   pointer rests on **Add to playlist**, and keeps the menu while the pointer is on the way to it:
   within the wedge from where it left the row to the two near corners. Both menus are one modal
   without a size of its own, so whatever lies outside the two is outside. The song comes from the
-  menu, not from the list behind it. `Home::own_playlists` puts the playlists in order: added to
+  menu, not from the list behind it. A song's menu keeps its playlist and entry IDs or its
+  queue entry ID. Removal follows that entry through a reorder and uses the same edit and
+  Undo as the selection bar. `Home::own_playlists` puts the playlists in order: added to
   last (`home::filled`), played last, pinned, then as the library has them.
   `ui/parts/glide.rs` lets rows and cards go to their new places when their order changes.
   `frosted.rs` gives the player bar frosted glass, and one blur more to a menu that is open for
@@ -690,6 +748,11 @@ Under `apps/featherplay/src/`, start with these modules.
   setting is changed; a place that someone has just given the lyrics is still saved. On
   Windows a start without a card takes the same way, as soon as Rune has found none. It counts
   as one loss and uses one of the three tries.
+- On Windows, Windows itself animates the main window as it opens and as it returns from the
+  tray (`windows/window/opening.rs`). It animates neither a cloaked window nor the second
+  show of one, and Rune shows its windows cloaked. So the cloak is lifted as the first show
+  begins, a maximised start is maximised while still hidden, and the tray brings the window
+  back minimised for one refresh before Rune restores it.
 - On Windows `appearance/live.rs` asks for the background and `renderer/switch.rs` gives it to
   the open window. The first Mica of a run makes that window see-through: its surface on the
   card is made anew with alpha, and the old picture stays until the first new one is drawn.
@@ -775,6 +838,35 @@ only the controller loop ever touches the player.
 
 ### 3. The resolver chain finds a stream URL
 
+With **Premium** selected and last known for the current identity, the native
+signed-in web player runs first. The first song of a run relies on the answer of
+the run before. If YouTube's own answer changes the quality before the first Play,
+that song is prepared again. One player answer supplies 774 (Opus), 141
+(AAC) or, if neither is available, ungated 251 (High Opus), in that order.
+A media 403 on 774 requests 141 once more as the account. A refusal of 141
+or 251 sends the song to the ordinary clients. A refused account 251 also
+rules out another account request for that song. A gated answer or failed
+Premium lookup goes to the High chain below. A rate limit stops there.
+The same answer can still supply AAC after the ordinary clients fail. The resolver
+remembers refused formats per song for 30 minutes or until the route or
+quality changes. These two format changes leave the usual expiry retries
+available and resume from the playhead or seek target.
+
+The controller saves the effective quality with anonymous streams. Signed
+streams stay in memory for the active identity only. The actual format stays
+with each song. Changing accounts or channels retires signed streams and
+supersedes pending lookups. A quality change drops all prepared tracks.
+The playing voice can finish. Sound path reads the loaded format and bitrate, including a
+fallback. Now playing uses the same reading in the title’s tooltip and
+accessible description. Premium prepares the queue and skips stream lookups
+for page and hover hints.
+
+Windows lets a sound device sleep after a few idle seconds, and the next play waits
+for it. `Action::WakeOutput` starts it early with three seconds of silence (`AWAKE`): when
+the window opens, and while paused when the pointer rests on a song or reaches Play. Each
+new pointing starts the three seconds over. It does nothing while the engine finds out
+whether a lost output was unplugged.
+
 `Effect::Resolve(id)` starts a resolve on tokio (`spawn_resolve` in
 `crates/controller/src/controller/streams.rs`). It calls `YtDlpResolver`
 (`crates/streams/src/ytdlp.rs`), whose order of steps is in `crates/streams/src/chain.rs`
@@ -783,10 +875,12 @@ only the controller loop ever touches the player.
 1. **The native step** (`crates/streams/src/native.rs`), one InnerTube request per client
    made from Rust. The clients are data (`crates/streams/src/native/clients.rs`: name,
    version, user agent, device fields, which timestamp, what ads mean), asked in
-   `clients::ORDER` while each is on: the visionOS client first (answers without ads before
-   the song, URLs without challenges), then a TV (`TVHTML5`, as yt-dlp's `tv_samsung`:
-   URLs that play to the end, mostly after ~5 s of ads, which a resolve ahead waits out
-   before the click), then the embedded player's client (`WEB_EMBEDDED_PLAYER`, SABR only
+   `clients::ORDER` while each is on. The visionOS client goes first. Only its bare
+   `UNPLAYABLE: This video is not available` answer, common for songs made for kids,
+   adds `IOS_PRODUCER` (client 92). It offers AAC 140 at both Standard and High. Both
+   clients give direct URLs without an ad gate. If neither plays, the TV client
+   (`TVHTML5`, as yt-dlp's `tv_samsung`) usually waits for ads before the song.
+   The embedded player comes last (`WEB_EMBEDDED_PLAYER`, SABR only
    since 2026-12-14, so off most of the time). The TV and embedded clients' URLs need
    YouTube's `n` and `sig` challenges solved. They're solved in QuickJS, a JavaScript engine built into
    the exe (`crates/streams/src/js.rs`), with yt-dlp's EJS solver scripts. Each new
@@ -806,6 +900,8 @@ only the controller loop ever touches the player.
    A player that keeps failing to download or preprocess transiently backs off for that
    player key for 5 minutes after three failures in a row (leaving visionOS, which needs
    no player, and yt-dlp unaffected), and resets on success or a route change.
+   A song blocked in this country or still being processed (`SONG_REFUSALS`) ends the
+   resolve here: yt-dlp gets the same answer.
    An age check from any client ends the step at once; a bot check from any client is its
    answer when none gives a stream. The step itself goes off for 5 minutes only after three
    embed pages in a row couldn't be fetched; what each client answers is that client's
@@ -840,13 +936,13 @@ asking with their own version and visitor. A refused check or a second such refu
 refusal of a URL from a visitor dropped already counts for nothing. A check of a gated URL
 is told to the health once, after its recheck. A client whose time off ends comes back on
 probation, and after a time off for refused URLs one refused check turns them off again for
-30 minutes. The signed-in account's client (`WEB_REMIX`) isn't tracked: it's the only route
-for the songs it's asked for. Each time a client goes off or a visitor is dropped,
+30 minutes. The signed-in account's client (`WEB_REMIX`) has no shared health record.
+Each time a client goes off or a visitor is dropped,
 `YtDlpResolver::health_epoch` goes up, and the controller drops the streams `usable` turns
 down (see above). `health.json` is read leniently (a bad entry is skipped, a file over 64 KiB
 ignored) and written as the other saves are, through a temporary file of its own.
 
-Every step asks without the account. A song refused for its age check ("Sign in to
+The ordinary chain starts anonymously. A song refused for its age check ("Sign in to
 confirm your age", "this content is age-restricted") is asked once more as the signed-in
 account, natively: the music web player's `player` request, made by the ytm crate's
 `YtMusic::stream_player` with the session's auth (the controller hands it to the resolver:
@@ -865,6 +961,32 @@ song the player waits on after 2, 8 and 30 s (`NETWORK_RETRIES` in `controller/s
 never keeps it as unavailable, and then stops on it (`FailKind::Network`). Rate limits
 from the native request, yt-dlp or the audio server stop immediately until Play.
 
+A final anonymous refusal at High or Standard gives the signed-in account one
+try per song and identity in the session (`Chain::last_try`). Only the player's
+request for the current or next song qualifies. It sends the song ID even with
+play history off, independently of reporting a play. Previews have no session
+for this step. Hints defer it (`ResolveError::Deferred`) until the player takes
+over. The chain records the attempt before sending it (`chain/turn.rs`), so two
+last tries for a song never run at once. A route past a bot check asks with the
+account directly and doesn't count here. A cancelled lookup, a dropped connection and a playable
+answer give the turn back. Only a refusal, a rate limit or an unreadable answer
+keeps it for the session. A song for
+Premium members gets here after the first client's answer, without yt-dlp. The
+request reads the status and body once, without the account reader's renewal
+retry. A refusal keeps the anonymous message. A login or age check on the
+account request is reported separately. A rate limit or unreadable answer is
+reported once. If the anonymous clients refuse again, their answer stands.
+Signing in clears earlier refusal marks so the queue can try those songs with
+the account.
+
+At Premium a queue hint can already have an account answer. When the ordinary
+clients also refuse a song, the hint uses that answer without waiting for the
+player. Only a final `Unavailable` enters the controller's five-minute cache.
+Next, Previous and automatic playback use it as well as preloads. Choosing a
+song or retrying it asks again. A guest follows the host and can still look
+for another copy. Network failures, rate limits and login checks stay out of
+this cache.
+
 After a network stop during playback, `controller/recovery.rs` waits up to two minutes
 for one system notice of Internet access (Windows NetworkInformation or NetworkManager
 on Linux). It drops the old route's streams and tries the same entry once at its saved
@@ -880,7 +1002,7 @@ yt-dlp and Deno (which yt-dlp needs) are downloaded on the first run. See
 [Helpers](#the-helpers-yt-dlp-and-deno).
 
 The answer is a `ResolvedStream` (`crates/streams/src/lib.rs`): the URL, the format (itag
-251 Opus/WebM or 140 AAC/MP4), its length, expiry and loudness. It returns to the
+774 or 251 Opus/WebM, 141 or 140 AAC/MP4, or 234 over HLS), its length, expiry and loudness. It returns to the
 controller as `Msg::Resolved`, and on to the player as `Input::Resolved`. A video with
 several audio tracks (its original voices and YouTube's dubs) has each format once per
 track; every step takes the original's (`AdaptiveFormat::track_rank` natively,
@@ -910,6 +1032,30 @@ the byte the refused request started at. Byte 0 means an expired URL or an ad ga
 yet. A later byte means a URL the server serves only so far (visionOS URLs from byte 262144,
 since 2026-12-14).
 
+A visionOS or `IOS_PRODUCER` answer can also supply a finite HLS master URL. It travels with the file
+through the stream cache and saved streams. Only a file refusal or the absence of a
+usable file opens the playlist. A refusal still retires the visitor, so a new resolve
+can ask for a fresh file. A refused preload is replaced with the playlist when available.
+
+The decoder thread (`voice/song.rs`) keeps feeding the same voice from the file while
+`voice/hls.rs` fetches the original audio track in group 234 and the piece at the
+decoder's position. Playlist durations locate the piece and its ID3 clock locates the
+samples. Symphonia reads the packed AAC. A rate change is converted to the voice's
+original rate before the ring. Near the join the decoder looks for the last 20 ms of
+the file within 100 ms of the clock to correct for encoder delay. If the overlap is
+silent or ambiguous it trusts the clock. Unlike an MP4 file, packed AAC has no edit
+list. At a clear onset the decoder can recognize one quiet packet of encoder delay.
+The playlist end trims at most the padding in the last packet. The next compressed
+piece loads while this one plays.
+Seeking discards that request. The usual speed, mixer and output paths stay in use.
+Live fragments and HLS share the restricted HTTP client, response limits and
+cancellation. Tail and silence scans need a complete file and do not run on a playlist.
+
+Sound path switches to 234 only after the playlist decoder has audio. A dropped
+playlist request leaves the buffered file playing to the gap, then reports a
+connection error. Without a playlist, or when both requests are refused, the
+usual refusal handling applies.
+
 - A preloaded voice, which doesn't play and so may never reach the gap, is dropped, and
   `PreloadRefused` is told at once, as for a prefetched start refused. The player's preload
   of it goes and the song is resolved again; refused again soon after, it's resolved only
@@ -917,7 +1063,8 @@ since 2026-12-14).
 - The current track plays on to the gap. `RefusedAhead` comes first, and the controller
   resolves the song again meanwhile. `Refused` comes once the decoder reaches the gap (its
   ring plays out after). The player then loads the new stream at the playhead, which the
-  engine keeps at a refused seek's position; a voice not sounding yet doesn't move it.
+  engine keeps at a refused seek's position. If the song was heard and recovery fails,
+  Play retries the same song at that position.
 
 The controller tells the resolver (`YtDlpResolver::refused`) once per URL. A refusal that
 comes after a skip counts for the track it belonged to and leaves the new one alone.
@@ -928,7 +1075,7 @@ comes after a skip counts for the track it belonged to and leaves the new one al
 download ends. AAC in MP4 uses symphonia. Opus in WebM uses the vendored `opus-decoder`
 behind symphonia's decoder trait (`crates/audio/src/opus.rs`). The decoder thread stays
 about 1.5 s ahead of playback and does all the blocking work, so the audio callback never
-waits on the network. Each track gives exactly its own samples: the codec's delay at the
+waits on the network. For files the decoder trims both ends: the codec's delay at the
 start and the encoder's padding at the end are dropped (an MP4's edit list; a WebM's
 pre-skip and its last block's `DiscardPadding`), so songs that join in the album join here.
 
@@ -983,6 +1130,15 @@ In order, from the decoded samples to the device:
 
 Settings reach the audio thread as atomics. Nothing on that thread waits for a lock (a
 gapless join only tries one), allocates or does I/O.
+
+**Automatic crossfades.** When a song fades straight into a ready preload, the engine
+checks the buffered opening in 10 ms blocks with the Skip silence detector, using a
+lower threshold (−80 dBFS) to protect quiet introductions. It keeps
+100 ms before the first block with sound and enough audio for startup. Only the first
+read of the fade can pass that silence. The ring stays intact until then, and the
+source clock and `AudioEvent::Skipped` follow the same path as a decoder skip.
+Skip silence takes precedence. Manual skips already sent `FadeOut`, so there is no
+current voice to fade from. Episodes and gapless joins keep their openings too.
 
 **Gapless joins.** Once the album's next song is preloaded, the player names it
 (`Effect::JoinNext`, `AudioEngine::join_next`). When the current voice runs out, its
@@ -1202,6 +1358,9 @@ featherplay (app) ─┬─ controller ─┬─ lastfm ────── proxy
 ```
 
 The vendored crates are
+`vendor/ytmapi-rs` (its reqwest dependency no longer enables HTTP/2, so every reqwest
+client uses HTTP/1.1 and the player leaves out h2, and filtered searches keep result
+shelves alongside a spelling suggestion),
 `vendor/opus-decoder` (rustfft in place of a naive DFT, a table for its pulses, no logging),
 `vendor/symphonia-core` (its FFT tables built on first use, not stored in the binary, and
 memory for a packet that follows the bytes the stream really has),
@@ -1280,7 +1439,7 @@ drawing choice and the merged folders each on its own, and names those it couldn
 | `{state}/logs/` | One log per run, named by its start (`featherplay-2026-12-18_18-09-42.log`), the last 5 runs kept; a run's file trims itself at 2 MiB to its first 256 KiB and newest 1 MiB; crash files | `crates/controller/src/diagnostics/logfile.rs`, `crates/controller/src/diagnostics/crash.rs` |
 | `{cache}/covers/` | Cover art, an LRU disk cache. Each file carries its length and a checksum (`write_sealed`). For a bad seal or undecodable image, the reader checks that the file is unchanged, removes just that entry and allows one replacement download per run, shared by both crops. It remembers up to 256 such filenames and leaves further damaged files alone. Ordinary network failures log the host and reason and retry after 3 seconds, then less often (`RETRY` in `art.rs`). The allowed addresses in `art/load/url.rs` include the rooms' picture hosts, account photos, mixes, radios, generated lists and Recaps. One redirect to an allowed address is followed. Both crops limit the source to 8 MiB, 8192 pixels per side, 4096² pixels overall and 32 MiB of decoded output before resizing. | `apps/featherplay/src/art/load/live.rs`, `art/load/live/cache.rs`, `art/load.rs` |
 | `{cache}/library/` | The catalog revokes the old login's cache access before replacement. Unsaved logins keep library results in memory. Each saved identity has its own lists (`liked.json`, `songs.json`, `playlists.json`, `albums.json`, `podcasts.json` and `subscriptions.json`, which falls back to the old `artists.json`). It also has Home's feed (`home.json`), visits and plays (`recent.json`, `played.json`), hidden and pinned shortcuts (`hidden.json`, `pinned.json`), what was removed from the sidebar's Recent (`dismissed.json`), artist page IDs (`artist-pages.json`), the last five Quick search picks (`picked.json`), playlists last added to (`filled.json`) and counts for Liked songs (`liked-counts.json`). Only lists that can't be fetched again are forced to disk (`LibraryList::only_here`). | `crates/store/src/library_cache.rs`, `crates/controller/src/catalog.rs` |
-| `{cache}/streams.json` | Resolved streams kept for the next start. Periodic writes coalesce for 5 minutes (`Streams::take_due`), while client-health sweeps and quit flush immediately. Not forced to the disk: damaged by a power loss, it reads as none and the songs are resolved again | `crates/controller/src/controller/streams.rs`, `crates/controller/src/controller/streams/saved.rs` |
+| `{cache}/streams.json` | Anonymous streams kept for the next start. Older files without an anonymous-only marker supply refusal records alone. Periodic writes coalesce for 5 minutes (`Streams::take_due`), while client-health sweeps and quit flush immediately. A file damaged by a power loss reads as empty and the songs are resolved again | `crates/controller/src/controller/streams.rs`, `crates/controller/src/controller/streams/saved.rs` |
 | `{cache}/silences.json` | Silences found by skip silence. Not forced to the disk either: they are found again | `crates/store/src/silence_cache.rs` |
 | `{cache}/client-version.txt` | The client version of the last session | `crates/store/src/session.rs` |
 | `{cache}/sidecars/` | yt-dlp and Deno, and `yt-dlp.version.json`: the version yt-dlp said, with the hash of the file that said it, so it is only started to ask once per file (`FEATHERPLAY_SIDECARS_DIR` overrides this in every build, release builds included) | `crates/streams/src/sidecars.rs` |

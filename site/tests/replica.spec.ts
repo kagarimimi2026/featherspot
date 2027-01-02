@@ -69,6 +69,13 @@ test("Home's first row: the card beside the Shortcuts, no label on its art, and 
   // The three songs after this one, and how many there are.
   await expect(r.locator("[data-band-rows] .t")).toHaveText(songs.slice(1, 4).map((s) => s.title));
   await expect(r.locator("[data-band-all]")).toHaveText(`Show all ${songs.length - 1}`);
+  // Both in one frame: the page can still be moving between two reads.
+  const apart = () =>
+    r.locator(".band").evaluate((el) => {
+      const top = (part: string) => el.querySelector(part)!.getBoundingClientRect().top;
+      return Math.abs(top("[data-band-all]") - top(".band-from"));
+    });
+  await expect.poll(apart).toBeLessThan(0.5);
   // Every shortcut shows: Liked songs, the playlists and an album (then the app's hint to pin).
   await expect(r.locator(".shortcuts > li:not(.sc-pin):visible")).toHaveCount(1 + set.playlists.length + 1);
   // Playing: the same button pauses.
@@ -383,7 +390,7 @@ test("Tab reaches every control in the replica and leaves it", async ({ page }) 
   await wake(page);
   const r = replica(page);
   const controls = await r.evaluate((root) =>
-    [...root.querySelectorAll<HTMLElement>("button, a[href], input, [tabindex]")]
+    [...root.querySelectorAll<HTMLElement>("button, summary, a[href], input, [tabindex]")]
       .filter((el) => el.tabIndex >= 0 && el.offsetParent !== null && el.checkVisibility() && !el.closest("[inert]"))
       .map((el) => el.dataset.testKey ?? (el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName)),
   );

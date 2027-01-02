@@ -2,7 +2,9 @@
 use rune::{El, Key, Live, PointerPress, ScrollSource, Tx, col, el, row, text};
 
 use super::layer::{Layer, Set};
-use super::place::{Block, Kind, Place, Rows};
+use super::place::{Block, Kind, Place};
+
+mod annotation;
 use super::{Body, Host, Inks, Page, key, song, viewport, word};
 use crate::lyrics::Act;
 use crate::ui::look::Look;
@@ -29,6 +31,24 @@ struct Bind {
 }
 
 impl Bind {
+    fn unsharp(
+        self,
+        mut line: El,
+        letters: &El,
+        blur: [f32; 2],
+        inks: &Inks,
+        focus: &[Live<f32>; 3],
+    ) -> El {
+        for (n, ink) in [inks.soft, inks.softer].into_iter().enumerate() {
+            let strength = &focus[n + 1];
+            if !self.fixed || strength.get() > 0. {
+                let copy = word::soft(letters.clone(), 2. * blur[n], ink);
+                line = line.child(self.opacity(copy.absolute(0., 0.), strength));
+            }
+        }
+        line
+    }
+
     fn opacity(self, el: El, live: &Live<f32>) -> El {
         if self.fixed {
             el.opacity(live.get())
@@ -228,20 +248,22 @@ impl Page {
         let block = &set.layout.blocks[n];
         let lives = &set.lives[n];
         let width = set.place.inner();
-        let right = verse.script == song::Script::Right;
+        let rtl = verse.script == song::Script::Right;
+        let right = rtl || verse.answer;
         let on = layer.lit.lines.contains(&i);
         let sung = on || set.runs.iter().any(|run| run.line == i);
         let bind = Bind {
             fixed: self.still && !sung,
         };
-        let middle = set.place.middle;
-        let mut group = el()
-            .size(width, block.h)
-            .origin(
-                if middle { 0.5 } else { f32::from(right) },
-                block.pivot() / block.h,
-            )
-            .live_scale(&lives.scale);
+        let middle = set.place.middle && !verse.answer;
+        let group = || {
+            el().size(width, block.h)
+                .origin(
+                    if middle { 0.5 } else { f32::from(right) },
+                    block.pivot() / block.h,
+                )
+                .live_scale(&lives.scale)
+        };
         // One row in all its strengths: sharp, and twice out of focus.
         let left = |wide: f32, right: bool| match (middle, right) {
             (true, _) => (width - wide) / 2.,
@@ -250,23 +272,20 @@ impl Page {
         };
         let glows = words.timed && self.effects && !self.reduced;
         let blurs = glows && set.place.blur != [0.; 2];
-        let unsharp = |mut line: El, letters: &El, alpha: f32| {
-            if blurs {
-                for (n, ink) in [inks.soft, inks.softer].into_iter().enumerate() {
-                    let copy =
-                        word::soft(letters.clone(), 2. * set.place.blur[n], ink.alpha(alpha));
-                    let copy = copy.absolute(0., 0.);
-                    line = line.child(bind.opacity(copy, &lives.focus[n + 1]));
-                }
-            }
-            line
-        };
         let rows = &block.words;
         let style = song::face(rows.size, words.timed, verse.script);
+        let mut halos = Vec::new();
+        let mut original = if block.rolling {
+            el().absolute(0., -rows.y)
+                .size(width, rows.end())
+                .live_offset(&lives.roll[0])
+        } else {
+            group()
+        };
         for (r, range) in rows.list.iter().enumerate() {
             let value = &verse.words.text[range.clone()];
             let size = [rows.wide[r], rows.height];
-            let letters = word::row(value, style, size, right).a11y_hidden();
+            let letters = word::row(value, style, size, rtl).a11y_hidden();
             let own = bind.color(letters.clone().color(inks.softer), &lives.ink[r]);
             let own = bind.opacity(own, &lives.focus[0]);
             let own = if words.timed {
@@ -282,18 +301,30 @@ impl Page {
             }
             let run = set.runs.iter().find(|x| x.line == i && x.row == r);
             if glows && let Some((run, halo)) = run.zip(inks.halo) {
-                line = line.child(run.halo(letters.clone(), rows.height, halo));
+                let light = run.halo(letters.clone(), rows.height, halo);
+                if block.rolling {
+                    // Only the letters pass through the one-row window.
+                    let y = rows.y + rows.height * r as f32;
+                    let spill = el()
+                        .absolute(left(size[0], right), y)
+                        .size(size[0], size[1]);
+                    halos.push(spill.live_offset(&lives.roll[0]).child(light));
+                } else {
+                    line = line.child(light);
+                }
             }
-            line = unsharp(line, &letters, 1.);
-            if let Some(run) = run {
+            if blurs {
+                line = bind.unsharp(line, &letters, set.place.blur, inks, &lives.focus);
+            }
+            if let Some(run) = run.filter(|_| !verse.parts.is_empty()) {
                 line = run.paint(line, own, letters, rows.height, [inks.voice, inks.ahead]);
             } else {
                 line = line.child(word::own(
                     own,
                     rows.size,
                     size,
-                    right,
-                    (!bind.fixed).then_some(&lives.rest[r]),
+                    rtl,
+                    (!bind.fixed && !verse.parts.is_empty()).then_some(&lives.rest[r]),
                 ));
                 if on && words.timed && crate::ui::look::underline_lyrics(inks.voice, inks.ahead) {
                     line = line.child(word::under(size[0], size[1], inks.voice));
@@ -301,66 +332,35 @@ impl Page {
             }
             // The outgoing row and its replacement must share the pivot
             // even when one wraps across more lines than the other.
-            group = layer.wording.draw(group, line, (i, r), self.reduced);
+            original = layer.wording.draw(original, line, (i, r), self.reduced);
         }
+        let mut group = if block.rolling {
+            group().children(halos).child(
+                el().absolute(0., rows.y)
+                    .size(width, rows.height)
+                    .clip_y()
+                    .child(original),
+            )
+        } else {
+            original
+        };
         let leaving = self
             .removing
             .as_ref()
             .and_then(|out| out.from.get(i))
             .copied()
             .unwrap_or_default();
-        let added =
-            |rows: &Option<Rows>,
-             flow: &Option<song::Flow>,
-             face: fn(f32) -> rune::TextStyle,
-             alpha: f32,
-             (live, there, going): (&Live<rune::Color>, &Live<f32>, bool)| {
-                let (Some(rows), Some(flow)) = (rows, flow) else {
-                    return Vec::new();
-                };
-                let rtl = song::Script::of(&flow.text) == song::Script::Right;
-                let row = |(r, range): (usize, &std::ops::Range<usize>)| {
-                    let size = [rows.wide[r], rows.height];
-                    let letters = word::row(&flow.text[range.clone()], face(rows.size), size, rtl);
-                    let letters = letters.a11y_hidden();
-                    let line = el()
-                        .absolute(left(size[0], right), rows.y + rows.height * r as f32)
-                        .size(size[0], size[1]);
-                    let own = bind.color(letters.clone().color(inks.softer), live);
-                    let line =
-                        unsharp(line, &letters, alpha).child(bind.opacity(own, &lives.focus[0]));
-                    if going || there.get() < 1. {
-                        line.live_opacity(there)
-                    } else {
-                        line
-                    }
-                };
-                rows.list.iter().enumerate().map(row).collect()
-            };
-        let ([first, second], [latin, other]) = (&lives.second, &lives.added);
-        let latin = (first, latin, leaving[0].is_some());
-        let other = (second, other, leaving[1].is_some());
-        let latin = added(
-            &block.romanized,
-            &verse.romanized,
-            song::romanized,
-            1.,
-            latin,
-        );
-        let other = added(
-            &block.translated,
-            &verse.translated,
-            song::translated,
-            0.86,
-            other,
-        );
-        group = group.children(latin);
-        for row in other {
-            group = group.child(match &lives.meaning {
-                Some((_, at)) => bind.offset(row, at),
-                None => row,
-            });
-        }
+        let extras = annotation::RowsUnder {
+            set,
+            n,
+            i,
+            verse,
+            bind,
+            inks,
+            timed: words.timed,
+            right,
+        };
+        group = extras.draw(group, leaving.map(|out| out.is_some()));
         let mut shown = super::layer::added(&layer.body, block);
         for (row, going) in shown.iter_mut().zip(leaving) {
             if going.is_some() {
@@ -371,6 +371,19 @@ impl Page {
         if !words.timed {
             return el().role("text").label(label).child(group);
         }
+        self.line_target(look, host, layer, set, i, &label)
+            .child(group)
+    }
+
+    fn line_target<S: 'static>(
+        &self,
+        look: &Look,
+        host: Host<S>,
+        layer: &Layer,
+        set: &Set,
+        i: usize,
+        label: &str,
+    ) -> El {
         // Tab reaches one line, the arrows the others.
         let stop = self.stop.or(layer.lit.lead).unwrap_or(0);
         let shown = |i| {
@@ -386,7 +399,7 @@ impl Page {
             });
         let stop = if shown(stop) { Some(stop) } else { first };
         let line = self
-            .target(look, host, Kind::Line(i), &label)
+            .target(look, host, Kind::Line(i), label)
             .tab_index(if stop == Some(i) { 0 } else { -1 })
             .hover_group()
             .on_secondary_press(move |s: &mut S, at: PointerPress, _: &mut Tx| {
@@ -394,8 +407,7 @@ impl Page {
                     (host.menu)(s, asked);
                 }
             });
-        let line = line.child(group);
-        if on {
+        if layer.lit.lines.contains(&i) {
             line.current(rune::Current::True)
         } else {
             line

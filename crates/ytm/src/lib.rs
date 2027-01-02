@@ -13,7 +13,15 @@ pub mod api;
 pub mod comments;
 pub mod convert;
 
-pub use api::YtMusic;
+pub use api::{PlaylistChange, YtMusic};
+
+/// From the editor on a freshly read playlist, never a library card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaylistDetails {
+    pub summary: PlaylistSummary,
+    pub description: String,
+    pub privacy: Option<PlaylistPrivacy>,
+}
 
 /// Result for a pasted video link. An archive that plays is a regular track.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +59,7 @@ pub enum SearchFilter {
 /// All keeps the service's top card and separate song and video groups.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SearchResults {
+    pub spelling: Option<String>,
     #[serde(default)]
     pub podcasts: Vec<PlaylistSummary>,
     #[serde(default)]
@@ -607,6 +616,8 @@ pub struct AccountIdentity {
     pub handle: Option<String>,
     pub byline: Option<String>,
     pub has_channel: bool,
+    /// None when the switcher couldn't establish Music Premium either way.
+    pub premium: Option<bool>,
     pub photo: Option<String>,
     pub account: Option<String>,
     /// The identity requests act as (the requested one when listed, else the session's own).

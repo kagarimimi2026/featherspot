@@ -12,6 +12,8 @@ use crate::ui::{
 
 const STRIP: &str = "radio-strip";
 const FADE: f32 = 44.;
+/// What an arrow takes of the strip. The choices are gone before it.
+const ARROW: f32 = TAB - 10.;
 
 fn choose(s: &mut State, station: u64, choice: usize) {
     s.queue.tuning_retry = None;
@@ -129,36 +131,43 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
             tabs::filter(&look, button, &c.label, selected, still)
         });
     let group = slots.row(filters, "tune", None, None, still, chips);
-    let strip = crate::ui::clip_fade(
+    let strip = row()
+        .key(STRIP)
+        .size(span, TAB)
+        .scroll_x()
+        .scroll_margin(FADE)
+        .on_mount(move |_: &mut State, tx| {
+            if at > 0. {
+                tx.scroll_to_instant(STRIP, at, 0.);
+            }
+            tx.live_only();
+        })
+        .on_scroll_offset_state(move |s: &mut State, pos, tx| {
+            let old = std::mem::replace(&mut s.queue.tune_offset, pos.offset[0]);
+            if edges(old, end) == edges(pos.offset[0], end) {
+                tx.live_only();
+            }
+        })
+        .child(group)
+        .child(crate::ui::parts::reveal_on_width(
+            STRIP,
+            span,
+            Some(format!("tune-{}", tuning.selected)),
+        ));
+    let [before, after] = [left, right].map(|more| if more { ARROW } else { 0. });
+    let [fade_in, fade_out] = [left, right].map(|more| if more { FADE - ARROW } else { 0. });
+    let window = crate::ui::clip_fade(
         row()
-            .key(STRIP)
-            .size(span, TAB)
-            .scroll_x()
-            .scroll_margin(FADE),
-        if left { FADE } else { 0. },
+            .key("radio-window")
+            .absolute(ROW_REACH + before, 0.)
+            .size(span - before - after, TAB),
+        fade_in,
         0.,
-        if right { FADE } else { 0. },
+        fade_out,
         0.,
     )
-    .on_mount(move |_: &mut State, tx| {
-        if at > 0. {
-            tx.scroll_to_instant(STRIP, at, 0.);
-        }
-        tx.live_only();
-    })
-    .on_scroll_offset_state(move |s: &mut State, pos, tx| {
-        let old = std::mem::replace(&mut s.queue.tune_offset, pos.offset[0]);
-        if edges(old, end) == edges(pos.offset[0], end) {
-            tx.live_only();
-        }
-    })
-    .child(group)
-    .child(crate::ui::parts::reveal_on_width(
-        STRIP,
-        span,
-        Some(format!("tune-{}", tuning.selected)),
-    ));
-    let mut line = row().w_full().h(TAB).px(ROW_REACH).child(strip);
+    .child(strip.absolute(-before, 0.));
+    let mut line = row().w_full().h(TAB).child(window);
     for (show, dir, key, label, icon, x) in [
         (
             left,
@@ -166,7 +175,7 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
             "tune-left",
             "Scroll left",
             Glyph::Left,
-            ROW_REACH - 10.,
+            ROW_REACH + ARROW - TAB,
         ),
         (
             right,
@@ -174,7 +183,7 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
             "tune-right",
             "Scroll right",
             Glyph::Right,
-            width - ROW_REACH - TAB + 10.,
+            width - ROW_REACH - ARROW,
         ),
     ] {
         if show {
@@ -186,7 +195,6 @@ fn choices(s: &State, width: f32) -> Option<(El, f32)> {
                 icon,
                 button::On::Never,
             )
-            .fill(look.raised.alpha(1.))
             .absolute(x, 0.)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 let to = (s.queue.tune_offset + dir * (span - 2. * FADE)).clamp(0., end);

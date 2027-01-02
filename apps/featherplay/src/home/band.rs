@@ -13,6 +13,7 @@ use rune::{Color, El, col, el, row};
 use super::{origin, shelves, shortcuts};
 use crate::ui::light::Band;
 use crate::ui::look::laid;
+use crate::ui::parts::cover;
 use crate::ui::parts::pop::Aimed as _;
 use crate::ui::tokens::{radius, space};
 use crate::ui::{
@@ -55,7 +56,8 @@ pub(super) fn awaits(s: &State) -> bool {
 
 pub(super) fn top(s: &State, width: f32, under: f32) -> Option<El> {
     let beside = width >= 1056. && shortcuts::visible(s);
-    let queue = s.current().is_some() && !s.queue_visible();
+    // Ask for Home's own: it is still seen while Now playing opens with its queue.
+    let queue = s.current().is_some() && !s.queue_visible_on(false);
     let card = if beside {
         (width * 0.62)
             .round()
@@ -378,27 +380,16 @@ fn hero(s: &State, width: f32, narrowest: f32, queue: bool) -> Option<El> {
             }
         }));
         if !t.hover_held {
-            area = motion::row(area.hover(t.overlay(0.051, 0.039)).hover_group_pointer());
+            area = motion::row(area.hover(t.overlay(0.051, 0.039)).hover_group());
         }
         card = card.child(
-            area.press_group()
-                .child(image.radius(0.))
-                .child(crate::ui::parts::cover::pressed(&s.look, (cover, size), 0.))
-                .child(
-                    row()
-                        .absolute(0., 0.)
-                        .size(cover, size)
-                        .center()
+            area.press_group().child(image.radius(0.)).child(
+                cover::veil((cover, size), 0., false).center().child(
+                    cover::disc(row(), 40.)
                         .group_opacity(0., 1.)
-                        .child(
-                            row()
-                                .size(40., 40.)
-                                .radius(20.)
-                                .center()
-                                .fill(Color::BLACK.alpha(0.65))
-                                .child(Icon::Up.element(20., Color::WHITE)),
-                        ),
+                        .child(Icon::Up.element(20., Color::WHITE)),
                 ),
+            ),
         );
     } else if let Some((i, item)) = pick {
         let generation = s.home.generation;
@@ -474,7 +465,7 @@ fn hero(s: &State, width: f32, narrowest: f32, queue: bool) -> Option<El> {
             .absolute(x, y)
             .w(room)
             .gap(gap)
-            .child(head)
+            .child(col().h(CAPTION).justify_center().child(head))
             .child(title.key("home-title").w_full())
             .child(credits);
         let count = queue::own(player).count();
@@ -638,14 +629,7 @@ fn hero(s: &State, width: f32, narrowest: f32, queue: bool) -> Option<El> {
         card = card.child(
             upcoming(s, rail, secondary, size)
                 .key("home-upcoming")
-                .absolute(
-                    at - space::ROW_REACH,
-                    if size >= 250. {
-                        28.
-                    } else {
-                        (size - 176.) * 0.5
-                    },
-                ),
+                .absolute(at - space::ROW_REACH, y),
         );
     }
     let card = card.child(outline((width, size), edge));
@@ -1155,11 +1139,14 @@ fn actions(s: &State, song: Option<&Track>, pick: Option<(usize, &HomeItem)>, ro
             Icon::More.element(20., t.text),
             true,
         )
-        .on_press(menus::opener::button(move |s: &mut State| {
-            if let Some((track, source)) = resolve(s) {
-                s.open_track_menu(track, source);
-            }
-        }));
+        .on_press(menus::opener::button(
+            "home-now-more",
+            move |s: &mut State| {
+                if let Some((track, source)) = resolve(s) {
+                    s.open_track_menu(track, source);
+                }
+            },
+        ));
         return buttons.child(radio).child(more);
     }
     let liked = menus::rating(s, track) == LikeStatus::Like;
@@ -1243,7 +1230,7 @@ fn upcoming(s: &State, width: f32, secondary: Color, size: f32) -> El {
     let t = &s.theme;
     let count: usize = 3;
     let queued = s.player.as_ref().map_or(0, |p| p.upcoming.len());
-    let mut header = row().h(20.).px(space::ROW_REACH).center_y().child(
+    let mut header = row().h(CAPTION).px(space::ROW_REACH).center_y().child(
         // The line is 20 high, and what can be pressed in it 24.
         hit(t, "home-next", &s.tr("Up next"))
             .grow(1.)
@@ -1467,7 +1454,14 @@ fn starting_and_stopping_keep_the_home_cover_and_shortcuts_in_place() {
             }
         }
         if w >= 1040. {
-            assert!(rt.presented("home-upcoming").is_some(), "{w}: preview");
+            let all = rt.elements();
+            let caption = |path: &str| {
+                let text = all
+                    .iter()
+                    .find(|e| e.path.contains(path) && e.text.is_some());
+                text.unwrap().rect[1]
+            };
+            assert_eq!(caption("/home-song/"), caption("/home-next/"), "{w}");
             let height = rt.presented("home-now").unwrap().0[3];
             for _ in 0..2 {
                 rt.update(|s, _| s.toggle_queue());

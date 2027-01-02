@@ -112,6 +112,7 @@ pub(crate) struct State {
     palette: ui::motion::Palette,
     pub browse: Box<browse::Browse>,
     pub home: Box<home::Home>,
+    pub page_retry: Option<Box<browse::recovery::Recovery>>,
     pub search: search::Search,
     pub queue: queue::Queue,
     pub playing: crate::playing::Playing,
@@ -138,7 +139,7 @@ pub(crate) struct State {
     pub account: account::Account,
     pub preferences: Box<preferences::Preferences>,
     pub recovery: preferences::recovery::Recovery,
-    pub menus: menus::Menus,
+    pub menus: Box<menus::Menus>,
     pub presses: crate::ui::parts::pop::Presses,
     pub held: crate::ui::parts::menu::Held,
     /// The button that a press gave the focus, if it is one that only shows with the pointer.
@@ -201,6 +202,8 @@ pub(crate) struct State {
     #[cfg(feature = "probe")]
     pub gallery: Option<Box<crate::probe::gallery::Gallery>>,
     origin: Arc<Source>,
+    /// Whose pages these are (`Catalog::login`).
+    login: u64,
     language: i18n::Language,
     history: Vec<browse::Visit>,
     forward: Vec<browse::Visit>,
@@ -258,6 +261,7 @@ impl State {
             post,
             inbox,
             sampled: Instant::now(),
+            login: 0,
             history: Vec::new(),
             forward: Vec::new(),
             initialized: false,
@@ -295,6 +299,7 @@ impl State {
             gallery: None,
             browse: Default::default(),
             home: Default::default(),
+            page_retry: None,
             search: Default::default(),
             queue: Default::default(),
             playing: Default::default(),
@@ -731,10 +736,12 @@ impl State {
     }
 
     pub fn queue_visible(&self) -> bool {
-        if let Some(open) = self.compact_queue.get() {
-            return open;
-        }
-        self.queue_open_on(self.page.is_stage())
+        self.queue_visible_on(self.page.is_stage())
+    }
+
+    pub(crate) fn queue_visible_on(&self, stage: bool) -> bool {
+        let open = self.queue_open_on(stage);
+        self.compact_queue.get().unwrap_or(open)
     }
 
     /// Whether a wide window has it open, on the song's page or on the others.
@@ -1132,6 +1139,7 @@ impl State {
         // No poll may have run since the window went out of sight.
         self.notice_hidden(tx);
         if self.hidden {
+            browse::recovery::poll(self);
             // Before the covers go too, so that the later line shows the difference.
             #[cfg(not(feature = "probe"))]
             crate::unseen::say(self, "graphics given back");
@@ -1244,25 +1252,32 @@ impl State {
         if account::hold(self, &event) {
             return;
         }
-        // Re-entering the library dismisses its sheets. Keep an open discussion
+        // Re-entering the library dismisses its sheets. Keep Up next and its comments
         // through a lost connection and the account's reply to Try again.
-        let keep_comments = self.queue_sheet_open()
-            && queue::comments::visible(self)
-            && (matches!(event, UiEvent::Unreachable)
-                || matches!(event, UiEvent::Account { signed_in: true })
-                    && matches!(&*self.origin, Source::Unreachable));
+        let connection = browse::recovery::connection(self, &event);
+        let keep_queue = connection && self.queue_sheet_open();
         let account_changed = matches!(
             event,
             UiEvent::Account { .. }
                 | UiEvent::Unreachable
                 | UiEvent::Identity(_)
                 | UiEvent::AskIdentity
-        );
+        ) && !browse::recovery::still_lost(self, &event);
+        let enters = account_changed && !matches!(event, UiEvent::AskIdentity);
         if let UiEvent::Account { signed_in } = &event {
             self.signed_in = *signed_in;
         }
+        let mut kept = None;
         if account_changed {
+            let open = connection.then(|| {
+                let way = [&mut self.history, &mut self.forward].map(std::mem::take);
+                (way, browse::Visit::capture(self))
+            });
             self.reset_account();
+            // Asked after `reset_account` took the source: it can change at any moment.
+            let login = self.transport.catalog.login();
+            let before = std::mem::replace(&mut self.login, login);
+            kept = open.filter(|_| before == login);
             match (&event, self.origin.as_ref()) {
                 (UiEvent::Identity(identity), _) => {
                     self.settings.identity = (!identity.is_default()).then(|| identity.key())
@@ -1291,7 +1306,17 @@ impl State {
             other => other,
         };
         self.deliver(event);
-        if keep_comments && !self.queue_visible() {
+        if enters {
+            if let Some(([history, forward], open)) = kept {
+                (self.history, self.forward) = (history, forward);
+                self.page = open.page;
+                self.revisit(open);
+            } else {
+                self.enter(self.page);
+            }
+            stats::warm(self);
+        }
+        if keep_queue && !self.queue_visible() {
             self.toggle_queue();
         }
     }
@@ -1360,10 +1385,6 @@ impl State {
                 browse::podcasts::next_page(self);
                 crate::playing::follow(self);
                 self.sync_panels();
-            }
-            UiEvent::Account { .. } | UiEvent::Identity(_) | UiEvent::Unreachable => {
-                self.enter(self.page);
-                stats::warm(self);
             }
             UiEvent::AskIdentity => self.navigate(Page::Account),
             UiEvent::Played {
@@ -1583,6 +1604,7 @@ impl State {
             dirty |= crate::appearance::poll(self, tx);
         }
         dirty |= self.notice_hidden(tx);
+        dirty |= browse::recovery::poll(self);
         let hidden = self.hidden;
         #[cfg(not(feature = "probe"))]
         crate::unseen::poll(self, tx);

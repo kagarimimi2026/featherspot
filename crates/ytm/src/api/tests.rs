@@ -494,6 +494,46 @@ async fn automatic_playlists_require_the_account_on_every_page() {
     );
 }
 
+#[test]
+fn a_playlist_edit_sends_each_change_only_once() {
+    use serde_json::json;
+    let id = PlaylistId("VLPLmine".into());
+    let name = json!({"action": "ACTION_SET_PLAYLIST_NAME", "playlistName": "Piano"});
+    let desc = json!({"action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": "1\n2"});
+    let clear = json!({"action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": ""});
+    assert!(PlaylistChange::default().query(&id).is_none());
+    for (title, text, actions) in [
+        (Some("Piano"), None, json!([name])),
+        (None, Some(""), json!([clear])),
+        (None, Some("1\n2"), json!([desc])),
+        (Some("Piano"), Some("1\n2"), json!([name, desc])),
+    ] {
+        let change = PlaylistChange {
+            title: title.map(String::from),
+            description: text.map(String::from),
+        };
+        let query = change.query(&id).unwrap();
+        let post = Post::of(&query);
+        assert_eq!(post.path(), "browse/edit_playlist");
+        assert_eq!(
+            serde_json::Value::Object(post.header()),
+            json!({"playlistId":"PLmine","actions":actions})
+        );
+    }
+
+    let query = EditPlaylistQuery::new_privacy_status(
+        PlaylistID::from_raw("PLmine"),
+        PrivacyStatus::Private,
+    );
+    assert_eq!(
+        serde_json::Value::Object(Post::of(&query).header()),
+        serde_json::json!({
+            "playlistId": "PLmine",
+            "actions": [{"action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": "PRIVATE"}]
+        })
+    );
+}
+
 /// A move goes as the web player sends a dragged song: `ACTION_MOVE_VIDEO_BEFORE` with the
 /// entry and the one it now comes before, or no successor for the end of the list; several
 /// moves are that many actions, in order, in one request, to the bare playlist id.
@@ -716,6 +756,25 @@ fn renewal_page() -> (String, std::thread::JoinHandle<String>) {
 
 const REFUSED: &str = r#"{"error":{"code":403}}"#;
 const LOGGED_OUT: &str = r#"{"responseContext":{"serviceTrackingParams":[{"params":[{"key":"logged_in","value":"0"}]}]}}"#;
+
+#[tokio::test]
+async fn a_denied_player_request_is_not_replayed() {
+    let api = YtMusic::resume("SAPISID=a", &Identity::default(), "1.2").unwrap();
+    for (status, body, limited) in [
+        (403, "", false),
+        (200, REFUSED, false),
+        (200, LOGGED_OUT, false),
+        (429, "", true),
+        (200, r#"{"error":{"code":429}}"#, true),
+    ] {
+        let (url, served) = serve_once(reply(body).replacen("200", &status.to_string(), 1));
+        let error = api.stream_player_at(&url, "song", 123).await.unwrap_err();
+        let request = served.join().unwrap();
+        assert!(request.starts_with("post ") && request.contains("cookie: sapisid=a"));
+        assert!(error.refused() && !error.unanswered(), "{error}");
+        assert_eq!(error.too_many(), limited);
+    }
+}
 
 #[tokio::test]
 async fn a_refused_read_retries_with_the_renewed_header_and_saves_it_once() {

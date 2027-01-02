@@ -936,6 +936,7 @@ pub async fn search(
             };
 
             return Ok(SearchResults {
+                spelling: None,
                 top,
                 songs,
                 videos: Vec::new(),
@@ -1061,6 +1062,7 @@ pub async fn search(
         .or_else(|| playlists.first().cloned().map(HomeItem::Playlist));
 
     Ok(SearchResults {
+        spelling: None,
         podcasts: Vec::new(),
         episodes: Vec::new(),
         top,

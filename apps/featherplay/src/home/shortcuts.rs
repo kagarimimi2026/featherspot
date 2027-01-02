@@ -1,6 +1,7 @@
 //! Home shortcuts come from the current identity's library and counted plays.
 //! A play changes the order on the next visit, never under the pointer.
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -270,7 +271,7 @@ pub(super) struct Shortcuts {
     /// How many of each are pins, which come first.
     sidebar_pins: [usize; 4],
     /// How far each is scrolled.
-    tops: [std::rc::Rc<std::cell::Cell<f32>>; 4],
+    tops: [Rc<std::cell::Cell<f32>>; 4],
     /// Which one is shown, where it has its rows, and how they get there.
     placed: (usize, Places),
     glide: Glide,
@@ -1461,12 +1462,14 @@ fn same_source(s: &State, source: &Arc<Source>) -> bool {
     Arc::ptr_eq(&s.source(), source) && s.transport.catalog.accepts_write(source)
 }
 
+mod art;
 mod drops;
 mod menu;
 mod recent;
 mod said;
 mod sidebar;
 mod slide;
+pub(crate) use art::liked_art;
 pub(crate) use drops::{folder_target, opened_by_drag, opens_sidebar};
 #[cfg(all(test, feature = "probe"))]
 pub(crate) use menu::is_open as menu_open;
@@ -1747,41 +1750,6 @@ fn hint_tile(s: &State, width: f32, size: f32) -> El {
         ))
 }
 
-pub(crate) fn liked_art(s: &State, size: f32) -> El {
-    artwork(s, 0, size, 0.)
-}
-
-fn artwork(s: &State, i: usize, size: f32, radius: f32) -> El {
-    let t = &s.theme;
-    if i == 0 {
-        let tile = row().size(size, size).center();
-        let (base, ink) = if t.high_contrast {
-            (tile.fill(t.solid), t.on_solid)
-        } else {
-            (
-                tile.linear_gradient(
-                    135f32.to_radians(),
-                    [
-                        (0., Color::srgb(if t.dark { 0xff3b55 } else { 0xcc1036 })),
-                        (1., Color::srgb(0x7a0e20)),
-                    ],
-                ),
-                Color::WHITE,
-            )
-        };
-        return base.child(
-            Icon::Unlike.element((size * if size < 32. { 0.5 } else { 0.31 }).round(), ink),
-        );
-    }
-    let entry = &s.home.shortcuts.tiles[i - 1].0;
-    let radius = if entry.kind == Kind::Artist {
-        size / 2.
-    } else {
-        radius
-    };
-    entry_art(s, entry, size, radius).border(1., t.overlay(0.078, 0.102))
-}
-
 fn ground(s: &State, key: &str, name: &str, cell: f32, size: f32, open: bool) -> El {
     let t = &s.theme;
     let response = motion::fade(motion::HOVER);
@@ -1824,16 +1792,16 @@ fn open_item(s: &mut State, i: usize, place: Place) {
     }
 }
 
-fn context(s: &State, base: El, i: usize, place: &Place) -> El {
+fn context(s: &State, base: El, i: usize, place: &Rc<Place>) -> El {
     let place = place.clone();
     let source = s.source();
     let open = move |s: &mut State, at| {
         if active(s, &source)
             && (i > 0 || !s.following())
-            && place_at(s, i).as_ref() == Some(&place)
+            && place_at(s, i).as_ref() == Some(&*place)
         {
             menu::dismiss(s);
-            s.home.shortcuts.popup = Some((place.clone(), at));
+            s.home.shortcuts.popup = Some((Place::clone(&place), at));
         }
     };
     base.on_secondary_press({
@@ -1855,18 +1823,18 @@ fn context(s: &State, base: El, i: usize, place: &Place) -> El {
 
 /// One that is not on the page that shows takes no focus.
 fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
-    let Some(place) = place_at(s, i) else {
+    let Some(place) = place_at(s, i).map(Rc::new) else {
         return el();
     };
     let key = format!("home-shortcut-{i}");
     let (name, subtitle, pinned) = details(s, i);
     let t = &s.theme;
-    let is_menu = matches!(&s.home.shortcuts.popup, Some((p, _)) if p == &place);
+    let is_menu = matches!(&s.home.shortcuts.popup, Some((p, _)) if *p == *place);
     let mut base = ground(s, &key, &name, cell, size, is_menu).focusable(shows);
     let current = s
         .player
         .as_ref()
-        .is_some_and(|p| p.queue.playing_from.page.as_ref() == Some(&place));
+        .is_some_and(|p| p.queue.playing_from.page.as_ref() == Some(&*place));
     let pause = current && s.player.as_ref().is_some_and(|p| p.playing);
     let label = if pause {
         s.tr("Pause {}").replace("{}", &name)
@@ -1875,7 +1843,7 @@ fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
     } else {
         s.tr("Play {}").replace("{}", &name)
     };
-    let inset = if matches!(place, Place::Artist(_)) {
+    let inset = if matches!(*place, Place::Artist(_)) {
         (size / 8.).round()
     } else {
         0.
@@ -1884,22 +1852,23 @@ fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
     // The tile is as round as its picture, and leaves the ring of what is on it whole.
     let shape = [10., 6., 6., 10.];
     let picture = row().size(size, size).center().clip_corners(shape);
-    let mut art = row().size(size, size);
-    art = art.child(picture.child(artwork(s, i, d, 6.)));
+    let over = format!("home-shortcut-art-{i}");
+    let mut art = row().key(over.clone()).size(size, size);
+    let play_key = format!("home-shortcut-play-{i}");
+    let plays = current || !s.following();
+    let under = plays.then(|| (over.as_str(), s.holds(&play_key)));
+    art = art.child(picture.child(art::work(s, i, d, 6., under)));
     if current {
         let (diam, at) = if size >= 104. { (24., 6.) } else { (20., 4.) };
         art = art.child(
-            row()
+            parts::cover::disc(row(), diam)
                 .absolute(at, size - at - diam)
-                .size(diam, diam)
-                .radius(diam / 2.)
-                .center()
-                .fill(Color::BLACK.alpha(0.65))
                 .group_opacity(1., 0.)
+                .group_focus_within(over.as_str())
                 .child(Icon::NowPlaying.element(diam - 6., Color::WHITE)),
         );
     }
-    if current || !s.following() {
+    if plays {
         let icon = if pause {
             Icon::Pause
         } else if i == 0 && !current {
@@ -1908,22 +1877,9 @@ fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
             Icon::Play
         };
         let source = s.source();
-        let key = format!("home-shortcut-play-{i}");
+        let key = play_key;
         // As the picture is, with an artist's own circle.
         let round = if inset > 0. { [size / 2.; 4] } else { shape };
-        let veil = row()
-            .size(d, d)
-            .corners(round)
-            .center()
-            .fill(Color::BLACK.alpha(0.65))
-            .group_press()
-            .press_fill(Color::BLACK.alpha(0.88))
-            .child(icon.element((size * 0.25 + 4.).round(), Color::WHITE));
-        let veil = if s.holds(&key) {
-            veil
-        } else {
-            veil.group_opacity(0., 1.)
-        };
         let button = parts::keeps(target(t, &key, &label), &key)
             .absolute(0., 0.)
             .size(size, size)
@@ -1931,22 +1887,22 @@ fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
             .center()
             .focusable(shows)
             .press_group()
-            .child(veil);
+            .child(art::veil(s, icon, &key, (size, d), round));
         let [what, item] = [place.clone(), place.clone()];
         let act = move |s: &mut State, _: &mut rune::Tx| {
-            if active(s, &source) && place_at(s, i).as_ref() == Some(&item) {
+            if active(s, &source) && place_at(s, i).as_ref() == Some(&*item) {
                 if s.player
                     .as_ref()
-                    .is_some_and(|p| p.queue.playing_from.page.as_ref() == Some(&item))
+                    .is_some_and(|p| p.queue.playing_from.page.as_ref() == Some(&*item))
                 {
                     s.send(Action::Toggle);
                 } else {
-                    play(s, item.clone(), i == 0);
+                    play(s, Place::clone(&item), i == 0);
                 }
             }
         };
         let button = context(s, button, i, &place);
-        art = art.child(button.on_aimed_press(move |_| what.clone(), act));
+        art = art.child(button.on_aimed_press(move |_| Place::clone(&what), act));
     }
     base = base
         .child(art)
@@ -1955,10 +1911,10 @@ fn tile(s: &State, i: usize, cell: f32, size: f32, shows: bool) -> El {
     let tile = crate::browse::watch_place(s, context(s, base, i, &place), &place);
     let what = place.clone();
     tile.on_aimed_press(
-        move |_| what.clone(),
+        move |_| Place::clone(&what),
         move |s: &mut State, _| {
-            if active(s, &source) && place_at(s, i).as_ref() == Some(&place) {
-                open_item(s, i, place.clone());
+            if active(s, &source) && place_at(s, i).as_ref() == Some(&*place) {
+                open_item(s, i, Place::clone(&place));
             }
         },
     )

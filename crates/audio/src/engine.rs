@@ -8,8 +8,8 @@
 //!
 //! A running output wakes its device thread every few milliseconds even when it only plays
 //! silence, so `STOP_AFTER` into a pause the engine stops the output stream; `play()` starts
-//! it again. The device stays open, so resuming is as quick as from a short pause, unless
-//! Windows has let the device go idle meanwhile: then `wake()` starts it ahead of a play.
+//! it again. The device stays open, but Windows takes ~85 ms to start it however short the
+//! pause was, so `wake()` starts it ahead of a play.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -106,13 +106,13 @@ pub(crate) enum Msg {
     Wake,
     /// Sent by `set_speed` off 1.0: each voice gets a stretcher (`VoiceShared::offer_stretch`).
     Stretch,
-    /// Sent by `set_skip_silences` when turning skip silence on or off: a preloaded track has
-    /// already decoded its intro under the old setting, so drop it before it can be loaded or
-    /// joined.
-    ResetPreload,
+    ResetPreload(Vec<String>),
     Subscribe(Sender<AudioEvent>),
     Shutdown,
     // From decoder threads.
+    PlayingHls {
+        voice: u64,
+    },
     Ready {
         voice: u64,
     },
@@ -131,6 +131,7 @@ pub(crate) enum Msg {
     Refused {
         voice: u64,
         at_byte: u64,
+        backup: bool,
     },
     /// From a head prefetch (`head::prefetch`): its URL was refused.
     HeadRefused(String),
@@ -558,7 +559,7 @@ impl AudioEngine {
     /// and the 8 newest completed heads are kept. A refused URL is told
     /// (`AudioEvent::PreloadRefused`).
     pub fn prefetch(&self, src: &StreamSource) {
-        if src.url.starts_with("https://") || src.url.starts_with("http://") {
+        if src.can_prefetch() {
             self.send(Msg::Prefetch(src.url.clone()));
         }
     }
@@ -608,10 +609,9 @@ impl AudioEngine {
         self.send(Msg::FadeOut(fade));
     }
 
-    /// A play may come in a moment (the pointer rests on a song): while paused, an output
-    /// stopped `WAKE_AFTER` or more starts now, playing silence, so the play doesn't wait
-    /// ~85 ms for the device to wake. It stops again `STOP_AFTER` later unless something
-    /// plays. Paused or stopped a short while, it does nothing.
+    /// A play may come in a moment (the window opens, the pointer rests on a song): while
+    /// paused, the output starts now, playing silence, so the play doesn't wait ~85 ms for the
+    /// device. It stops again `AWAKE` later unless something plays.
     pub fn wake(&self) {
         self.send(Msg::Wake);
     }
@@ -747,8 +747,13 @@ impl AudioEngine {
             .skip_silence
             .swap(mode.to_u8(), Ordering::Relaxed);
         if (prev == 0) != (mode == SkipSilence::Off) {
-            self.send(Msg::ResetPreload);
+            self.retain_preloads(Vec::new());
         }
+    }
+
+    /// Drop any prepared voice no longer eligible for a load or gapless join.
+    pub fn retain_preloads(&self, urls: Vec<String>) {
+        self.send(Msg::ResetPreload(urls));
     }
 
     /// The app keeps the silences of the stream at `url` (from an earlier
@@ -905,6 +910,13 @@ impl AudioEngine {
             .preloaded
             .as_ref()
             .is_some_and(|v| v.stages.filled.get().is_some())
+    }
+
+    /// Whether its ring holds about as much as it can. For tests.
+    #[cfg(test)]
+    pub(crate) fn preloaded_full(&self) -> bool {
+        let status = self.status.lock_or_recover();
+        status.preloaded.as_ref().is_some_and(|v| v.nearly_full())
     }
 
     /// From now on the null output keeps what it plays (stereo, 44.1 kHz); `take_capture`

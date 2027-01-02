@@ -293,10 +293,15 @@ mod crossfade;
 mod devices;
 mod engine;
 mod gapless;
+mod hls;
 mod media;
 mod overs;
 mod silence;
 mod webm;
+
+pub(super) fn two_piece_playlist() -> String {
+    hls::manifest("tone-10s.m4a", 2, 216, 5.0).url
+}
 
 fn engine_tmp() -> PathBuf {
     PathBuf::from(concat!(
@@ -307,6 +312,7 @@ fn engine_tmp() -> PathBuf {
 
 fn src(url: &str) -> StreamSource {
     StreamSource {
+        hls: None,
         url: url.into(),
         mime: "audio/mp4".into(),
         content_length: None,

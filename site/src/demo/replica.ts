@@ -20,7 +20,6 @@ import { setGlow } from "./glow";
 import { runLine } from "./lines";
 import { followLyrics } from "./follow";
 import { bindAudio } from "./audio";
-import { bindCredits } from "./credit";
 import { lineItems, markLines } from "./lyric-lines";
 
 let shared: Player | null = null;
@@ -60,13 +59,11 @@ function linesWithSource(song: Song): HTMLLIElement[] {
 }
 
 /** A song row as the app's SongRow draws it, cloned from the Up next list's own markup. */
-function songRow(template: HTMLElement, song: Song, current: boolean, playing: boolean): HTMLElement {
+function songRow(template: HTMLElement, song: Song, current: boolean): HTMLElement {
   const row = template.cloneNode(true) as HTMLElement;
   row.dataset.play = song.id;
   row.dataset.row = song.id;
   row.ariaCurrent = current ? "true" : null;
-  // Its own verb, not the template's: the current song's row pauses it while it plays.
-  $(row, "[data-row-verb]")!.textContent = current && playing ? "Pause " : "Play ";
   const img = row.querySelector("img")!;
   img.src = song.cover;
   img.loading = "eager";
@@ -86,7 +83,7 @@ function bindReplica(root: HTMLElement, player: Player) {
   // only drawn: the title bar's window buttons, with nothing to press.
   const inWindow = !!root.closest("[data-window]");
   if (!inWindow) {
-    for (const el of $$<HTMLButtonElement>(root, '[data-act="minimise"], [data-act="maximise"], [data-act="close"]')) {
+    for (const el of $$<HTMLButtonElement>(root, ".caption button")) {
       el.disabled = true;
       el.setAttribute("aria-hidden", "true");
       el.tabIndex = -1;
@@ -216,23 +213,31 @@ function bindReplica(root: HTMLElement, player: Player) {
   }).observe(searchInput);
   // Fit whole covers below 1200 px (ui/size.rs, fit_covers). Add a column
   // before the spare space would stretch a cover by more than 24 px.
+  const fits: (() => void)[] = [];
   setAll(root, ".song-shelf", (rail) => {
     const head = rail.previousElementSibling!;
     const [left, right] = $$<HTMLButtonElement>(head, "button");
     const stride = rail.closest(".home") ? 188 : 212; // cover plus the 20 px gap
     let turn = 0;
     const update = () => {
+      const focused = document.activeElement;
       left.disabled = rail.scrollLeft < 1;
       right.disabled = rail.scrollWidth - rail.clientWidth - rail.scrollLeft < 1;
+      if (focused === right && right.disabled) left.focus({ preventScroll: true });
+      if (focused === left && left.disabled) right.focus({ preventScroll: true });
     };
     rail.addEventListener("scroll", update);
-    new ResizeObserver(([entry]) => {
-      const span = entry.contentRect.width + 20;
+    const fit = () => {
+      const width = parseFloat(getComputedStyle(head).width);
+      if (!(width > 0)) return; // hidden
+      const span = width + 20;
       const count = under(1200) ? Math.max(Math.round(span / stride), Math.ceil(span / (stride + 24))) : 0;
       rail.style.setProperty("--step", `${count ? span / count : stride}px`);
       turn = count ? span : Math.floor(span / stride) * stride;
       update();
-    }).observe(head);
+    };
+    fits.push(fit);
+    new ResizeObserver(fit).observe(head);
     left.onclick = () => rail.scrollBy(-turn, 0);
     right.onclick = () => rail.scrollBy(turn, 0);
   });
@@ -245,7 +250,33 @@ function bindReplica(root: HTMLElement, player: Player) {
   const sleeve = $$(root, ".np-cover, .np-text");
   const box = (el: HTMLElement) => el.getBoundingClientRect();
   let turn: (() => number[] | undefined) | undefined;
-  const menu = $<HTMLDetailsElement>(root, ".more")!;
+  const menus = $$<HTMLDetailsElement>(root, ".more, .languages");
+  const speed = $<HTMLInputElement>(root, ".speed [type=range]")!;
+  const pitch = $<HTMLInputElement>(root, ".speed [type=checkbox]")!;
+  const rates = $$<HTMLButtonElement>(root, ".rates button");
+  speed.oninput = pitch.onchange = () => player.setSpeed(speed.valueAsNumber, pitch.checked);
+  speed.ondblclick = () => player.setSpeed(1, pitch.checked);
+  speed.onkeydown = (e) => {
+    if (e.key !== "PageUp" && e.key !== "PageDown") return;
+    e.preventDefault();
+    speed.stepUp(e.key === "PageUp" ? 5 : -5);
+    player.setSpeed(speed.valueAsNumber, pitch.checked);
+  };
+  for (const b of rates) {
+    b.onclick = () => player.setSpeed(+b.value, pitch.checked);
+    b.onkeydown = (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        rates[rates.indexOf(b) + (e.key === "ArrowLeft" ? -1 : 1)]?.focus();
+      }
+    };
+  }
+  for (const box of $$<HTMLInputElement>(root, ".languages input")) {
+    box.checked = !!$(document, ".languages :checked");
+    box.onchange = () => {
+      for (const other of $$<HTMLInputElement>(document, ".languages input")) other.checked = box.checked;
+    };
+  }
 
   let last: {
     view?: View;
@@ -261,6 +292,7 @@ function bindReplica(root: HTMLElement, player: Player) {
     liked?: boolean;
     shuffle?: boolean;
     repeat?: string;
+    speed?: number;
     volume?: number;
     muted?: boolean;
     queueOpen?: boolean;
@@ -325,14 +357,14 @@ function bindReplica(root: HTMLElement, player: Player) {
   }
 
   // --- What the visitor does ---------------------------------------------------------
-  // The bar's menu closes on a pick, on Escape, and on a press or the keys going anywhere else.
+  // Escape returns to the opener. A press or the keys moving outside dismisses either menu.
   // (Not by the focus: a press on a button moves that to what is round it in WebKit.)
   // Firefox leaves what gets the keys as it is while some of it shows.
   root.addEventListener("focusin", ({ target }) => {
     const el = target as Element;
     if (el.matches(".page :focus-visible")) el.scrollIntoView({ block: "nearest" });
   });
-  const closeMenu = () => {
+  const closeMenu = (menu: HTMLDetailsElement) => {
     menu.open = false;
     $(menu, "summary")!.focus();
   };
@@ -340,10 +372,11 @@ function bindReplica(root: HTMLElement, player: Player) {
     document.addEventListener(
       type,
       (e) => {
-        if (!menu.open) return;
+        const menu = menus.find((m) => m.open);
+        if (!menu) return;
         if ((e as KeyboardEvent).key === "Escape") {
           e.preventDefault();
-          closeMenu();
+          closeMenu(menu);
         } else if (type !== "keydown" && !menu.contains(e.target as Node)) menu.open = false;
       },
       true,
@@ -382,8 +415,9 @@ function bindReplica(root: HTMLElement, player: Player) {
   root.addEventListener("click", (e) => {
     const target = (e.target as Element).closest<HTMLElement>("[data-play], [data-act], [data-page], [data-tab], [data-chip], .line");
     if (!(e.target as Element).closest('.sidebar, [data-act="sidebar"]')) closeOver();
-    if ((e.target as Element).closest(".menu")) closeMenu();
     if (!target || !root.contains(target)) return;
+    const menu = target.closest("details");
+    if (menu) closeMenu(menu);
     // A click on a control with a tooltip hides the tooltip until the pointer leaves.
     const tipped = target.closest<HTMLElement>(".fp-tipped");
     // One listener however often it is pressed (a key repeats and never leaves).
@@ -419,7 +453,7 @@ function bindReplica(root: HTMLElement, player: Player) {
     }
     if (target.dataset.play) {
       // The current song's row toggles it, as the app's cover play button does.
-      if (player.state.song?.id === target.dataset.play && target.matches(".row")) player.toggle();
+      if (target.matches(".row[aria-current]")) player.toggle();
       else player.play(target.dataset.play);
       return;
     }
@@ -549,7 +583,7 @@ function bindReplica(root: HTMLElement, player: Player) {
     list.replaceChildren(
       ...ids
         .flatMap((id) => songs.filter((s) => s.id === id))
-        .map((s) => songRow(rowTemplate, s, s.id === current, player.state.playing)),
+        .map((s) => songRow(rowTemplate, s, s.id === current)),
     );
     if (at >= 0) ((list.children[at] ?? list.lastElementChild ?? $(root, ".play")) as HTMLElement).focus();
   };
@@ -588,6 +622,7 @@ function bindReplica(root: HTMLElement, player: Player) {
         const name = pane.dataset.pane;
         pane.hidden = name === "now" ? browse : name !== view;
       }
+      for (const fit of fits) fit(); // before the page is drawn
       setAll(root, "[data-page]", (el) => (el.ariaCurrent = el.dataset.page === view && !el.hasAttribute("data-liked-link") ? "page" : null));
       // (No sidebar in a narrow window: the search field.)
       keepFocus(browse ? ".side-item, [data-search-input]" : ".back");
@@ -635,6 +670,7 @@ function bindReplica(root: HTMLElement, player: Player) {
     const hasLyrics = !!song?.lyrics.length;
     if (view !== last.view || songChanged) {
       const showing = view === "lyrics" && hasLyrics;
+      if (!showing) for (const m of menus) if (m.matches(".languages")) m.open = false;
       setAll(root, "[data-lyrics-toggle]", (el) => el.setAttribute("aria-pressed", String(showing)));
       setAll(root, "[data-lyrics-tip]", (el) => (el.textContent = !hasLyrics ? "No lyrics" : showing ? "Hide lyrics" : "Lyrics"));
     }
@@ -672,7 +708,7 @@ function bindReplica(root: HTMLElement, player: Player) {
       setAll(root, "[data-bar-duration]", (el) => (el.textContent = formatTime(song.durationMs)));
       setAll(root, "[data-comments]", (el) => (el.hidden = el.dataset.comments !== song.id));
       setAll(root, "[data-similar]", (el) => (el.textContent = `Similar to ${song.title}`));
-      setAll(root, "[data-row]", (el) => (el.ariaCurrent = el.dataset.row === song.id ? "true" : null));
+      setAll(root, "[data-row], .song-shelf .card", (el) => (el.ariaCurrent = el.dataset.play === song.id ? "true" : null));
       // Replacing a focused row or lyric would drop the keyboard back onto the page.
       const related = $(root, "[data-related-list]")!;
       if (related.contains(document.activeElement) || sideLines.contains(document.activeElement)) focusQueueTab();
@@ -696,17 +732,20 @@ function bindReplica(root: HTMLElement, player: Player) {
       setGlow(song.colour);
     }
 
-    if (s.playing !== last.playing || songChanged) {
-      // The current row's button pauses it while it plays (as the app's cover button).
-      for (const verb of $$(root, "[data-row-verb]")) {
-        const row = verb.closest<HTMLElement>("[data-row]");
-        verb.textContent = row?.dataset.row === song?.id && s.playing ? "Pause " : "Play ";
-      }
+    if (pitch.checked !== s.pitch) pitch.checked = s.pitch;
+    if (last.speed !== s.speed) {
+      speed.valueAsNumber = last.speed = s.speed;
+      speed.setAttribute("aria-valuetext", `${s.speed}×`);
+      setAll(root, "[data-rate]", (el) => (el.textContent = `${s.speed}×`));
+      root.toggleAttribute("data-normal", s.speed === 1);
+      for (const b of rates) b.setAttribute("aria-pressed", String(+b.value === s.speed));
     }
+
     if (s.playing !== last.playing) {
       root.dataset.playing = String(s.playing);
-      setAll(root, "[data-play-label]", (el) => el.setAttribute("aria-label", s.playing ? "Pause" : "Play"));
-      setAll(root, "[data-play-text]", (el) => (el.textContent = s.playing ? "Pause" : "Play"));
+      const label = s.playing ? "Pause" : "Play";
+      $(root, "[data-play-label]")!.ariaLabel = label;
+      $(root, "[data-play-text]")!.textContent = label;
       last.second = undefined;
     }
 
@@ -719,7 +758,7 @@ function bindReplica(root: HTMLElement, player: Player) {
       const runKey = `${song.id}|${run}|${s.jumps}|${s.retimes}|${view}`;
       if (runKey !== last.run) {
         const fraction = Math.min(1, s.positionMs / song.durationMs);
-        const left = Math.max(0, song.durationMs - s.positionMs);
+        const left = (song.durationMs - s.positionMs) / s.speed;
         // Restarted on the next frame with every other line, reads before writes (lines.ts).
         setAll(root, "[data-progress]", (el) => runLine({ el, prop: "transform", ends: () => [`scaleX(${fraction})`, "scaleX(1)"], ms: left, run }));
         // The thumb shows only while the line is pointed at or focused, and runs only then: an
@@ -897,7 +936,7 @@ function bindReplica(root: HTMLElement, player: Player) {
     }
 
     if (view === "search" && (s.query !== last.query || (s.result?.id ?? null) !== last.result)) {
-      $(root, "[data-search-result]")!.replaceChildren(...(s.result ? [songRow(rowTemplate, s.result, s.result.id === song?.id, s.playing)] : []));
+      $(root, "[data-search-result]")!.replaceChildren(...(s.result ? [songRow(rowTemplate, s.result, s.result.id === song?.id)] : []));
       $(root, "[data-search-empty]")!.hidden = !!s.result || !s.query;
       if (searchInput.value !== s.query) searchInput.value = s.query;
       last.query = s.query;
@@ -940,6 +979,10 @@ export function bindReplicas(): Player | null {
   if (shared) return shared;
   const hero = $(document, "[data-replica]");
   if (!hero) return null;
+  const active = (on: boolean) => document.documentElement.toggleAttribute("data-inactive", !on);
+  active(document.hasFocus());
+  window.addEventListener("focus", () => active(true));
+  window.addEventListener("blur", () => active(false));
   const player = createPlayer(songs, {
     initial: {
       songId: hero.dataset.song,
@@ -987,6 +1030,5 @@ export function bindReplicas(): Player | null {
     }
   });
   bindAudio(player);
-  bindCredits(player);
   return player;
 }

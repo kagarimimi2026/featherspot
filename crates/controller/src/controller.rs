@@ -65,8 +65,8 @@ use featherplay_core::scrobble::Alternates;
 use featherplay_core::tr;
 use featherplay_integrations::sponsorblock::{self, Segment};
 use featherplay_integrations::{NowPlaying, UiCommand};
-use featherplay_store::{Loudness, Paths, Settings, SkipSilence, StreamingQuality};
-use featherplay_streams::{Quality, ResolvedStream};
+use featherplay_store::{Loudness, Paths, Settings, SkipSilence};
+use featherplay_streams::ResolvedStream;
 use featherplay_ytm::{Added, YtMusic};
 use tokio::sync::mpsc;
 
@@ -77,7 +77,7 @@ pub use aside::Aside;
 pub use featherspot_spotify::ConnectDevice;
 pub use headphones::{
     HeadphoneAction, HeadphoneEdit, HeadphoneSelection, HeadphoneState, HeadphoneStatus, SoundPath,
-    SoundPathDevice, SoundPathHeadphones, SoundPathLoudness, SoundPathSong,
+    SoundPathDevice, SoundPathFormat, SoundPathHeadphones, SoundPathLoudness, SoundPathSong,
 };
 pub use interface::{
     Action, Asked, FileProblem, Options, PastListens, PlayerState, SharedTracks, UiEvent, UiLink,
@@ -142,6 +142,7 @@ pub struct Controller {
     volume: Option<f32>,
     /// The last one the window asked for (`Action::SetVolume`).
     volume_asked: u64,
+    preview_speed: Option<u8>,
     /// The performance harness's stand-in stream (`Options::fixture_stream`).
     fixture_stream: Option<fn() -> Option<ResolvedStream>>,
     /// Inputs to feed once the loop runs: the restored session or the `--play` radio.
@@ -695,18 +696,10 @@ impl Controller {
             Action::Next => Some(together::Press::Next),
             Action::Previous => Some(together::Press::Previous),
             Action::SeekTo(to) => Some(together::Press::Seek(*to)),
-            Action::Queue(
-                QueueAction::PanelOpen(_)
-                | QueueAction::SidePanelOpen(_)
-                | QueueAction::ForgetUndo(_),
-            ) => None,
+            Action::Queue(edit) if edit.only_here() => None,
             // A background page from a list started before joining is not a new pick.
-            Action::Queue(QueueAction::Extend { .. }) => {
-                if self.together.guest_in_room() {
-                    return;
-                }
-                None
-            }
+            Action::Queue(QueueAction::Extend { .. }) if self.together.guest_in_room() => return,
+            Action::Queue(QueueAction::Extend { .. }) => None,
             // Stale Undo must not reach the room or cancel a pending selection.
             Action::BackTo { source, .. } if !self.ui.catalog.accepts_write(source) => return,
             Action::Play { .. }
@@ -788,19 +781,22 @@ impl Controller {
                 self.volume_asked = asked;
                 self.set_volume(value, save);
             }
+            Action::PreviewSpeed(entry, speed) => {
+                if self.player.queue().current_id() == entry && !self.together.at_room_pace() {
+                    self.preview_speed = speed;
+                    self.sync_show_speed();
+                }
+            }
             Action::ShowSpeed(entry, id, value, source) => {
+                self.preview_speed = None;
                 if self.ui.catalog.accepts_write(&source)
                     && !self.together.in_room()
                     && self.player.queue().current_id() == Some(entry)
+                    && self.player.set_show_speed(&id, value)
                 {
-                    self.catch_up();
-                    if self.player.queue().current_id() == Some(entry)
-                        && self.player.set_show_speed(&id, value)
-                    {
-                        self.save_episode_marks();
-                        self.sync_show_speed();
-                    }
+                    self.save_episode_marks();
                 }
+                self.sync_show_speed();
             }
             Action::EpisodeCards(tracks, source) => {
                 if self.ui.catalog.accepts_write(&source) && !self.together.in_room() {
@@ -933,6 +929,8 @@ impl Controller {
             Action::Together(a) => self.together_action(a),
             Action::Headphones(a) => self.headphone_action(a),
             Action::HeadphoneCatalogue(_) => {}
+            // Seeing a row or resting the pointer on it needn't involve the account.
+            Action::Prefetch { .. } | Action::Prepare(_) if self.streams.using_premium() => {}
             Action::Prefetch { id, track } => match track {
                 Some(t) => {
                     self.look_up_song_version(&t);
@@ -1175,10 +1173,10 @@ impl Controller {
     }
 
     /// Before an action, a command, a result or an input: what it does finds the position and
-    /// the time heard at most `TICK` old, however slow the ticks are. A new way into the loop
-    /// that tells the window something without one of these starts with it too.
+    /// the time heard just read: the window counts on from it as if it were now. A new way
+    /// into the loop that tells the window something without one of these starts with it too.
     fn catch_up(&mut self) {
-        if self.player.needs_ticks() && self.last_tick.elapsed() >= TICK {
+        if self.player.needs_ticks() && self.last_tick.elapsed() >= Duration::from_millis(20) {
             self.timer_tick();
         }
     }
@@ -1239,6 +1237,7 @@ impl Controller {
     /// an effect gives one: a tick usually gives none.
     fn feed(&mut self, first: Input) {
         let mut inputs = VecDeque::new();
+        let mut direction = None;
         let mut next = Some(first);
         while let Some(input) = next.take().or_else(|| inputs.pop_front()) {
             let input = if self.settings.prefer_song_versions {
@@ -1270,6 +1269,11 @@ impl Controller {
             let before = may_switch.then(|| self.player.queue().tuning().cloned());
             let previous_entry = self.player.queue().current_id();
             let seek = matches!(input, Input::SeekTo(_) | Input::Previous);
+            // A missing URL on Load gives StreamExpired in this same batch.
+            // Keep the reason we reached the song through that retry.
+            if !matches!(input, Input::StreamExpired) {
+                direction = streams::Direction::for_input(&input);
+            }
             let rules = self.player.rules();
             let effects = self.player.handle(with_likes(input, &self.likes));
             let moved = previous_entry != self.player.queue().current_id();
@@ -1281,6 +1285,7 @@ impl Controller {
                 self.sleep_after_seek();
             }
             if moved {
+                self.preview_speed = None;
                 self.sync_show_speed();
             }
             if before.is_some_and(|t| t.as_ref() != self.player.queue().tuning()) {
@@ -1297,7 +1302,14 @@ impl Controller {
             if restore {
                 self.session_file.restored(&self.player);
             }
-            run_effects(effects, &mut inputs, |effect| self.effect(effect));
+            run_effects(effects, &mut inputs, |effect| {
+                if let (Some(direction), Effect::Resolve(id)) = (direction, &effect)
+                    && let Some(reply) = self.unavailable_on_move(id, direction)
+                {
+                    return Some(reply);
+                }
+                self.effect(effect)
+            });
             // A refusal or filter can change the show's next read without
             // changing the queue or producing a StateChanged effect.
             if rules != self.player.rules()
@@ -1375,6 +1387,7 @@ impl Controller {
     /// The last session's streams that are still good (`Streams::restore`), so a click on
     /// a song played or resolved ahead then needs no resolve (nor its ads' wait).
     fn restore_streams(&mut self) {
+        self.restore_quality();
         let path = self.paths.cache.join(streams::SAVED_STREAMS);
         // At most 200 stream URLs and 300 short refusal messages.
         if let Ok(bytes) = featherplay_store::read_cache(&path, 8 * 1024 * 1024)
@@ -1675,6 +1688,7 @@ impl Controller {
                     .as_ref()
                     .map(|t| liked(t, &self.likes))
                     .or_else(|| queue.current().map(|t| liked(t, &self.likes))),
+                format: None,
                 upcoming: self.shown_upcoming.clone(),
                 playing: remote.playing,
                 audible: remote.playing,
@@ -1695,6 +1709,7 @@ impl Controller {
         } else {
             PlayerState {
                 current: queue.current().map(|t| liked(t, &self.likes)),
+                format: self.playing_format(),
                 upcoming: self.shown_upcoming.clone(),
                 playing: self.player.wants_play(),
                 audible: matches!(self.player.status(), Status::Playing) && !self.buffering,
@@ -1824,6 +1839,7 @@ fn run_effects(
 
 fn source(s: &ResolvedStream) -> StreamSource {
     StreamSource {
+        hls: s.hls.clone(),
         url: s.url.clone(),
         mime: s.mime.clone(),
         content_length: s.content_length,
@@ -1868,14 +1884,6 @@ fn playback_speed(s: &Settings) -> f32 {
     f32::from(s.playback_speed) / 100.0
 }
 
-/// The resolver's format choice for the Streaming quality setting.
-fn stream_quality(q: StreamingQuality) -> Quality {
-    match q {
-        StreamingQuality::High => Quality::High,
-        StreamingQuality::Standard => Quality::Standard,
-    }
-}
-
 /// The bands the audio bus plays for the Equalizer setting, in dB; `None` when off.
 fn equalizer_bands(s: &Settings) -> Option<[f32; 5]> {
     s.equalizer
@@ -1914,20 +1922,6 @@ mod tests {
 
     #[cfg(feature = "test-support")]
     pub(super) async fn offline(paths: Paths) -> Controller {
-        struct Offline;
-        impl TestResolver for Offline {
-            fn resolve(&self, _: &TrackId) -> ResolveFuture<'_> {
-                Box::pin(std::future::pending())
-            }
-            fn refused(&self, _: &TrackId, _: &str, _: u64) {}
-            fn usable(&self, _: &str) -> bool {
-                true
-            }
-            fn health_epoch(&self) -> u64 {
-                0
-            }
-        }
-
         let (tx, commands) = mpsc::unbounded_channel();
         let ui = UiLink {
             commands,
@@ -1941,7 +1935,8 @@ mod tests {
             autoplay: false,
             ..Settings::default()
         };
-        Controller::start_with_test_resolver(paths, ui, settings, std::sync::Arc::new(Offline))
+        let resolver = std::sync::Arc::new(resolver::Offline::default());
+        Controller::start_with_test_resolver(paths, ui, settings, resolver)
             .await
             .unwrap()
     }
@@ -2472,7 +2467,7 @@ mod tests {
             assert_eq!(c.player.position(), stale);
             c.last_tick = Instant::now().checked_sub(ago).unwrap();
         };
-        let late = TICK * 2;
+        let late = Duration::from_millis(100); // the seek bar would step back this far
         playing(&mut c, late);
         c.action(volume());
         assert_eq!(c.player.position(), Duration::ZERO, "an action");

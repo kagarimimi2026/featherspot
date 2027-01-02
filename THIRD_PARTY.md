@@ -1134,23 +1134,22 @@ Builds says which builds compile the crate in: all four, Windows (x64 and ARM64)
 | fallible-streaming-iterator | 0.1.9 | MIT OR Apache-2.0 | Linux |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | all |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 | all |
-| featherplay | 0.14.1 | MIT | all |
-| featherplay-audio | 0.14.1 | MIT | all |
-| featherplay-controller | 0.14.1 | MIT | all |
-| featherplay-core | 0.14.1 | MIT | all |
-| featherplay-integrations | 0.14.1 | MIT | all |
-| featherplay-lastfm | 0.14.1 | MIT | all |
-| featherplay-listenbrainz | 0.14.1 | MIT | all |
-| featherplay-lyrics | 0.14.1 | MIT | all |
-| featherplay-platform | 0.14.1 | MIT | all |
-| featherplay-proxy | 0.14.1 | MIT | all |
-| featherplay-speakers | 0.14.1 | MIT | all |
-| featherplay-store | 0.14.1 | MIT | all |
-| featherplay-streams | 0.14.1 | MIT | all |
-| featherplay-ytm | 0.14.1 | MIT | all |
+| featherplay | 0.14.2 | MIT | all |
+| featherplay-audio | 0.14.2 | MIT | all |
+| featherplay-controller | 0.14.2 | MIT | all |
+| featherplay-core | 0.14.2 | MIT | all |
+| featherplay-integrations | 0.14.2 | MIT | all |
+| featherplay-lastfm | 0.14.2 | MIT | all |
+| featherplay-listenbrainz | 0.14.2 | MIT | all |
+| featherplay-lyrics | 0.14.2 | MIT | all |
+| featherplay-platform | 0.14.2 | MIT | all |
+| featherplay-proxy | 0.14.2 | MIT | all |
+| featherplay-speakers | 0.14.2 | MIT | all |
+| featherplay-store | 0.14.2 | MIT | all |
+| featherplay-streams | 0.14.2 | MIT | all |
+| featherplay-ytm | 0.14.2 | MIT | all |
 | fixedbitset | 0.5.7 | MIT OR Apache-2.0 | Linux |
 | flate2 | 1.1.10 | MIT OR Apache-2.0 | all |
-| fnv | 1.0.7 | Apache-2.0  OR  MIT | all |
 | foldhash | 0.1.5 | Zlib | Linux |
 | foldhash | 0.2.0 | Zlib | all |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | all |
@@ -1167,7 +1166,6 @@ Builds says which builds compile the crate in: all four, Windows (x64 and ARM64)
 | getrandom | 0.2.17 | MIT OR Apache-2.0 | all |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | all |
 | global-hotkey | 0.10.0 | Apache-2.0 OR MIT | all |
-| h2 | 0.4.20 | MIT | all |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 | Linux |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 | all |
 | hex | 0.4.3 | MIT OR Apache-2.0 | Linux |
@@ -1427,10 +1425,10 @@ Builds says which builds compile the crate in: all four, Windows (x64 and ARM64)
 | yoke | 0.8.4 | Unicode-3.0 | all |
 | yoke-derive | 0.8.4 | Unicode-3.0 | all |
 | ytmapi-rs | 0.3.3 | MIT | all |
-| zbus | 6.10.0 | MIT | Linux |
+| zbus | 6.12.0 | MIT | Linux |
 | zbus-secret-service-keyring-store | 2.0.0 | MIT OR Apache-2.0 | Linux |
-| zbus_macros | 6.10.0 | MIT | Linux |
-| zbus_utils | 6.2.1 | MIT | Linux |
+| zbus_macros | 6.12.0 | MIT | Linux |
+| zbus_utils | 6.3.0 | MIT | Linux |
 | zcheapstr | 1.4.0 | MIT | Linux |
 | zerofrom | 0.1.8 | Unicode-3.0 | all |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 | all |
@@ -1440,7 +1438,6 @@ Builds says which builds compile the crate in: all four, Windows (x64 and ARM64)
 | zerovec-derive | 0.11.7 | Unicode-3.0 | all |
 | zip | 9.1.0 | MIT | all |
 | zmij | 1.0.23 | MIT | all |
-| zocket | 0.2.2 | MIT | Linux |
 | zocket | 0.3.0 | MIT | Linux |
 | zruntime | 0.2.5 | MIT | Linux |
 | zruntime | 0.3.1 | MIT | Linux |
@@ -4239,39 +4236,6 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: fnv 1.0.7
-
-```
-Copyright (c) 2017 Contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
 Used by: keyboard-types 0.8.3
 
 ```
@@ -4353,39 +4317,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-
-```
-
-### MIT License
-
-Used by: h2 0.4.20
-
-```
-Copyright (c) 2017 h2 authors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -5620,7 +5551,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: chrono 0.4.45, dasp_sample 0.11.0, dpi 0.1.2, featherplay 0.14.1, featherplay-audio 0.14.1, featherplay-controller 0.14.1, featherplay-core 0.14.1, featherplay-integrations 0.14.1, featherplay-lastfm 0.14.1, featherplay-listenbrainz 0.14.1, featherplay-lyrics 0.14.1, featherplay-platform 0.14.1, featherplay-proxy 0.14.1, featherplay-speakers 0.14.1, featherplay-store 0.14.1, featherplay-streams 0.14.1, featherplay-ytm 0.14.1, json-crawler 0.1.0, minisign-verify 0.3.0, opus-decoder 0.1.1, procwatch 0.1.0, rquickjs-core 0.15.0, rune 0.0.1, rune-a11y 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-layout 0.0.1, rune-motion 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-svg 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-wgsl 0.0.1, rune-wgsl-gpu 0.0.1, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_aarch64_msvc 0.52.6, windows_x86_64_msvc 0.52.6, ytmapi-rs 0.3.3
+Used by: chrono 0.4.45, dasp_sample 0.11.0, dpi 0.1.2, featherplay 0.14.2, featherplay-audio 0.14.2, featherplay-controller 0.14.2, featherplay-core 0.14.2, featherplay-integrations 0.14.2, featherplay-lastfm 0.14.2, featherplay-listenbrainz 0.14.2, featherplay-lyrics 0.14.2, featherplay-platform 0.14.2, featherplay-proxy 0.14.2, featherplay-speakers 0.14.2, featherplay-store 0.14.2, featherplay-streams 0.14.2, featherplay-ytm 0.14.2, json-crawler 0.1.0, minisign-verify 0.3.0, opus-decoder 0.1.1, procwatch 0.1.0, rquickjs-core 0.15.0, rune 0.0.1, rune-a11y 0.0.1, rune-alloc 0.1.0, rune-codecs 0.1.0, rune-core 0.0.1, rune-cpu-boot 0.0.1, rune-dbus 0.0.1, rune-deflate 0.1.0, rune-devtools 0.0.1, rune-edit 0.0.1, rune-el 0.0.1, rune-font 0.1.0, rune-host 0.0.1, rune-image 0.0.1, rune-justify 0.1.0, rune-layout 0.0.1, rune-motion 0.1.0, rune-paint 0.0.1, rune-present 0.0.1, rune-render-core 0.0.1, rune-render-fx 0.0.1, rune-runtime 0.0.1, rune-runtime-a11y 0.0.1, rune-runtime-paint 0.0.1, rune-shape 0.0.1, rune-shell 0.0.1, rune-staging 0.0.1, rune-svg 0.0.1, rune-text 0.0.1, rune-text-fonts 0.0.1, rune-text-raster 0.0.1, rune-text-types 0.0.1, rune-transfer 0.0.1, rune-unicode 0.1.0, rune-unix 0.1.0, rune-vector 0.0.1, rune-vk-ffi 0.0.1, rune-wayland 0.0.1, rune-wgsl 0.0.1, rune-wgsl-gpu 0.0.1, rune-win-com 0.0.1, rune-window 0.0.1, rune-x11 0.0.1, rune-xkb 0.1.0, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_aarch64_msvc 0.52.6, windows_x86_64_msvc 0.52.6
 
 ```
 MIT License
@@ -5853,6 +5784,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### MIT License
+
+Used by: ytmapi-rs 0.3.3
+
+```
+MIT License
+
+Copyright (c) 2020 sigma67
+Copyright (c) 2023 nick42d
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ```
 
 ### MIT License
@@ -7055,7 +7016,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: zbus 6.10.0, zbus_macros 6.10.0, zbus_utils 6.2.1
+Used by: zbus 6.12.0, zbus_macros 6.12.0, zbus_utils 6.3.0
 
 ```
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -7187,7 +7148,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: zocket 0.2.2, zocket 0.3.0
+Used by: zocket 0.3.0
 
 ```
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors

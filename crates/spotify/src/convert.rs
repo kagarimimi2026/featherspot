@@ -607,6 +607,7 @@ impl SpSearchResponse {
             .or_else(|| playlists.first().cloned().map(HomeItem::Playlist));
 
         SearchResults {
+            spelling: None,
             podcasts,
             episodes,
             top,

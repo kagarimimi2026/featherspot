@@ -23,20 +23,6 @@ pub(super) fn local(choice: Option<HeadphoneSelection>) -> UiEvent {
     }))
 }
 
-// The offline controller can still report its initial output after sign-in and
-// volume have settled. When scripting an output, take over replies as well as
-// actions so that late report can't replace the device under test.
-pub(super) fn scripted_output(
-    s: &mut State,
-) -> (
-    tokio::sync::mpsc::UnboundedReceiver<Action>,
-    std::sync::mpsc::Sender<UiEvent>,
-) {
-    let (send, events) = std::sync::mpsc::channel();
-    s.transport.events = events;
-    (s.transport.capture_actions(), send)
-}
-
 fn remembered() -> HeadphoneSelection {
     profile("Beyerdynamic", "DT 900 Pro X")
 }
@@ -95,7 +81,7 @@ fn wait_for(rt: &mut Runtime<State>, key: &str) {
 fn an_output_reply_only_redraws_sound_and_its_search_results() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (_actions, send) = scripted_output(&mut rt.state);
+    let (_actions, send) = rt.state.transport.scripted();
     let speaker = UiEvent::Headphones(Box::new(HeadphoneState {
         newer_file: false,
         output: ActiveOutput::NetworkSpeaker,
@@ -134,7 +120,7 @@ fn keyboard_reveals_the_whole_curve_before_the_first_enter() {
     let _scope = HeadlessScopeGuard::enter();
     let mut s = crate::probe::start("still-settings", true).unwrap();
     s.settings.reduce_motion = ReduceMotion::On;
-    let (mut rx, _events) = scripted_output(&mut s);
+    let (mut rx, _events) = s.transport.scripted();
     let mut rt = crate::browse::tests::window(s, (480., 640.));
     let hd = profile("Sennheiser", "HD 600");
     let end = format!("headphone-curve-{}", hd.curve_count - 1);
@@ -178,7 +164,7 @@ fn inside(rt: &Runtime<State>, list: &str, row: &str) {
 fn the_credit_stays_below_the_curves_as_the_picker_changes_height() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |s| s.settings.reduce_motion = ReduceMotion::Off);
-    let (_rx, _events) = scripted_output(&mut rt.state);
+    let (_rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(profile("Sennheiser", "HD 600"))));
@@ -209,10 +195,56 @@ fn the_credit_stays_below_the_curves_as_the_picker_changes_height() {
 }
 
 #[test]
+fn the_search_field_stays_inside_the_moving_panel() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = sized(1100., |s| s.settings.reduce_motion = ReduceMotion::Off);
+    let (_rx, _events) = rt.state.transport.scripted();
+    rt.update(|s, _| {
+        page::go(s, Tab::Sound);
+        s.event(local(None));
+    });
+    for size in [(1100., 760.), (480., 440.)] {
+        rt.set_viewport(size, 1.);
+        settle(&mut rt);
+        rt.click(MODEL);
+        let width = rt.presented("headphone-picker").unwrap().0[2];
+        for suffix in ["", "-leaves"] {
+            if !suffix.is_empty() {
+                crate::probe::tap(&mut rt, Key::Escape);
+            }
+            let surface = format!("headphone-picker-ground{suffix}");
+            let field = format!("headphone-field{suffix}");
+            let rows = format!("headphone-matches{suffix}");
+            let mut moving = 0;
+            for frame in 0..30 {
+                rt.frame(1. / 60.);
+                let Some((panel, _)) = rt.presented(&surface) else {
+                    break;
+                };
+                let (field, _) = rt.presented(&field).unwrap();
+                let [x, y, w, h] = panel;
+                let [left, top, wide, high] = field;
+                let first = rt.presented(&rows).unwrap().0[1];
+                assert!(
+                    high == 0. || top + high <= first,
+                    "{field:?} over rows at {first}"
+                );
+                assert!(
+                    left >= x && top >= y && left + wide <= x + w && top + high <= y + h,
+                    "field{suffix} {field:?} outside {panel:?} on frame {frame}"
+                );
+                moving += usize::from(w < width);
+            }
+            assert!(moving > 1, "missed the movement of the field{suffix}");
+        }
+    }
+}
+
+#[test]
 fn the_headphones_open_from_their_button_and_stay_there() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(1100., |s| s.settings.reduce_motion = ReduceMotion::Off);
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     let name = "Beyerdynamic DT 900 Pro X";
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
@@ -277,7 +309,7 @@ fn the_headphones_stay_on_their_side_in_a_low_window() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |_| ());
     rt.set_viewport((480., 600.), 1.);
-    let (_rx, _events) = scripted_output(&mut rt.state);
+    let (_rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -352,7 +384,7 @@ fn navigation_keys_never_move_settings_behind_a_card() {
 fn forgetting_a_search_result_keeps_the_row_until_the_query_changes() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (_rx, _events) = scripted_output(&mut rt.state);
+    let (_rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| s.event(local(Some(remembered()))));
     look_for(&mut rt, "DT 900");
     rt.click(MODEL);
@@ -370,7 +402,7 @@ fn forgetting_a_search_result_keeps_the_row_until_the_query_changes() {
 fn zero_strength_skips_compare_and_returns_its_focus_to_strength() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (_rx, _events) = scripted_output(&mut rt.state);
+    let (_rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -399,7 +431,7 @@ fn zero_strength_skips_compare_and_returns_its_focus_to_strength() {
 fn newer_headphone_settings_offer_no_edits() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |_| {});
-    let (_actions, _events) = scripted_output(&mut rt.state);
+    let (_actions, _events) = rt.state.transport.scripted();
     let UiEvent::Headphones(mut state) = local(None) else {
         unreachable!()
     };
@@ -418,7 +450,7 @@ fn newer_headphone_settings_offer_no_edits() {
 fn choose_by_keyboard_and_drop_the_list_when_the_output_changes() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(None));
@@ -492,7 +524,7 @@ fn choose_by_keyboard_and_drop_the_list_when_the_output_changes() {
 fn a_comparison_press_belongs_to_one_output_and_curve() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, events) = scripted_output(&mut rt.state);
+    let (mut rx, events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -544,7 +576,7 @@ fn a_comparison_press_belongs_to_one_output_and_curve() {
 fn cancelling_a_strength_drag_through_zero_restores_original() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     let mut choice = remembered();
     choice.comparing = true;
     choice.status = HeadphoneStatus::Comparing;
@@ -579,7 +611,7 @@ fn cancelling_a_strength_drag_through_zero_restores_original() {
 fn a_strength_drag_ends_when_the_output_changes() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     let profile = remembered();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
@@ -619,7 +651,7 @@ fn a_strength_drag_ends_when_the_output_changes() {
 fn one_switch_stays_under_the_hand_and_rests_at_zero_without_editing_eq() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|s| s.settings.equalizer_bands = [2, 1, -1, 0, 2]);
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -654,7 +686,7 @@ fn a_quick_comparison_reverses_in_place_before_the_knob_has_settled() {
     let mut rt = sized(480., |s| {
         s.settings.reduce_motion = ReduceMotion::Off;
     });
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -692,7 +724,15 @@ fn sound_path_reads_peaks_only_until_escape_or_hide() {
     open(&mut rt, Tab::Sound);
     actions(&mut rx);
     let reply = UiEvent::SoundPath(Box::new(SoundPath {
-        song: None,
+        song: Some(featherplay_controller::controller::SoundPathSong {
+            title: "A song with a longer title".into(),
+            sample_rate_hz: Some(48000),
+            format: Some(featherplay_controller::controller::SoundPathFormat {
+                quality: featherplay_store::StreamingQuality::Premium,
+                itag: 774,
+                kbps: 256,
+            }),
+        }),
         headphones: SoundPathHeadphones::None,
         equalizer: Default::default(),
         equalizer_bands: None,
@@ -710,12 +750,17 @@ fn sound_path_reads_peaks_only_until_escape_or_hide() {
         settle(&mut rt);
         assert_eq!(actions(&mut rx), [HeadphoneAction::WatchSoundPath(true)]);
         assert!(!quiet_sound_update(&rt.state, &reply));
-        rt.state.event(reply.clone());
+        rt.update(|s, _| s.event(reply.clone()));
         assert!(quiet_sound_update(&rt.state, &reply), "same reading");
         for _ in 0..50 {
             rt.frame(1. / 60.);
         }
         assert_eq!(actions(&mut rx), [HeadphoneAction::RequestSoundPath]);
+        assert!(rt.elements().iter().any(|e| {
+            e.text
+                .as_deref()
+                .is_some_and(|t| t.contains("Premium · Opus · 256\u{a0}kbps"))
+        }));
         if hide {
             rt.update(|s, _| s.desktop.hidden = true);
         } else {
@@ -745,7 +790,7 @@ fn a_new_settings_search_asks_for_the_output_once_before_sound_matches() {
 fn a_late_model_reply_can_create_the_first_search_result() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (_rx, send) = scripted_output(&mut rt.state);
+    let (_rx, send) = rt.state.transport.scripted();
     rt.state.event(local(None));
     look_for(&mut rt, "900 Pro X");
     assert!(rt.find(MODEL).is_none());
@@ -761,7 +806,7 @@ fn a_late_model_reply_can_create_the_first_search_result() {
 fn menu_at(size: (f32, f32), at: f32) -> Runtime<State> {
     let mut rt = sized(size.0, |s| s.settings.reduce_motion = ReduceMotion::On);
     rt.set_viewport(size, 1.);
-    std::mem::forget(scripted_output(&mut rt.state));
+    std::mem::forget(rt.state.transport.scripted());
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(Some(remembered())));
@@ -794,6 +839,34 @@ fn a_lower_window_leaves_room_for_the_menu_after_turning_a_page() {
             .map(|e| e.visible[3])
             .sum();
         assert!(seen >= 72., "{seen} points of rows at {wide}");
+    }
+}
+
+#[test]
+fn a_slow_double_click_on_choose_model_closes_the_search() {
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = menu_at((1100., 700.), 250.);
+    press(&mut rt, Key::Escape);
+    settle(&mut rt);
+    rt.frame(1.);
+    let [x, y, w, h] = rt.presented(MODEL).unwrap().0;
+    let (x, y) = (x + w / 2., y + h / 2.);
+    rt.pointer_move(x, y);
+    for open in [true, false] {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..18 {
+            rt.frame(1. / 60.);
+        }
+        assert_eq!(
+            rt.state
+                .front
+                .dropdown
+                .borrow()
+                .as_ref()
+                .is_some_and(|f| f.open().is_some()),
+            open
+        );
     }
 }
 
@@ -891,7 +964,7 @@ fn the_search_field_stays_while_typing_above_its_button() {
 fn a_held_result_cannot_choose_its_replacement() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(None));
@@ -948,7 +1021,7 @@ fn a_covered_sound_path_releases_the_meter_until_visible() {
 fn late_strength_replies_do_not_undo_more_recent_steps() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     let mut choice = remembered();
     rt.update(|s, tx| {
         page::go(s, Tab::Sound);
@@ -982,7 +1055,7 @@ fn late_strength_replies_do_not_undo_more_recent_steps() {
 fn late_comparison_replies_do_not_reverse_the_switch() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     let mut choice = remembered();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
@@ -1011,7 +1084,7 @@ fn late_comparison_replies_do_not_reverse_the_switch() {
 fn unreadable_queries_never_choose_the_first_featured_model() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = sized(480., |_| {});
-    let (mut rx, _events) = scripted_output(&mut rt.state);
+    let (mut rx, _events) = rt.state.transport.scripted();
     rt.update(|s, _| {
         page::go(s, Tab::Sound);
         s.event(local(None));

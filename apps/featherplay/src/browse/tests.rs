@@ -1005,7 +1005,7 @@ fn late_library_kinds_follow_the_card_in_sight() {
         for update in [
             Update::Shelf(1, Content::single(albums)),
             Update::Shelf(0, Content::single(playlists)),
-            Update::ShelfFailed(3),
+            Update::ShelfFailed(3, ApiError::Network("offline".into())),
             Update::End(Err(ApiError::Network("offline".into()))),
         ] {
             rt.update(|s, _| send(s, update));
@@ -2653,12 +2653,14 @@ fn videos_tab_fetches_youtube_only_when_open_dedups_and_drops_late_answers() {
     select_filter(&mut s, SearchFilter::Songs);
     assert!(!s.browse.loading());
     // A late YouTube answer from the old Videos visit is ignored on another tab.
-    receive(
-        &mut s,
-        stale,
-        origin.clone(),
-        Update::Videos(VideoSource::YouTube, Err(ApiError::Network("late".into()))),
-    );
+    let late = || {
+        Update::Videos(
+            VideoSource::YouTube,
+            Err(ApiError::Network("late".into())),
+            None,
+        )
+    };
+    receive(&mut s, stale, origin.clone(), late());
     assert!(s.browse.error.is_none());
     select_filter(&mut s, SearchFilter::Videos);
     assert!(!s.browse.loading());
@@ -2670,14 +2672,9 @@ fn videos_tab_fetches_youtube_only_when_open_dedups_and_drops_late_answers() {
         &mut s,
         stale,
         origin.clone(),
-        Update::Videos(VideoSource::YouTube, Ok(vec![dup_in_yt.clone()])),
+        Update::Videos(VideoSource::YouTube, Ok(vec![dup_in_yt.clone()]), None),
     );
-    receive(
-        &mut s,
-        stale,
-        origin,
-        Update::Videos(VideoSource::YouTube, Err(ApiError::Network("late".into()))),
-    );
+    receive(&mut s, stale, origin, late());
     assert!(s.browse.loading() && s.browse.error.is_none());
     crate::probe::wait(&mut s, perf_ready).unwrap();
     assert_eq!(f.reads("search_all_videos"), reads_before.1 + 2);
@@ -3512,7 +3509,7 @@ fn the_library_uses_the_whole_page_without_saved_albums() {
         full(&mut rt);
         for reply in [
             Update::Shelf(1, Content::single(Rows::Cards(vec![]))),
-            Update::ShelfFailed(1),
+            Update::ShelfFailed(1, ApiError::Network("offline".into())),
         ] {
             rt.update(|s, _| drop(s.hold_reply(refresh)));
             full(&mut rt);
@@ -3954,7 +3951,12 @@ fn playing_the_second_filtered_row_queues_only_the_visible_sorted_songs() {
     rt.click("browse-track-0-3");
     // Pressing a cover can prefetch the song before it asks to play.
     let edits = std::iter::from_fn(|| actions.try_recv().ok())
-        .filter(|a| !matches!(a, Sent::Prefetch { .. } | Sent::Prepare(_)))
+        .filter(|a| {
+            !matches!(
+                a,
+                Sent::Prefetch { .. } | Sent::Prepare(_) | Sent::WakeOutput
+            )
+        })
         .collect::<Vec<_>>();
     let [Sent::QueueFrom(QueueAction::PlayFrom { tracks, start, .. }, _, asked)] = &edits[..]
     else {

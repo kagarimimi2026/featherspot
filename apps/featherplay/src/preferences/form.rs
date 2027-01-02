@@ -120,8 +120,15 @@ pub(super) struct Answer<T> {
     pub label: String,
     /// The name of the group that starts here.
     pub head: Option<String>,
-    /// More about it, under its name.
-    pub small: String,
+    pub note: Option<Note>,
+    /// Shown while the saved one can't be had, so choosing it is a change.
+    pub stands_in: bool,
+}
+
+pub(super) enum Note {
+    Below(String),
+    End(String),
+    Needs(String),
 }
 
 impl<T> Answer<T> {
@@ -131,7 +138,8 @@ impl<T> Answer<T> {
             id: None,
             label,
             head: None,
-            small: String::new(),
+            note: None,
+            stands_in: false,
         }
     }
 }
@@ -163,7 +171,8 @@ impl Answers {
                     id: a.id,
                     label: a.label,
                     head: a.head,
-                    small: a.small,
+                    note: a.note,
+                    stands_in: a.stands_in,
                 };
                 (a.value, named)
             })
@@ -380,7 +389,10 @@ impl<'a> Form<'a> {
                 ..Row::default()
             };
         }
-        let few = answers.all.len() <= 3 && letters <= 24 && said.is_none();
+        let few = answers.all.len() <= 3
+            && letters <= 24
+            && said.is_none()
+            && answers.all.iter().all(|a| a.note.is_none());
         let mut row = if few {
             self.chips(e, answers)
         } else {
@@ -474,16 +486,24 @@ impl<'a> Form<'a> {
             let chosen = at == Some(i);
             let key = format!("pref-{name}-{i}");
             let act = act.clone();
+            let changes = !chosen || answer.stands_in;
+            let say = Say::new(&key, &answer.label);
+            let (say, below) = match &answer.note {
+                Some(Note::Below(text)) => (say, text.as_str()),
+                Some(Note::End(text)) => (say.hint(text), ""),
+                Some(Note::Needs(why)) => (say.can(Can::No(why)), ""),
+                None => (say, ""),
+            };
             list.add(
                 look,
-                Say::new(&key, &answer.label),
+                say,
                 answer.id.as_deref().unwrap_or(&key),
-                &answer.small,
+                below,
                 chosen,
                 move |s, _| {
                     if s.preferences.dropdown == Some(name) {
                         close_list(s);
-                        if !chosen && table::usable(s, name) {
+                        if changes && table::usable(s, name) {
                             act(s, i);
                         }
                     }

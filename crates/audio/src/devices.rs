@@ -249,9 +249,8 @@ impl Output {
     }
 
     /// Starts or stops the device callback. While stopped, the mixer and its sources don't
-    /// advance, and the device keeps its buffer. Starting again is near-instant within a
-    /// few seconds; once Windows has let the device go idle (8-15 s with nothing playing on
-    /// it, 2026-11-10), the first callback comes ~80-90 ms after the start.
+    /// advance, and the device keeps its buffer. On Windows the first callback comes 80-90 ms
+    /// after a start.
     /// A device stream that failed to start or stop is dead (cpal's stream thread is gone),
     /// and every later call fails too, so the caller opens a new one.
     pub fn set_playing(&mut self, on: bool) -> Result<(), String> {

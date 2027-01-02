@@ -12,6 +12,7 @@ use rune::{Align, Key, Live, ScrollFade, ScrollSpec, Side, Tx};
 
 use super::opening::{LEAST, between, over};
 use super::pop::Aimed as _;
+use super::rows::ALONE;
 use super::*;
 use crate::ui::contrast;
 use crate::ui::look::laid;
@@ -30,10 +31,10 @@ const ROW_SPACE: f32 = 2. * (INSET + PAD) + 10. + CHECK;
 const CORNER: f32 = 23.;
 /// Below this share the surface lies on the button to within a point.
 const LANDED: f32 = 0.008;
+/// When the button gives its place to a different label.
+const HANDOFF: f32 = 0.3;
 /// How near its ground gets to a new answer before the surface closes.
 const NEAR: f32 = 9.;
-/// Not quite 1, so that what is on it is drawn as one before it goes on the page.
-const ALONE: f32 = 0.999;
 const BOUNDS: &str = "dropdown-space";
 type Rect = [f32; 4];
 
@@ -163,13 +164,18 @@ fn link(s: &State, mut button: El, says: Option<&str>, open: bool) -> El {
 }
 
 pub(crate) fn opens(button: El, show: impl Fn(&mut State, &mut Tx) + Copy + 'static) -> El {
+    let open = move |s: &mut State, tx: &mut Tx| {
+        s.front.spent.set(None);
+        s.presses.brought_by(tx.press_point().is_some());
+        show(s, tx);
+    };
     button
-        .on_press(show)
+        .on_press(open)
         .on_key(move |s: &mut State, event, tx| {
             if matches!(event.key, Key::Down | Key::Up)
                 && (event.mods.is_empty() || event.mods == rune::Mods::ALT)
             {
-                show(s, tx);
+                open(s, tx);
                 return true;
             }
             false
@@ -206,17 +212,21 @@ pub(crate) fn rows(key: &str) -> El {
 /// A row on the surface, whatever it is for.
 pub(crate) fn row(look: &Look, say: Say<'_>) -> El {
     let response = motion::fade(motion::HOVER);
-    target(look, say, true)
+    let row = target(look, say, true)
         .w_full()
         .min_h(36.)
         .py(7.)
         .px(PAD)
         .gap(10.)
         .radius(18.)
-        .hover(look.hover)
-        .press(look.ink.alpha(0.16))
-        .hover_motion(response, response)
-        .focus_ring(2., -2., look.ink)
+        .focus_ring(2., -2., look.ink);
+    if say.live() {
+        row.hover(look.hover)
+            .press(look.ink.alpha(0.16))
+            .hover_motion(response, response)
+    } else {
+        row
+    }
 }
 
 /// The row keeps the caller's role and activation. The chosen value and
@@ -243,6 +253,8 @@ impl Default for Lines {
             chosen: None,
             named: true,
             end: Live::new([0.; 2]),
+            width: Live::new(1.),
+            field: None,
         }
     }
 }
@@ -262,6 +274,44 @@ pub(crate) struct Lines {
     named: bool,
     /// How far what ends a row is from its last place.
     end: Live<[f32; 2]>,
+    width: Live<f32>,
+    field: Option<Field>,
+}
+
+struct Field {
+    rect: Live<Rect>,
+    ink: Live<f32>,
+}
+
+impl Lines {
+    pub(crate) fn fit(&self, el: El) -> El {
+        el.origin(0., 0.5).live_w_frac(&self.width)
+    }
+
+    pub(crate) fn field(&mut self, el: El) -> El {
+        let field = Field {
+            rect: Live::new([0.; 4]),
+            ink: Live::new(0.),
+        };
+        let el = el.live_rect(&field.rect).live_opacity(&field.ink);
+        self.field = Some(field);
+        el
+    }
+
+    fn resize(&self, [_, y, w, _]: Rect, [_, top, wide, high]: Rect) {
+        let inner = (wide - 2. * INSET).max(0.);
+        self.width.set(inner / (w - 2. * INSET).max(1.));
+        if let Some(field) = &self.field {
+            // Opening upwards, the field has only the space above the first
+            // result. Fade it in as the gap between them opens.
+            let down = top - y;
+            let gap = INSET - down;
+            let tall = (high - 2. * INSET).min(36. + gap.min(0.)).max(0.);
+            field.rect.set([0., down, inner, tall]);
+            field.ink.set(over(gap, [0., INSET]));
+        }
+        self.end.set([wide - w, 0.]);
+    }
 }
 
 impl List {
@@ -326,30 +376,6 @@ impl List {
                 Color::TRANSPARENT
             }),
         };
-        let name = say.name;
-        self.wide = self
-            .wide
-            .max((width(name) - SPACE).min(self.room) + ROW_SPACE + 10.);
-        let title = label(name, self.room, look.ink)
-            .font(if chosen { Type::RowTitle } else { Type::Text }.style())
-            .live_text_color(&line.ink)
-            .live_opacity(&line.show)
-            .live_offset(&line.ride);
-        let mut words = col()
-            .grow(1.)
-            .min_w(0.)
-            .child(col().w_full().drawn_rect_into(&line.title).child(title));
-        if !small.is_empty() {
-            words = words.child(
-                super::words(small, Type::SecondLine, look.ink2)
-                    .live_text_color(&line.quiet)
-                    .live_offset(&line.ride),
-            );
-        }
-        let check = Glyph::Check
-            .el(CHECK, look.on_solid)
-            .live_opacity(&line.check)
-            .live_offset(&line.end);
         let row = row(look, say);
         let row = if chosen {
             let ring = look.on_solid;
@@ -363,19 +389,18 @@ impl List {
             .role(role)
             .fill(line.fill.get())
             .live_fill(&line.fill)
-            .drawn_rect_into(&line.rect)
-            .child(words)
-            .child(check);
-        let row = if small.is_empty() {
-            row
-        } else {
-            row.description(small)
-        };
+            .drawn_rect_into(&line.rect);
+        let row = self.content(row, look, say, &line, small, chosen);
         let row = if role == "menuitemradio" {
             row.checked(chosen)
         } else {
             row.a11y_selected(chosen)
         };
+        self.lines.all.push(line);
+        if !say.live() {
+            self.rows.children.push(row);
+            return;
+        }
         let identity = Rc::<str>::from(identity);
         let row = row.on_aimed_press(
             move |_| identity.clone(),
@@ -389,8 +414,69 @@ impl List {
                 act(s, tx);
             },
         );
-        self.lines.all.push(line);
         self.rows.children.push(row);
+    }
+
+    fn content(
+        &mut self,
+        row: El,
+        look: &Look,
+        say: Say<'_>,
+        line: &Line,
+        small: &str,
+        chosen: bool,
+    ) -> El {
+        let name = say.name;
+        let wide = (width(name) - SPACE).min(self.room) + ROW_SPACE + 10.;
+        let ink = if say.live() { look.ink } else { look.ink3 };
+        let mut title = label(name, self.room, ink)
+            .font(if chosen { Type::RowTitle } else { Type::Text }.style())
+            .live_opacity(&line.show)
+            .live_offset(&line.ride);
+        if say.live() {
+            title = title.live_text_color(&line.ink);
+        }
+        let check = Glyph::Check
+            .el(CHECK, look.on_solid)
+            .live_opacity(&line.check);
+        let hint = match say.can {
+            Can::No(why) => why,
+            _ => say.hint,
+        };
+        if !hint.is_empty() {
+            let style = Type::SecondLine;
+            let size = slots::wide(hint, style.style(), 0.) + 2.;
+            self.wide = self.wide.max((wide + size + 22.).min(MAX_WIDTH));
+            let end = super::words(hint, style, look.ink2)
+                .w(size)
+                .shrink()
+                .min_w(0.)
+                .live_text_color(&line.quiet)
+                .live_offset(&line.end);
+            return row
+                .description(hint)
+                .child(col().drawn_rect_into(&line.title).child(title))
+                .child(check.live_offset(&line.ride))
+                .child(rune::row().grow(1.).min_w(0.).justify_end().child(end));
+        }
+        self.wide = self.wide.max(wide);
+        let mut words = col()
+            .grow(1.)
+            .min_w(0.)
+            .child(col().w_full().drawn_rect_into(&line.title).child(title));
+        if !small.is_empty() {
+            words = words.child(
+                super::words(small, Type::SecondLine, look.ink2)
+                    .live_text_color(&line.quiet)
+                    .live_offset(&line.ride),
+            );
+        }
+        let row = row.child(words).child(check.live_offset(&line.end));
+        if small.is_empty() {
+            row
+        } else {
+            row.description(small)
+        }
     }
 
     #[cfg(feature = "probe")]
@@ -431,40 +517,23 @@ impl List {
 }
 
 /// The second press of a double click must not take what came into view
-/// underneath the pointer. On the button it closes the surface again, and on a
-/// row that turned to another page it does nothing.
+/// underneath the pointer. On the button it closed the surface already (`pop::watch`),
+/// and on a row that turned to another page it does nothing.
 pub(crate) fn again(s: &mut State, tx: &mut Tx) -> bool {
     let at = tx.press_point();
-    let opened = s.front.dropdown.borrow().as_ref().and_then(|f| f.since);
     if let (Some(at), Some(spent)) = (at, s.front.spent.get())
-        // One that was opened since then had a press of its own in between.
-        && opened.is_some_and(|opened| opened < spent.from)
         && tx.clock() < spent.until
         && (at.window_x - spent.at[0]).abs() <= spent.reach
         && (at.window_y - spent.at[1]).abs() <= spent.reach
     {
         return true;
     }
-    let close = s.front.dropdown.borrow().as_ref().and_then(|f| {
-        let [x, y, w, h] = f.button.get();
-        let point = at?;
-        let on = point.window_x >= x
-            && point.window_x <= x + w
-            && point.window_y >= y
-            && point.window_y <= y + h;
-        // Another element is under the pointer by now, which counts its own.
-        // Later than this it can be a row that somebody has read.
-        let since = f.since.map_or(0., |opened| Tick::from(&*tx).now - opened);
-        let twice = since < tx.double_click_interval().min(0.25) || tx.press_clicks() > 1;
-        (on && twice).then_some(f.close)
-    });
-    if let Some(close) = close {
-        close(s);
-    } else if let Some(at) = at {
-        let from = tx.clock();
-        let until = from + tx.double_click_interval();
+    if !pop::meant(s, tx) {
+        return true;
+    }
+    if let Some(at) = at {
+        let until = tx.clock() + tx.double_click_interval();
         s.front.spent.set(Some(Spent {
-            from,
             at: [at.window_x, at.window_y],
             // A finger comes down less exactly than a mouse.
             reach: if at.touch() { 16. } else { pop::APART },
@@ -472,7 +541,7 @@ pub(crate) fn again(s: &mut State, tx: &mut Tx) -> bool {
         }));
         tx.wake_at_key(SPENT, until);
     }
-    close.is_some()
+    false
 }
 
 /// Where and until when the second press of a double click on a row could come.
@@ -481,7 +550,6 @@ pub(crate) fn again(s: &mut State, tx: &mut Tx) -> bool {
 pub(crate) struct Spent {
     at: [f32; 2],
     reach: f32,
-    from: f64,
     until: f64,
 }
 const SPENT: rune::WakeKey = rune::WakeKey::new(u64::from_be_bytes(*b"drop-two"));
@@ -508,6 +576,13 @@ fn reduced_motion(s: &State) -> bool {
     s.wheel.reduced.get() || cfg!(target_os = "android")
 }
 
+impl Flight {
+    /// What closes it, while it is open.
+    pub(crate) fn open(&self) -> Option<fn(&mut State)> {
+        self.present.then_some(self.close)
+    }
+}
+
 /// What the button grows into.
 pub(crate) struct Sheet<'a> {
     pub key: &'a str,
@@ -532,7 +607,9 @@ impl Sheet<'_> {
             return el();
         };
         let (look, key, reduced) = (&s.look, self.key, reduced_motion(s));
-        let [_, _, width, height] =
+        // The button springs back under the surface. Anchor to its layout so
+        // its changing paint bounds cannot move a list that is already open.
+        let button @ [_, _, width, height] =
             rune::memo::window_layout(&f.key).unwrap_or([0., 0., 0., HEIGHT]);
         let same = f.page == self.page;
         // In another window there can be more room on the other side.
@@ -593,23 +670,7 @@ impl Sheet<'_> {
             .live_opacity(&f.seat_ink)
             .inert()
             .a11y_hidden();
-        // The edge uncovers only the paint. A clip would also keep the pointer
-        // from what is still to come, and some are faster than the edge.
-        let cut = el()
-            .key("dropdown-cut")
-            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .blend_mode(rune::BlendMode::DstIn)
-            .live_opacity(&f.cut)
-            .inert()
-            .a11y_hidden()
-            .child(
-                el().key("dropdown-seen")
-                    .absolute(0., 0.)
-                    .size(1., 1.)
-                    .radius(CORNER)
-                    .fill(Color::BLACK)
-                    .live_rect(&f.ground),
-            );
+        f.lines = self.lines;
         let across = || col().w_full().min_h(0.).shrink();
         let mut held = across().padding(INSET);
         let mut n = 0;
@@ -634,13 +695,13 @@ impl Sheet<'_> {
             held = held.child(part);
         }
         f.seats.truncate(n);
-        let mut inside = across().key("dropdown-inside");
+        let mut inside = across().key("menu-inside").clip_rounded(CORNER);
         if !reduced {
             inside = inside.live_opacity(&f.whole).child(mark);
         }
         inside = inside.child(held);
         if !reduced {
-            inside = inside.child(cut);
+            inside = inside.child(rows::cut(&f.ground, &f.cut, CORNER));
         }
         let mut panel = crate::ui::transient_popup(self.close)
             .key(key)
@@ -649,7 +710,8 @@ impl Sheet<'_> {
             .hit()
             .w(self.wide.max(width))
             .focus_return(&f.key)
-            .anchored_fit(&f.key, f.side.unwrap_or(Side::Bottom), self.side, -height)
+            .anchored_rect_fit(button, f.side.unwrap_or(Side::Bottom), self.side, -height)
+            .anchored_scope(&f.key)
             .anchored_flip(f.side.is_none())
             .anchored_in(BOUNDS)
             .anchored_flip_align(false)
@@ -676,7 +738,6 @@ impl Sheet<'_> {
         f.takes = None;
         f.said.clone_from(&f.says);
         f.close = self.close;
-        f.lines = self.lines;
         f.last = Some(panel.clone());
         let panel = f.with_name(panel, look);
         if reduced {
@@ -704,8 +765,6 @@ pub(crate) struct Flight {
     said: String,
     /// Whether it takes the name along as it closes, once that is known.
     takes: Option<bool>,
-    /// When it opened, by the frame clock.
-    since: Option<f64>,
     close: fn(&mut State),
     lines: Lines,
     picked: Option<usize>,
@@ -781,7 +840,6 @@ impl Flight {
             says: String::new(),
             said: String::new(),
             takes: None,
-            since: None,
             close: |_| {},
             lines: Lines::default(),
             picked: None,
@@ -873,11 +931,6 @@ impl Flight {
 
     fn step(&mut self, s: &State, tx: &mut Tx, keys: bool) {
         let tick = Tick::from(&*tx);
-        if self.present {
-            self.since.get_or_insert(tick.now);
-        } else {
-            self.since = None;
-        }
         let reduced = reduced_motion(s);
         let travel = !reduced && !s.art.unseen;
         let change = !self.present && self.picked.is_some() && self.picked != self.lines.chosen;
@@ -942,7 +995,7 @@ impl Flight {
         self.now.set(now);
         self.ground.set([now[0] - x, now[1] - y, now[2], now[3]]);
         // The rows keep their distance to the edge that the names start at.
-        self.lines.end.set([now[2] - full[2], 0.]);
+        self.lines.resize(panel, now);
         let from = now[0].max(x);
         let ride = if reduced { 0. } else { from - x };
         self.ride.set([ride, 0.]);
@@ -1074,7 +1127,7 @@ impl Flight {
         } else if said.is_some() {
             1.
         } else {
-            1. - over(k, [0.04, 0.3])
+            1. - over(k, [0.04, HANDOFF])
         };
         self.name_ink.set(name);
         self.arrow.set([
@@ -1113,12 +1166,13 @@ impl Flight {
                     1.
                 };
                 // Nothing shows through the name and its ground.
-                let hidden = (covered(at_mark, at) * f32::from(own != Some(at) && !holds))
-                    .max(covered(seed, at) * name * f32::from(said.is_none()));
-                over(share, [0.25, 1.])
-                    * over(k, [0.06, 0.4])
-                    * page
-                    * (1. - over(hidden, [0., 0.4]))
+                let hidden = covered(at_mark, at) * f32::from(own != Some(at) && !holds);
+                let reveal = if said.is_none() && !self.bare && covered(seed, at) > 0. {
+                    [HANDOFF, 0.5]
+                } else {
+                    [0.06, 0.4]
+                };
+                over(share, [0.25, 1.]) * over(k, reveal) * page * (1. - over(hidden, [0., 0.4]))
             };
             seat.ink.set(ink.max(LEAST));
         }

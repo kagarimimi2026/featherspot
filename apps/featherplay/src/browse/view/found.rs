@@ -1,6 +1,6 @@
 use super::{
     SearchFilter, State,
-    collection::{Layout, pill},
+    collection::{Layout, pill, tool},
     data::{VideoPart, VideoSource, Videos},
     menus, rows,
 };
@@ -34,6 +34,55 @@ pub(in crate::browse) fn search_side(from: SearchFilter, to: SearchFilter) -> f3
     if slot(from) < slot(to) { 1. } else { -1. }
 }
 
+pub(super) fn spelling(s: &State, width: f32) -> Option<El> {
+    use crate::search::query::{Query, classify};
+    use featherplay_core::{text::plain, tr};
+    let b = &s.browse;
+    let (typed, filter) = b.search.as_ref()?;
+    let query = b.content.spelling.as_deref()?;
+    if b.task.is_some() || b.error.is_some() || query == typed || classify(query) != Query::Music {
+        return None;
+    }
+    let words = format!("\u{2068}{}\u{2069}", plain(query));
+    let label = tr!("Did you mean {}?", words);
+    let at = label.find(&words)?;
+    let line = parts::say(&label, Type::Text, s.look.ink2)
+        .spans(vec![
+            rune::Span::new(at, at + words.len())
+                .bold()
+                .color(s.look.ink),
+        ])
+        .group_color(s.look.ink)
+        .min_w(0.)
+        .shrink()
+        .help_when_truncated(&label);
+    let generation = b.generation;
+    let filter = *filter;
+    let key = format!("search-spelling-{generation}");
+    let target = parts::target(&s.look, Say::new(&key, &label), false)
+        .self_start()
+        .max_w(width)
+        .h(height::TAB)
+        .mt(10.)
+        .radius(4.)
+        .live_region(LiveRegion::Polite)
+        .child(line)
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            if s.browse.generation == generation
+                && let Some(query) = s.browse.content.spelling.clone()
+            {
+                crate::search::submit_query(s, query, filter);
+                if let Some(i) = slot(filter) {
+                    tx.focus_when_shown(FILTERS[i].2, tx.focus_visible());
+                }
+            }
+        });
+    Some(motion::answers(
+        parts::felt(target, 0.98),
+        s.wheel.reduced.get(),
+    ))
+}
+
 pub(super) fn tabs(s: &State, width: f32, filter: SearchFilter) -> El {
     let words = FILTERS.map(|(_, word, _)| s.tr(word));
     let still = s.wheel.reduced.get();
@@ -47,7 +96,7 @@ pub(super) fn tabs(s: &State, width: f32, filter: SearchFilter) -> El {
     );
     let widths = words
         .iter()
-        .map(|name| crate::ui::figures::wide(name, Type::RowTitle) + 24.);
+        .map(|name| crate::ui::figures::wide(name, Type::RowTitle) + 18.);
     let items = words.iter().enumerate().map(|(i, name)| {
         let (kind, _, key) = FILTERS[i];
         let item = crate::ui::parts::target(&s.look, Say::new(key, name), false).on_press(
@@ -59,7 +108,9 @@ pub(super) fn tabs(s: &State, width: f32, filter: SearchFilter) -> El {
         );
         tabs::filter(&s.look, item, name, filter == kind, still)
     });
-    Slots::new(widths, height::TAB, 4., width).row(group, "search-kinds", None, None, still, items)
+    Slots::new(widths, height::TAB, 4., width)
+        .keep_last_pair(4., width)
+        .row(group, "search-kinds", None, None, still, items)
 }
 
 const RETRY_MUSIC: &str = "videos-music-retry";
@@ -360,18 +411,52 @@ pub(super) fn head(s: &State, layout: Layout) -> El {
                 .on_press(move |s: &mut State| act(s, super::Action::Cover)),
         );
     }
-    let more = list::tool(
-        &s.look,
-        Say::new("search-more", &s.tr("More")),
-        Glyph::More,
-        None,
-        false,
-    )
-    .fill(s.theme.selected())
-    .on_press(menus::opener::button(menu));
+    let more = tool(s, "search-more", &s.tr("More"), Glyph::More, 40.)
+        .on_press(menus::opener::button("search-more", menu));
     layout.head(
         el().size(side, side).child(cover),
         info,
         actions.child(more),
     )
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn search_filters_keep_the_last_pair_together() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let s = crate::probe::start("search", true).unwrap();
+    let mut rt = crate::browse::tests::still(s, (1200., 760.));
+    for width in [1280., 1200., 1100., 1060., 480.] {
+        rt.set_viewport((width, 760.), 1.);
+        rt.frame(0.);
+        let y = |key| rt.presented(key).unwrap().0[1];
+        assert_eq!(y("search-podcasts"), y("search-episodes"), "{width}");
+        // The letters of Linux are wider.
+        if width == 1280. || width >= 1100. && cfg!(windows) {
+            assert_eq!(y("search-all"), y("search-episodes"), "{width}");
+        }
+    }
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn shelf_ends_leave_focus_on_the_other_arrow() {
+    let _scope = rune::tooling::HeadlessScopeGuard::enter();
+    let s = crate::probe::start("search", true).unwrap();
+    let mut rt = crate::browse::tests::still(s, (1100., 960.));
+    let key = format!("shelf-{}-1", rt.state.browse.generation);
+    let (left, right) = (format!("{key}--1"), format!("{key}-1"));
+    for (from, to) in [(&right, &left), (&left, &right)] {
+        rt.update(|_, tx| tx.focus(from.clone(), true));
+        rt.frame(0.);
+        crate::browse::tests::type_key(&mut rt, rune::Key::Enter, rune::Mods::NONE);
+        rt.frame(0.25);
+        rt.frame(0.25);
+        assert_eq!(rt.presented_focus_key(), Some(to.as_str()));
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some(from.as_str()) && e.focusable)
+        );
+    }
 }

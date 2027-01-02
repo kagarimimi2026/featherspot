@@ -12,6 +12,7 @@ fn the_cover_keeps_moving_when_up_next_crosses_halfway() {
                     look,
                     letters: featherplay_store::LyricsSize::Medium,
                     full: false,
+                    timing: 0.,
                     card,
                 })
             })
@@ -25,6 +26,36 @@ fn the_cover_keeps_moving_when_up_next_crosses_halfway() {
         });
         for (start, end) in before.into_iter().zip(after) {
             assert!((end - start).abs() < 0.1, "at {w}: {start} to {end}");
+        }
+    }
+}
+
+#[test]
+fn up_next_opens_beside_the_words_in_every_extra_wide_window() {
+    use featherplay_store::LyricsSize::{Large, Medium, Small};
+    for w in [1400., 1448., 1568., 1707., 1779., 1780., 2560.] {
+        for (h, letters, full) in [700., 900., 1440.]
+            .into_iter()
+            .flat_map(|h| [Small, Medium, Large].map(|l| (h, l)))
+            .flat_map(|(h, l)| [(h, l, false), (h, l, true)])
+        {
+            let what = format!("{w}x{h}, {letters:?}, full {full}");
+            let m = Measures::new(Room {
+                window: [w, h],
+                look: Look::Both,
+                letters,
+                full,
+                timing: 0.,
+                card: true,
+            });
+            let words = m.words.x + m.words.pads[0];
+            let end = m.words.x + m.words.w - m.words.pads[1];
+            assert!(!m.hidden, "no words: {what}");
+            assert!(
+                words >= m.cover[0] + m.cover[2] + 20.,
+                "on the cover: {what}"
+            );
+            assert!(end <= crate::stage::next_at(w), "under Up next: {what}");
         }
     }
 }
@@ -143,11 +174,28 @@ fn the_two_line_title_under_the_cover_shares_the_words() {
         let name = words[..n].join(" ");
         let mut s = crate::probe::start("still-now-playing", true).unwrap();
         s.player.as_mut().unwrap().current.as_mut().unwrap().title = name.as_str().into();
+        s.settings.streaming_quality = featherplay_store::StreamingQuality::Premium;
+        s.player.as_mut().unwrap().format =
+            Some(featherplay_controller::controller::SoundPathFormat {
+                quality: featherplay_store::StreamingQuality::High,
+                itag: 251,
+                kbps: 153,
+            });
         let rt = crate::probe::reduced(s, (1100., 800.));
         let [_, _, width, height] = rt.presented("now-title").unwrap().0;
         if height < 1.5 * 28. {
             continue;
         }
+        let tree = rt.accessibility_tree();
+        let (_, title) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("now-title"))
+            .unwrap();
+        assert_eq!(
+            title.description(),
+            Some("Copy name and artist\nHigh · Opus · 153\u{a0}kbps")
+        );
         // (A pixel more: the width is the words' own, and rounding could break them again.)
         let lines = rune::text::measure_line_metrics(&name, heading(22., 28.), Some(width + 1.));
         assert_eq!(lines.len(), 2, "{name:?} at {width} x {height}");
@@ -395,6 +443,8 @@ fn zooming_a_narrow_window_keeps_more_and_its_help_inside() {
     }
     rt.set_viewport((560., 640.), 2.);
     rt.frame(0.1);
+    rt.click("lyrics-language");
+    rt.frame(0.5);
     let (x, y) = rt.find("lyrics-translation-toggle").unwrap();
     rt.pointer_move(x, y);
     rt.frame(0.);
@@ -441,8 +491,6 @@ fn the_song_and_its_controls_stay_clear_of_up_next() {
             "song-back",
             "song-lyrics",
             "song-room",
-            "lyrics-translation-toggle",
-            "lyrics-romanization-toggle",
             "caption",
             "now-tools",
             "now-cover",
@@ -530,32 +578,25 @@ fn the_song_and_its_controls_stay_clear_of_up_next() {
                 for scale in [1., 1.5, 2.] {
                     rt.set_viewport((480., 400.), scale);
                     rt.step_headless(0.1);
-                    // Both languages fit before the room and More or go into More
-                    // together. Four points after Lyrics, two before the caption.
+                    // One language menu sits before More at every width.
                     let [x, _, width, _] = rt.presented("song-lyrics").unwrap().0;
                     let caption = rt.presented("caption").map_or(0., |(r, _)| r[2]);
-                    let boundary = x + width + 4. + 3. * BUTTONS + 40. + 2. + caption;
+                    let boundary = x + width + 4. + 2. * BUTTONS + 40. + 2. + caption;
                     for w in [480., 420., 360., boundary, boundary - 1.] {
                         rt.set_viewport((w, 400.), scale);
                         rt.step_headless(0.1);
                         check(&rt, (w, 400.), false, &format!("{language} {w} at {scale}"));
-                        let languages = ["lyrics-translation-toggle", "lyrics-romanization-toggle"];
-                        for key in languages {
-                            assert_eq!(
-                                rt.find(key).is_some(),
-                                w >= boundary,
-                                "{key} in header at {w}"
-                            );
+                        let [x, y, width, _] = rt.presented("lyrics-language").unwrap().0;
+                        let more = rt.presented("lyrics-menu").unwrap().0;
+                        assert!(x + width <= more[0] && y == more[1]);
+                        rt.click("lyrics-language");
+                        rt.step_headless(0.1);
+                        for key in ["lyrics-translation-toggle", "lyrics-romanization-toggle"] {
+                            let [x, _, width, _] = rt.presented(key).unwrap().0;
+                            assert!(x >= 0. && x + width <= w, "{key} at {w}");
                         }
-                        if w < boundary {
-                            rt.click("lyrics-menu");
-                            rt.step_headless(0.1);
-                            for key in languages {
-                                assert!(rt.find(key).is_some(), "missing {key} in More at {w}");
-                            }
-                            rt.click("lyrics-menu");
-                            rt.step_headless(0.1);
-                        }
+                        rt.click("lyrics-language");
+                        rt.step_headless(0.1);
                     }
                 }
             }

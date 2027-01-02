@@ -44,11 +44,15 @@ pub fn js_engine() -> String {
 
 /// The signed-in account's own `player` request, as the music web player makes it
 /// (`YtDlpResolver::with_signed_player`): the raw answer for the video, asked with the
-/// player's `signatureTimestamp`. `None` while nobody is signed in. Used for songs the
-/// anonymous clients refused for an age check or a network bot check; other resolves stay
-/// anonymous.
+/// player's `signatureTimestamp`. Used for Premium, for age and bot checks and for one
+/// last try after an anonymous refusal. The third argument pins a request to the session
+/// that started it. Return `None` when that session is gone.
 pub type SignedPlayer = Box<
-    dyn Fn(&str, u64) -> Pin<Box<dyn Future<Output = Option<Result<String, SignedError>>> + Send>>
+    dyn Fn(
+            &str,
+            u64,
+            Option<u64>,
+        ) -> Pin<Box<dyn Future<Output = Option<Result<String, SignedError>>> + Send>>
         + Send
         + Sync,
 >;
@@ -58,7 +62,13 @@ pub type SignedPlayer = Box<
 pub enum SignedError {
     /// No answer: DNS, connect, a timeout, a cut connection.
     Network(String),
-    /// Anything else: a refused session, an answer that didn't parse.
+    /// The account was denied access.
+    Refused,
+    /// The login failed before the account could answer about the song.
+    SignInRequired,
+    /// No more clients should be tried.
+    RateLimited,
+    /// Any other failure, including a reply that could not be read.
     Other(String),
 }
 
@@ -66,6 +76,9 @@ impl fmt::Display for SignedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SignedError::Network(m) | SignedError::Other(m) => f.write_str(m),
+            SignedError::Refused => f.write_str("the account request was refused"),
+            SignedError::SignInRequired => f.write_str("the account requires sign-in"),
+            SignedError::RateLimited => f.write_str("HTTP 429"),
         }
     }
 }
@@ -192,9 +205,11 @@ pub fn preprocess_stdio() -> bool {
     }
 }
 
-/// A directly fetchable audio stream. Fetch it with 1 MiB `Range` requests: plain GETs are throttled.
+/// A ranged audio file, or a finite HLS playlist when no file was offered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedStream {
+    /// The file's alternative from the same player answer.
+    pub hls: Option<String>,
     pub url: String,
     pub mime: String,
     pub itag: u32,
@@ -218,17 +233,42 @@ pub struct ResolvedStream {
     pub via: Via,
 }
 
+/// The Premium format of a refused file.
+pub fn premium_format(url: &str) -> Option<u32> {
+    url.split(['?', '&']).find_map(|part| match part {
+        "itag=774" => Some(774),
+        "itag=141" => Some(141),
+        _ => None,
+    })
+}
+
+impl ResolvedStream {
+    /// Use the playlist as the only source. It must never be range-probed as a file.
+    pub fn use_hls(&mut self) -> bool {
+        let Some(master) = self.hls.take() else {
+            return false;
+        };
+        self.url = master;
+        self.mime = featherplay_core::model::HLS_MIME.into();
+        self.itag = 234;
+        self.bitrate_kbps = 0;
+        self.content_length = None;
+        true
+    }
+}
+
 /// Where a stream came from (`ResolvedStream::via`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Via {
     /// The native request as the visionOS app (a URL without challenges).
     NativeVisionOs,
+    /// A direct AAC stream from the iOS producer client.
+    NativeIosProducer,
     /// The native request as the embedded client, its challenges solved in QuickJS.
     NativeEmbedded,
     /// The native request as a TV (`TVHTML5`), its challenges solved in QuickJS.
     NativeTv,
-    /// The native request as the signed-in account's music web player, for an
-    /// age-restricted song; its challenges solved in QuickJS.
+    /// The signed-in music web player, its challenges solved in QuickJS.
     NativeSigned,
     /// yt-dlp with the embedded client (step 2).
     YtDlpEmbedded,
@@ -245,6 +285,7 @@ impl Via {
     pub fn label(self) -> &'static str {
         match self {
             Via::NativeVisionOs => "native visionOS",
+            Via::NativeIosProducer => "native IOS_PRODUCER",
             Via::NativeEmbedded => "native embedded (QuickJS)",
             Via::NativeTv => "native TV (QuickJS)",
             Via::NativeSigned => "native signed in (QuickJS)",
@@ -262,7 +303,7 @@ impl Via {
     }
 }
 
-/// How soon the player may ask for a song resolved ahead (`YtDlpResolver::resolve_ahead`).
+/// How soon the player may ask for a song resolved ahead (`YtDlpResolver::resolve_for_play`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ahead {
     /// A row or card under the pointer, a page's first row, Home's featured song, the
@@ -280,6 +321,8 @@ pub enum Ahead {
 /// Which audio format a resolve asks for (`YtDlpResolver::set_quality`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
+    /// Signed-in formats 774 then 141. Other routes use High.
+    Premium,
     /// Format 251 (Opus in WebM, ~130-160 kbps) when the video has it, else 140.
     #[default]
     High,
@@ -291,7 +334,7 @@ impl Quality {
     /// The formats wanted, best first.
     pub(crate) fn itags(self) -> &'static [u32] {
         match self {
-            Quality::High => &[251, 140],
+            Quality::High | Quality::Premium => &[251, 140],
             Quality::Standard => &[140],
         }
     }
@@ -333,8 +376,7 @@ pub enum ResolveError {
     ToolFailed { code: i32, stderr_tail: String },
     /// Downloading or verifying a sidecar failed (network, checksum mismatch, bad archive).
     Sidecar(SidecarError),
-    /// A resolve ahead of a click that may not come (`Ahead::Maybe`) stopped where it
-    /// would have needed yt-dlp: the click resolves the song.
+    /// A hint stopped before yt-dlp or the last signed-in request. Playback takes over.
     Deferred,
 }
 
@@ -370,6 +412,7 @@ fn rate_limited(lower: &str) -> bool {
         "answered 429",
         "http error 429",
         "http 429",
+        "api error code 429",
         "too many requests",
         "rate-limit",
         "rate limited",

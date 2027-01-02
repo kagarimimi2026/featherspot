@@ -697,21 +697,23 @@ impl Controller {
                     (self.ui.events)(UiEvent::ToastError(sound_output_failed()));
                     return;
                 }
+                AudioEvent::SwitchingToHls { url, at_byte } => {
+                    self.switching_to_hls(&url, at_byte);
+                    return;
+                }
+                AudioEvent::PlayingHls { url } => {
+                    self.playing_hls(&url);
+                    return;
+                }
                 AudioEvent::RefusedAhead { url, at_byte } => {
                     self.refused_ahead(&url, at_byte);
                     return;
                 }
                 AudioEvent::Refused { url, at_byte } => {
-                    if !self.current_refused(&url, at_byte) {
-                        log!("stream URL refused (HTTP 403 at byte {at_byte}) of a track left");
+                    let Some(retry) = self.current_refused(&url, at_byte) else {
                         return;
-                    }
-                    log!("stream URL refused (HTTP 403 at byte {at_byte}), resolving again");
-                    // Where the sound stops: the engine's position now, not the last
-                    // tick's, so the new stream plays on from there (a refused seek's
-                    // position, or the start of a load not sounding yet, stays the player's).
-                    self.tick();
-                    Input::StreamExpired
+                    };
+                    retry
                 }
                 AudioEvent::PreloadRefused { url, at_byte } => {
                     self.preload_refused(&url, at_byte);

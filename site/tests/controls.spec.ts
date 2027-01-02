@@ -56,12 +56,16 @@ test("the shortcut appears only over an empty, unfocused field with room for it"
 
 test("language tools follow Lyrics and English has no Romanize action", async ({ page }) => {
   await ready(page);
-  const tools = replica(page).locator(".languages");
-  await expect(tools).toHaveCSS("opacity", "1");
-  await expect(tools.locator("svg").first()).toBeVisible();
-  await expect(tools.locator("svg").last()).toBeHidden();
+  const tools = replica(page).locator(".languages:visible");
+  await expect(tools).toHaveCount(1);
+  await tools.locator("summary").click();
+  await expect(tools.getByRole("checkbox")).toHaveCount(1);
+  await tools.getByRole("checkbox", { name: /Translation/ }).check();
+  await expect(tools.getByText("No different translation to show.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tools.locator("summary")).toBeFocused();
   await replica(page).locator(".lyrics-pill").click();
-  await expect(tools).toHaveCSS("opacity", "0");
+  await expect(tools).toHaveCount(0);
 });
 
 test("the play button morphs into a rounded square while playing, the glyph turning", async ({ page }) => {
@@ -110,6 +114,14 @@ test("the bar's menu opens and works by keyboard, and Escape or a press elsewher
   await expect(item).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(item).toBeFocused();
+  const speed = more.getByRole("slider", { name: "Playback speed" });
+  await speed.press("ArrowRight");
+  await expect(speed).toHaveValue("1.01");
+  await expect(bar(page).locator(".bar-artist")).toContainText("1.01×");
+  await speed.press("PageDown");
+  await expect(speed).toHaveValue("0.96");
+  await more.getByRole("button", { name: "1×", exact: true }).click();
+  await expect(speed).toHaveValue("1");
   await page.keyboard.press("Escape");
   await expect(item).toBeHidden();
   await expect(button).toBeFocused();
@@ -182,6 +194,9 @@ test("the keys on a song low on Home bring it up whole, above the bar", async ({
   await replica(page).locator("[data-search-input]").focus();
   for (let i = 0; i < 30 && !(await cards.first().evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(cards.first()).toBeFocused();
+  await expect(cards.first().locator(".card-play")).toHaveCSS("border-top-color", "rgba(255, 255, 255, 0.36)");
+  const cover = cards.first().locator(".card-cover");
+  await expect.poll(() => cover.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("0.35");
   const top = (await bar(page).boundingBox())!.y;
   await expect.poll(async () => { const b = (await cards.first().boundingBox())!; return b.y + b.height; }).toBeLessThanOrEqual(top - 5);
 });
@@ -205,9 +220,10 @@ test("Home and Explore run to both edges and finish on a whole cover", async ({ 
     await expect(shelf).toHaveCSS("scroll-behavior", "auto");
     // At 1100 px the rail and the queue leave 548 px between the two insets.
     // Both shelves fit three covers, then move by that span and one gap.
-    await next.click();
+    await next.press("Enter");
     await expect.poll(() => shelf.evaluate((el) => el.scrollLeft)).toBeCloseTo(568, 0);
     await expect(next).toBeDisabled();
+    await expect(prev).toBeFocused();
     const edge = (await shelf.boundingBox())!;
     const last = (await shelf.locator(".card").last().boundingBox())!;
     expect(edge.x + edge.width - last.x - last.width).toBeCloseTo(40, 0);
@@ -398,6 +414,10 @@ test("the playing row's cover shows the app's bars, moving only while playing", 
   await bar(page).locator(".fp-play").click();
   await expect(cover.locator(".bars")).toBeVisible();
   await expect(cover.locator(".i-pause")).toBeHidden();
+  await expect(cover.locator(".bars i").first()).toHaveCSS("animation-name", "bar-dance");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(cover.locator(".bars i").first()).toHaveCSS("animation-name", "none");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(cover.locator(".bars i").first()).toHaveCSS("animation-name", "bar-dance");
 });
 

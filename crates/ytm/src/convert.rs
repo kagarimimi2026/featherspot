@@ -57,18 +57,15 @@ pub(crate) use liked_videos::{Liked, LikedPage, liked_kinds, liked_page, liked_v
 pub use lyrics::{lyrics, lyrics_browse_id, timed_lyrics};
 pub use playlists::{
     PageRows, PlaylistPaging, PlaylistRest, added, edit_outcome, library_albums, library_playlists,
-    library_podcasts, library_songs, library_subscriptions, playlist_first, playlist_head,
-    playlist_saved, playlist_summary, playlist_tracks, playlists_with,
+    library_podcasts, library_songs, library_subscriptions, playlist_details, playlist_first,
+    playlist_head, playlist_saved, playlist_summary, playlist_tracks, playlists_with,
 };
 pub(crate) use playlists::{
     first_page, library_albums_page, library_playlists_page, library_podcasts_page,
     library_songs_page, library_subscriptions_page, saved_by_account, saved_show,
 };
 pub use radio::{radio, radio_page, seed_track};
-pub use search::{
-    search_albums, search_all, search_artists, search_playlists, search_songs, search_suggestions,
-    search_videos,
-};
+pub use search::{search_results, search_suggestions};
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -312,7 +309,7 @@ fn map_kind(kind: ErrorKind) -> ApiError {
     }
 }
 
-fn code_error(code: u64) -> ApiError {
+pub(crate) fn code_error(code: u64) -> ApiError {
     match code {
         401 | 403 => ApiError::AuthExpired,
         404 => ApiError::NotFound,

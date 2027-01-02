@@ -3,13 +3,13 @@
 //! Rune shades a text gradient into a picture of every letter, anew for every
 //! change. So the row is drawn in both inks and only clips move over it, one of
 //! them with a soft edge: nothing is shaped, laid out or rasterized per frame.
-//! The halo is the same row once more, blurred: Rune keeps every blurred letter.
+//! Only the close glow needs the shape of each letter. The wide one follows the row.
 use std::cell::Cell;
 
 use rune::{Color, El, Live, TextStyle, el, text};
 
 use super::place::Rows;
-use super::song::Verse;
+use super::song::Piece;
 
 /// The soft edge of the light, in em.
 const SOFT: f32 = 0.32;
@@ -73,7 +73,7 @@ struct Band {
 /// each row's own ink.
 pub(super) fn light(
     line: usize,
-    verse: &Verse,
+    (text, parts): (&str, &[Piece]),
     rows: &Rows,
     style: TextStyle,
     base: &[Live<f32>],
@@ -81,7 +81,7 @@ pub(super) fn light(
 ) -> Vec<Run> {
     let mut runs = Vec::new();
     for (n, range) in rows.list.iter().enumerate() {
-        let source = &verse.words.text[range.clone()];
+        let source = &text[range.clone()];
         let long = rune::text::advance(source, style);
         let direction = if from_right {
             rune::Direction::Rtl
@@ -96,7 +96,7 @@ pub(super) fn light(
             em: rows.size,
             width,
             from_right,
-            done: Cell::new(verse.parts.is_empty()),
+            done: Cell::new(parts.is_empty()),
             lit: Live::new(0.),
             front: Live::new(0.),
             stop: Live::new(0.),
@@ -107,7 +107,7 @@ pub(super) fn light(
             marks: Cell::new(false),
         };
         let mut bands = vec![band(from_right, base[n].clone())];
-        for part in &verse.parts {
+        for part in parts {
             let a = part.bytes.start.max(range.start);
             let b = part.bytes.end.min(range.end);
             if a >= b {
@@ -135,7 +135,7 @@ pub(super) fn light(
                 end: at(b),
             });
         }
-        if bands[0].edges.is_empty() && !verse.parts.is_empty() {
+        if bands[0].edges.is_empty() && !parts.is_empty() {
             continue;
         }
         if bands.len() > 1 {
@@ -386,17 +386,32 @@ impl Band {
             room
         };
 
-        el().absolute(x, -room)
+        // The wide glow loses the letters' shape. Draw it once per row
+        // instead of caching a large blurred mask for every glyph.
+        let band = em * 0.30;
+        let wide_glow = el()
+            .absolute(at, room + (height - band) * 0.5)
+            .size(self.width, band)
+            .radius(band * 0.5)
+            .shadow(0., HALO[1] * em, inks[1]);
+        let light = el()
+            .absolute(x, -room)
             .size(wide, height + 2. * room)
             .inert()
-            .a11y_hidden()
-            .clip_fade_x_edges(left, right)
-            .origin(side, 0.5)
-            .live_w_frac(&self.reach)
-            .live_opacity(&self.glow)
-            .children(
-                [1, 0].map(|n| soft(letters.clone(), HALO[n] * em, inks[n]).absolute(at, room)),
-            )
+            .a11y_hidden();
+        let light = if self.edges.is_empty() {
+            light
+        } else {
+            light
+                .clip_fade_x_edges(left, right)
+                .origin(side, 0.5)
+                .live_w_frac(&self.reach)
+        };
+        // Fading the pair together needs a surface the size of the whole glow.
+        let close = soft(letters, HALO[0] * em, inks[0]).absolute(at, room);
+        light
+            .child(wide_glow.live_opacity(&self.glow))
+            .child(close.live_opacity(&self.glow))
     }
 
     /// The row in the ink of the voice, over the row in its own. The two are

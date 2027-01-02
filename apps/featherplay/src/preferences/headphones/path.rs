@@ -2,7 +2,7 @@
 //! peak since the previous read, including between two window frames.
 use featherplay_audio::LimiterReading;
 use featherplay_controller::controller::{
-    SoundPath, SoundPathDevice as Device, SoundPathHeadphones as Phones,
+    SoundPath, SoundPathDevice as Device, SoundPathHeadphones as Phones, SoundPathSong,
 };
 use featherplay_core::tr;
 use featherplay_store::{Equalizer, Loudness};
@@ -181,14 +181,8 @@ fn link(s: &State, width: f32, text: &str) -> El {
         .portal("home-popup", body.child(list))
 }
 
-fn decimal(number: String) -> String {
-    number
-        .replace('.', tr!("decimal separator" => "."))
-        .replace('-', "−")
-}
-
 pub(super) fn db(gain: f32) -> String {
-    decimal(format!("{gain:.1}\u{a0}dB"))
+    figures::decimal(&format!("{gain:.1}\u{a0}dB"))
 }
 
 fn detail(name: &str, value: &str, room: f32) -> String {
@@ -207,11 +201,21 @@ fn rate(name: &str, hz: Option<u32>, room: f32) -> String {
     match hz.filter(|&hz| hz > 0) {
         Some(hz) => detail(
             name,
-            &format!("{}\u{a0}kHz", decimal((hz as f64 / 1000.).to_string())),
+            &format!(
+                "{}\u{a0}kHz",
+                figures::decimal(&(hz as f64 / 1000.).to_string())
+            ),
             room,
         ),
         None => detail(name, tr!("Not known yet"), room),
     }
+}
+
+fn source_detail(song: &SoundPathSong, room: f32) -> String {
+    let Some(value) = song.format.and_then(crate::controls::stream_format) else {
+        return rate(&song.title, song.sample_rate_hz, room);
+    };
+    detail(&song.title, &rate(&value, song.sample_rate_hz, room), room)
 }
 
 fn steps(path: &SoundPath, wide: f32) -> [(Glyph, &'static str, String); 7] {
@@ -223,7 +227,7 @@ fn steps(path: &SoundPath, wide: f32) -> [(Glyph, &'static str, String); 7] {
     let device_label = tr!("Device");
     let song = path.song.as_ref().map_or_else(
         || tr!("Nothing playing").to_owned(),
-        |song| rate(&song.title, song.sample_rate_hz, room(source)),
+        |song| source_detail(song, room(source)),
     );
     let model = |name: &str, value: &str| detail(name, value, room(headphones));
     let phones = match &path.headphones {

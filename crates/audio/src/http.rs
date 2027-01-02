@@ -93,17 +93,17 @@ const GATE_RETRIES: [Duration; 3] = [
     Duration::from_millis(1000),
 ];
 
-/// The `c=` of the embedded player's and the visionOS app's URLs: a 403 there is final.
-/// The resolver hands one over at once, or, when it had an ad gate, once a check found it
-/// open (a visionOS one with a gate isn't handed over at all).
-const UNGATED_CLIENTS: [&str; 2] = ["c=WEB_EMBEDDED_PLAYER", "c=VISIONOS"];
+/// The resolver hands these URLs over without a gate or after a check found them
+/// open. A 403 at the first byte can go straight to the backup.
+const UNGATED_CLIENTS: [&str; 3] = ["c=WEB_EMBEDDED_PLAYER", "c=VISIONOS", "c=IOS_PRODUCER"];
 
 /// The first chunk of a stream. A 403 is tried again a few times (see `GATE_RETRIES`)
 /// before it counts as an expired URL, except on a URL without an ad gate.
 async fn first_range(client: &reqwest::Client, url: &str) -> Result<reqwest::Response, Failure> {
-    let gated = !url
-        .split_once('?')
-        .is_some_and(|(_, q)| q.split('&').any(|p| UNGATED_CLIENTS.contains(&p)));
+    let gated = !url.split_once('?').is_some_and(|(_, q)| {
+        q.split('&')
+            .any(|p| UNGATED_CLIENTS.contains(&p) || matches!(p, "itag=774" | "itag=141"))
+    });
     let retries: &[Duration] = if gated { &GATE_RETRIES } else { &[] };
     let mut tries = retries.iter();
     loop {
@@ -150,7 +150,7 @@ pub(crate) async fn get_range(
 }
 
 /// What `get_range` says of a request from byte `start` the server answered with `status`.
-fn status_error(status: StatusCode, start: u64) -> Failure {
+pub(crate) fn status_error(status: StatusCode, start: u64) -> Failure {
     let kind = match status {
         StatusCode::TOO_MANY_REQUESTS => FailKind::RateLimited,
         StatusCode::REQUEST_TIMEOUT => FailKind::Network,

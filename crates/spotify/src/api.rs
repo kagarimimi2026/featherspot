@@ -230,6 +230,7 @@ impl SpotifyClient {
             handle: info.handle,
             byline: Some("Spotify".into()),
             has_channel: true,
+            premium: None,
             photo: info.photo,
             account: None,
             active: true,

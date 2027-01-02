@@ -1,3 +1,5 @@
+mod premium;
+
 use super::*;
 use crate::expiry::query_param;
 
@@ -121,7 +123,7 @@ fn client(s: &ResolvedStream) -> String {
 #[tokio::test]
 async fn a_resolve_asks_as_visionos_first() {
     let (base, log) = two_clients(VISIONOS_PLAYER.to_string());
-    let (r, _dir) = seeded_with_visionos("visionos", &base);
+    let (r, _dir) = seeded_asking("visionos", &base, clients::ORDER);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!(log.lock().unwrap().len(), 1, "one request");
     assert_eq!((client(&s).as_str(), s.itag), ("VISIONOS", 251));
@@ -201,11 +203,15 @@ const VISIONOS_REFUSAL: &str =
 
 /// The embed always refuses this song. The other client's answer varies.
 fn refusing_embed(visionos: &'static str) -> (String, test_server::Log) {
-    let embed = r#"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"Video unavailable"}}"#;
+    refusing(visionos.to_string(), "Video unavailable")
+}
+
+fn refusing(visionos: String, embed: &str) -> (String, test_server::Log) {
+    let embed = VISIONOS_REFUSAL.replace("This video is not available", embed);
     test_server::serve(
         move |method, path, body| match (method, path.split('?').next().unwrap()) {
             ("POST", "/youtubei/v1/player") if body.contains(r#""VISIONOS""#) => {
-                (200, visionos.to_string())
+                (200, visionos.clone())
             }
             ("POST", "/youtubei/v1/player") => (200, embed.to_string()),
             _ => (404, String::new()),
@@ -227,6 +233,28 @@ async fn both_clients_refusing_a_song_is_not_available() {
         NativeError::NotAvailable("UNPLAYABLE: This video is not available".into())
     );
     assert_eq!(log.lock().unwrap().len(), 2, "visionOS, then the embed");
+
+    // Reasons YouTube gives every client.
+    let country = "The uploader has not made this video available in your country";
+    let unfinished = "We're processing this video. Check back later.";
+    for (why, embed) in [(country, "Video unavailable"), (unfinished, unfinished)] {
+        let said = VISIONOS_REFUSAL.replace("This video is not available", why);
+        let (base, _) = refusing(said, embed);
+        let (r, _dir) = seeded_with_visionos("not-available-reason", &base);
+        let e = r.resolve(VIDEO, Quality::High).await.unwrap_err();
+        assert_eq!(e, NativeError::NotAvailable(format!("UNPLAYABLE: {why}")));
+    }
+
+    let members = "This video is only available to Music Premium members";
+    let said = VISIONOS_REFUSAL.replace("This video is not available", members);
+    let (base, log) = refusing_embed(said.leak());
+    let (r, _dir) = seeded_with_visionos("members-only", &base);
+    let e = r.resolve(VIDEO, Quality::High).await.unwrap_err();
+    assert_eq!(
+        e,
+        NativeError::NotAvailable(format!("UNPLAYABLE: {members}"))
+    );
+    assert_eq!(log.lock().unwrap().len(), 1, "no other client plays it");
 
     let (base, _) = refusing_embed(VISIONOS_REFUSAL);
     let (r, _dir) = seeded("not-available-embed", &base);
@@ -866,12 +894,14 @@ async fn an_age_restricted_song_is_asked_as_the_account() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let ask = |body: &'static str| -> SignedPlayer {
         let asked = asked.clone();
-        Box::new(move |video: &str, sts: u64| {
+        Box::new(move |video: &str, sts: u64, _| {
             asked.lock().unwrap().push((video.to_string(), sts));
             Box::pin(async move { Some(Ok(body.to_string())) })
         })
     };
-    let s = r.resolve_signed(VIDEO, Quality::High, &ask(PLAYER)).await;
+    let s = r
+        .resolve_signed(VIDEO, Quality::High.itags(), &ask(PLAYER), None)
+        .await;
     let s = s.unwrap().unwrap();
     assert_eq!(s.via, Via::NativeSigned);
     assert_eq!(
@@ -880,7 +910,12 @@ async fn an_age_restricted_song_is_asked_as_the_account() {
     );
     // Not age-verified: the account's answer is an age check too.
     let e = r
-        .resolve_signed("TxEHAQ7-bms", Quality::High, &ask(AGE_GATED_PLAYER))
+        .resolve_signed(
+            "TxEHAQ7-bms",
+            Quality::High.itags(),
+            &ask(AGE_GATED_PLAYER),
+            None,
+        )
         .await;
     assert!(matches!(e, Some(Err(NativeError::Skip(_)))), "{e:?}");
     assert_eq!(
@@ -890,9 +925,9 @@ async fn an_age_restricted_song_is_asked_as_the_account() {
             ("TxEHAQ7-bms".to_string(), 20752)
         ]
     );
-    let signed_out: SignedPlayer = Box::new(|_, _| Box::pin(async { None }));
+    let signed_out: SignedPlayer = Box::new(|_, _, _| Box::pin(async { None }));
     assert!(
-        r.resolve_signed(VIDEO, Quality::High, &signed_out)
+        r.resolve_signed(VIDEO, Quality::High.itags(), &signed_out, None)
             .await
             .is_none()
     );
@@ -949,9 +984,8 @@ fn tv_player() -> String {
     PLAYER.replace("c%3DWEB_EMBEDDED_PLAYER", "c%3DTVHTML5")
 }
 
-/// A server for the three clients, each answering by its `clientName`: `visionos` and
-/// `tv` for those, the recorded embedded answer for the embed. Logs each client asked.
-fn three_clients(visionos: String, tv: String) -> (String, Arc<Mutex<Vec<String>>>) {
+/// Each client answers by its `clientName`. Logs each client asked.
+fn client_server(visionos: String, ios: String, tv: String) -> (String, Arc<Mutex<Vec<String>>>) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let seen = asked.clone();
     let (base, _log) = test_server::serve(move |method, path, body| {
@@ -966,6 +1000,7 @@ fn three_clients(visionos: String, tv: String) -> (String, Arc<Mutex<Vec<String>
                 seen.lock().unwrap().push(name.clone());
                 match name.as_str() {
                     "VISIONOS" => (200, visionos.clone()),
+                    "IOS_PRODUCER" => (200, ios.clone()),
                     "TVHTML5" => (200, tv.clone()),
                     _ => (200, PLAYER.to_string()),
                 }
@@ -978,11 +1013,73 @@ fn three_clients(visionos: String, tv: String) -> (String, Arc<Mutex<Vec<String>
 
 const BOT: &str = r#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you're not a bot"}}"#;
 
+fn producer_player(master: &str) -> String {
+    let mut ios: Value =
+        serde_json::from_str(&VISIONOS_PLAYER.replace("c=VISIONOS", "c=IOS_PRODUCER")).unwrap();
+    let data = &mut ios["streamingData"];
+    data["hlsManifestUrl"] = master.into();
+    data["adaptiveFormats"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|f| f["itag"] == 140);
+    ios.to_string()
+}
+
+#[tokio::test]
+async fn a_song_visionos_calls_unavailable_gets_ungated_aac_and_its_playlist() {
+    let master = "https://manifest.googlevideo.com/api/manifest/hls_playlist/expire/2012345678";
+    let (base, asked) = client_server(
+        VISIONOS_REFUSAL.into(),
+        producer_player(master),
+        tv_player(),
+    );
+    let (r, _dir) = seeded_asking("kids", &base, clients::ORDER);
+    for quality in [Quality::High, Quality::Standard] {
+        let s = r.resolve(VIDEO, quality).await.unwrap();
+        assert_eq!(*asked.lock().unwrap(), ["VISIONOS", "IOS_PRODUCER"]);
+        assert_eq!((client(&s).as_str(), s.itag), ("IOS_PRODUCER", 140));
+        assert_eq!(s.via.label(), "native IOS_PRODUCER");
+        assert_eq!(s.hls.as_deref(), Some(master));
+        assert_eq!(s.available_at, None);
+        asked.lock().unwrap().clear();
+    }
+}
+
+#[tokio::test]
+async fn after_a_producer_refusal_the_tv_still_gets_its_turn() {
+    let (base, asked) = client_server(
+        VISIONOS_REFUSAL.into(),
+        VISIONOS_REFUSAL.into(),
+        tv_player(),
+    );
+    let (r, _dir) = seeded_asking("kids-refused", &base, clients::ORDER);
+    let s = r.resolve(VIDEO, Quality::High).await.unwrap();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["VISIONOS", "IOS_PRODUCER", "TVHTML5"]
+    );
+    assert_eq!(s.via, Via::NativeTv);
+    asked.lock().unwrap().clear();
+    r.clients().set_off("IOS_PRODUCER", Duration::from_secs(60));
+    r.resolve(VIDEO, Quality::High).await.unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["VISIONOS", "TVHTML5"]);
+}
+
+#[tokio::test]
+async fn a_region_restriction_goes_straight_to_the_tv() {
+    let region = VISIONOS_REFUSAL.replace("not available", "not available in your country");
+    let (base, asked) = client_server(region, VISIONOS_PLAYER.into(), tv_player());
+    let (r, _dir) = seeded_asking("region", &base, clients::ORDER);
+    let s = r.resolve(VIDEO, Quality::High).await.unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["VISIONOS", "TVHTML5"]);
+    assert_eq!(s.via, Via::NativeTv);
+}
+
 /// A resolve asks visionOS, then the TV client, then the embed, skipping each one that's
 /// off: with visionOS off the TV client is the first asked, with both off the embed.
 #[tokio::test]
 async fn a_resolve_asks_visionos_then_the_tv_then_the_embed_while_each_is_on() {
-    let (base, asked) = three_clients(BOT.into(), tv_player());
+    let (base, asked) = client_server(BOT.into(), BOT.into(), tv_player());
     let (r, _dir) = seeded_asking("three-clients", &base, clients::ORDER);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!((client(&s).as_str(), s.via), ("TVHTML5", Via::NativeTv));
@@ -1015,7 +1112,7 @@ async fn a_resolve_asks_visionos_then_the_tv_then_the_embed_while_each_is_on() {
 #[tokio::test]
 async fn a_tv_answer_with_ads_is_handed_over_with_its_gate() {
     let gated = tv_player().replacen('{', &format!("{{{AD_SLOT},"), 1);
-    let (base, asked) = three_clients(BOT.into(), gated);
+    let (base, asked) = client_server(BOT.into(), BOT.into(), gated);
     let (r, _dir) = seeded_asking("tv-ads", &base, clients::ORDER);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!(client(&s), "TVHTML5");
@@ -1084,6 +1181,7 @@ async fn a_url_refused_partway_drops_its_visitor_and_checks_the_next_one() {
     *r.inner.check_as.lock().unwrap() = Some(Check::Plays);
     let s = r.resolve(VIDEO, Quality::High).await.unwrap();
     assert_eq!(client(&s), "VISIONOS");
+    assert_eq!(s.itag, 251, "a refusal must not lower the next song");
     assert_eq!(*r.inner.check_as.lock().unwrap(), None, "checked");
     assert!(!r.clients().on_probation(VISIONOS));
     assert!(r.clients().usable(&s.url), "a fresh visitor's URL");

@@ -177,6 +177,7 @@ impl Controller {
                 self.unreachable = Some(reconnect);
                 self.end_rating_session();
                 self.ui.catalog.set(Source::Unreachable);
+                self.stream_account_changed();
                 (self.ui.events)(UiEvent::Unreachable);
             }
         }
@@ -276,6 +277,7 @@ impl Controller {
                 self.api = Some(api.clone());
                 self.sync_episode_owner();
                 self.ui.catalog.set(Source::Live(api));
+                self.stream_account_changed();
                 if changed {
                     self.plays_asked += 1;
                     self.clear_ratings();
@@ -293,6 +295,7 @@ impl Controller {
                 log!("no cookies: signed out");
                 self.unreachable = None;
                 self.ui.catalog.sign_out();
+                self.stream_account_changed();
                 self.plays_asked += 1;
                 self.session_file.set_owner(None);
                 self.clear_ratings();

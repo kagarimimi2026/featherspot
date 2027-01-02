@@ -24,6 +24,7 @@ use crate::{Page, State, browse, home, menus};
 mod bar;
 pub(crate) mod copy;
 mod dialog;
+mod editor;
 pub(crate) mod marks;
 pub(crate) use bar::{TOOLS, selection_bar};
 mod reorder;
@@ -41,6 +42,7 @@ pub(crate) struct Playlists {
     selection: Selection,
     dialog: Option<Dialog>,
     draft: TextEdit,
+    description: TextEdit,
     privacy: PlaylistPrivacy,
     revision: u64,
     created: VecDeque<PlaylistId>,
@@ -180,7 +182,7 @@ enum Mode {
     Copy(Box<copy::Copy>),
     Import(crate::imports::Making),
     SaveQueue,
-    Rename(EditTarget),
+    Edit(Box<editor::Editor>),
     Delete(EditTarget),
 }
 
@@ -197,6 +199,7 @@ pub(crate) fn close(s: &mut State) -> bool {
     lists
         .sheet
         .leave(&draft.text, std::mem::take(&mut lists.privacy));
+    lists.sheet.description = std::mem::take(&mut lists.description);
     true
 }
 
@@ -369,7 +372,8 @@ pub(crate) fn making(s: &mut State) -> Option<&mut crate::imports::Making> {
 
 pub(crate) fn editing(s: &State, id: &str) -> bool {
     let id = bare_playlist_id(id);
-    matches!(s.playlists.edits.get(id), Some(Edit::Pending))
+    editor::asked(s).is_some_and(|e| e.busy() && bare_playlist_id(&e.target.id.0) == id)
+        || matches!(s.playlists.edits.get(id), Some(Edit::Pending))
         || matches!(&s.playlists.dialog, Some(Dialog { mode: Mode::Delete(target), refreshing: true, .. })
             if bare_playlist_id(&target.id.0) == id)
 }
@@ -499,16 +503,13 @@ pub(crate) fn preview(s: &mut State, what: &str, name: &str) -> Result<(), Strin
     }
     let songs = fixtures.radio().map_err(|e| e.to_string())?;
     let some = songs[..songs.len().min(5)].to_vec();
-    let (title, target) = (
-        list.title.clone(),
-        EditTarget {
-            id: list.id,
-            title: list.title,
-        },
-    );
+    let target = EditTarget {
+        id: list.id,
+        title: list.title,
+    };
     match what {
         "delete" => show(s, source, Mode::Delete(target), ""),
-        "rename" => show(s, source, Mode::Rename(target), &title),
+        "rename" | "edit" => editor::preview(s, source, target, name),
         "add" => match name.parse() {
             // As if this many had come.
             Ok(n) => {
@@ -1023,6 +1024,48 @@ pub(crate) enum Bulk {
     Remove,
 }
 
+/// A menu can outlive a reorder or a refresh of the same playlist.
+#[derive(PartialEq, Eq)]
+pub(crate) struct Occurrence {
+    playlist: PlaylistId,
+    entry: featherplay_ytm::EntryId,
+}
+
+impl Occurrence {
+    fn list(s: &State) -> Option<&Playlist> {
+        let p = browse::playlist(s)?;
+        (s.signed_in && s.library_live() && p.editable).then_some(p)
+    }
+
+    pub(crate) fn at(s: &State, index: usize) -> Option<Self> {
+        let p = Self::list(s)?;
+        Some(Self {
+            playlist: p.summary.id.clone(),
+            entry: p.entries.get(index)?.clone()?,
+        })
+    }
+
+    pub(crate) fn position(&self, s: &State, song: &TrackId) -> Option<usize> {
+        let p = Self::list(s)?;
+        if !same(&p.summary.id, &self.playlist) {
+            return None;
+        }
+        let index = p
+            .entries
+            .iter()
+            .position(|id| id.as_ref() == Some(&self.entry))?;
+        (p.tracks.get(index)?.id == *song).then_some(index)
+    }
+
+    pub(crate) fn remove(&self, s: &mut State, song: &TrackId) {
+        if let Some(index) = self.position(s, song)
+            && let Some(source) = browse::playlist_source(s)
+        {
+            remove(s, &source, &[index]);
+        }
+    }
+}
+
 fn removals(p: &Playlist, indices: &[usize]) -> Option<Vec<PlaylistRemove>> {
     if !p.editable || indices.is_empty() {
         return None;
@@ -1067,7 +1110,6 @@ fn apply_bulk(s: &mut State, source: Arc<Source>, action: Bulk, allow_whole: boo
     if places.is_empty() {
         return;
     }
-    let id = p.summary.id.clone();
     match action {
         Bulk::Queue | Bulk::Next => {
             let tracks = places.iter().map(|&i| p.tracks[i].clone()).collect();
@@ -1089,36 +1131,10 @@ fn apply_bulk(s: &mut State, source: Arc<Source>, action: Bulk, allow_whole: boo
             return;
         }
         Bulk::Remove => {
-            if !selected {
-                return;
+            if selected {
+                remove(s, &source, &places);
             }
-            let Some(items) = removals(p, &places) else {
-                s.notice(s.tr("Some of these songs can't be removed here. Nothing was removed."));
-                return;
-            };
-            let from = p.summary.title.clone();
-            let songs = places.iter().map(|&i| p.tracks[i].clone()).collect();
-            if !writable(s, &source) {
-                return;
-            }
-            s.playlists.revision = s.playlists.revision.wrapping_add(1);
-            s.playlists.leaving = Some(Leaving {
-                id: s.playlists.revision,
-                from: from.clone(),
-                songs,
-            });
-            let number = s.playlists.revision;
-            let gone = items.iter().map(|item| item.track.clone()).collect();
-            let request = PlaylistAction::Remove {
-                id: number,
-                playlist: id.clone(),
-                items,
-            };
-            if !s.send(Action::Playlist(request)) {
-                return;
-            }
-            s.playlists.marks.leaves(number, &id, from, gone);
-            s.browse.remove_picked(s.playlists.revision, &places);
+            return;
         }
         Bulk::Up | Bulk::Down => {
             if !p.editable || !selected || !browse::custom_order(s) {
@@ -1134,6 +1150,39 @@ fn apply_bulk(s: &mut State, source: Arc<Source>, action: Bulk, allow_whole: boo
         }
     }
     s.playlists.selection = Selection::default();
+}
+
+fn remove(s: &mut State, source: &Arc<Source>, places: &[usize]) {
+    let Some(p) = active(s, source) else { return };
+    let Some(items) = removals(p, places) else {
+        s.notice(s.tr("Some of these songs can't be removed here. Nothing was removed."));
+        return;
+    };
+    let id = p.summary.id.clone();
+    let from = p.summary.title.clone();
+    let songs = places.iter().map(|&i| p.tracks[i].clone()).collect();
+    if !writable(s, source) {
+        return;
+    }
+    let number = s.playlists.revision.wrapping_add(1);
+    let gone = items.iter().map(|item| item.track.clone()).collect();
+    let request = PlaylistAction::Remove {
+        id: number,
+        playlist: id.clone(),
+        items,
+    };
+    if !s.send(Action::Playlist(request)) {
+        return;
+    }
+    s.playlists.revision = number;
+    s.playlists.leaving = Some(Leaving {
+        id: number,
+        from: from.clone(),
+        songs,
+    });
+    s.playlists.marks.leaves(number, &id, from, gone);
+    s.browse.remove_picked(number, places);
+    clear_selection(s);
 }
 
 #[cfg(all(test, feature = "probe"))]

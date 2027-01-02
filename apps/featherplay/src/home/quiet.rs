@@ -130,7 +130,7 @@ pub(crate) fn again(s: &State, key: &str, trying: bool, go: fn(&mut State)) -> E
 }
 
 pub(crate) fn try_with(s: &State, key: &str, trying: bool, solid: bool, go: fn(&mut State)) -> El {
-    let label = if trying {
+    let label = if trying && s.page_retry.is_none() {
         s.tr(/* tr */ "Trying…")
     } else {
         s.tr("Try again")
@@ -203,12 +203,13 @@ fn card(s: &State, item: &HomeItem, i: usize, side: f32) -> El {
     };
     let more = format!("quiet-more-{i}");
     let more = list::card_more(Say::new(&more, &s.tr("More")), side)
-        .on_press(crate::menus::opener::button(menu.clone()));
+        .on_press(crate::menus::opener::button(&more, menu.clone()));
     let playing = crate::playing::item(s, item);
     let mut label = name.to_string();
     crate::playing::tell(s, &mut label, playing);
     let face = Card {
         side,
+        hover_held: s.theme.hover_held,
         frame,
         playing,
         by: &by,
@@ -291,7 +292,7 @@ fn preview_part(s: &mut State, next: bool, what: &str) -> Result<(), String> {
     if next {
         s.home.feed.more.get_or_insert_with(|| "next".into());
     }
-    let lost = Some(ApiError::Network("offline".into()));
+    let lost = Some(ApiError::Network("error sending request".into()));
     match what {
         "offline" => s.home.error = lost,
         "waiting" | "trying" => {
@@ -324,7 +325,7 @@ pub(crate) fn preview(s: &mut State, what: &str) -> Result<(), String> {
     super::library(&mut s.home, &artists, LibraryList::Artists);
     s.home.invalidate();
     s.home.feed = Default::default();
-    let lost = Some(ApiError::Network("offline".into()));
+    let lost = Some(ApiError::Network("error sending request".into()));
     match what {
         "offline" => s.home.error = lost,
         "trying" => {
@@ -415,10 +416,13 @@ pub(super) mod tests {
         click(&mut rt, "home-retry");
         assert_eq!(rt.state.home.generation, asked, "asked twice");
 
-        let mut rt = open("more-offline");
+        // Another read's answer would try the page again, so none may be on its way.
+        let mut rt = tall("still-recorded-home", 9000., |_| ());
         wait_for(&mut rt, "the shortcuts", |rt| {
             crate::home::settled(&rt.state)
         });
+        rt.update(|s, _| super::preview(s, "more-offline").unwrap());
+        rt.frame(1. / 60.);
         assert_eq!(says(&rt, title), 1);
         let at = |rt: &Runtime<State>| rt.presented("home-shelves").unwrap().0[..2].to_vec();
         let (stood, place) = (rt.state.home.shelves().len(), at(&rt));

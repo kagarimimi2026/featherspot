@@ -95,6 +95,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>, room: Room) -> El {
     col()
         .key("queue-content")
         .size(room.width, room.height)
+        .on_hover_change(|s: &mut State, over, _| s.controls.queue_tip.set(over))
         .child(parts(s).name(super::tabs::view(s, room.width)))
         .child(motion::pane(pane, s.wheel.reduced.get()))
         .children(travel::back(s, room.end))
@@ -127,7 +128,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
     let above = TABS + HEAD + CURRENT + tuning_height;
     let pinned = room.height - room.end >= above + 3. * ROW;
     let mut list = crate::ui::clip_fade(scroll(travel::UP_NEXT).w_full(), 0., 6., 0., room.fade)
-        .scroll_margin(room.end + 8.);
+        .scroll_margin(room.end + 8. + travel::under(s));
     list = crate::wheel::past_bar(s, list, room.end);
     let mut top = above;
     if pinned {
@@ -189,7 +190,7 @@ fn up_next(s: &State, source: Arc<Source>, room: Room) -> El {
         }
         list = list.children(more.map(|more| s.queue.making.after(coming, more)));
     }
-    let end = el().w_full().h(room.end).a11y_hidden();
+    let end = el().w_full().h(room.end + travel::under(s)).a11y_hidden();
     if card(s) {
         list = crate::ui::parts::menu::guarded(list);
     }

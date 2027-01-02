@@ -21,8 +21,8 @@ use featherplay_core::sync::LockExt;
 use featherplay_ytm::{
     AccountIdentity, AccountInfo, Added, Album, AlbumSummary, ApiError, Artist, ArtistSummary,
     Charts, EntryId, HistoryDay, HomeFeed, HomeShelf, Identity, MoodPage, MoodSection, Playlist,
-    PlaylistPart, PlaylistRemove, PlaylistRest, PlaylistSummary, Release, Releases, SearchFilter,
-    SearchResults, SearchSuggestions, convert,
+    PlaylistChange, PlaylistDetails, PlaylistPart, PlaylistRemove, PlaylistRest, PlaylistSummary,
+    Release, Releases, SearchFilter, SearchResults, SearchSuggestions, convert,
 };
 use serde_json::Value;
 use sha1::{Digest, Sha1};
@@ -87,6 +87,8 @@ pub struct Fixtures {
     /// Override for signed-out YouTube video search (`answer_youtube_videos`).
     youtube_videos: Mutex<Option<Result<Vec<Track>, ApiError>>>,
     head: Mutex<Option<Result<PlaylistSummary, ApiError>>>,
+    edits: Mutex<HashMap<String, PlaylistChange>>,
+    pub refuse_next_description: Mutex<bool>,
 }
 
 #[derive(Default)]
@@ -156,6 +158,8 @@ impl Fixtures {
             music_videos: Mutex::default(),
             youtube_videos: Mutex::default(),
             head: Mutex::default(),
+            edits: Mutex::default(),
+            refuse_next_description: Mutex::default(),
         })
     }
 
@@ -310,6 +314,7 @@ impl Fixtures {
 
     /// The service may already have a different name from the one in Library.
     pub fn answer_playlist_head(&self, answer: Result<PlaylistSummary, ApiError>) {
+        self.edits.lock_or_recover().clear();
         *self.head.lock_or_recover() = Some(answer);
     }
 
@@ -328,6 +333,49 @@ impl Fixtures {
             .ok_or(ApiError::NotFound)
     }
 
+    pub(crate) fn playlist_details(&self, id: &PlaylistId) -> Result<PlaylistDetails, ApiError> {
+        let mut summary = self.playlist_head(id)?;
+        let changes = self.edits.lock_or_recover();
+        let change = changes.get(convert::bare_playlist_id(&id.0));
+        if let Some(title) = change.and_then(|c| c.title.as_ref()) {
+            summary.title.clone_from(title);
+        }
+        let description = change
+            .and_then(|c| c.description.clone())
+            .unwrap_or_default();
+        Ok(PlaylistDetails {
+            summary,
+            description,
+            privacy: None,
+        })
+    }
+
+    pub(crate) fn update_playlist(
+        &self,
+        id: &PlaylistId,
+        change: &PlaylistChange,
+    ) -> Result<(), ApiError> {
+        *self
+            .reads
+            .lock_or_recover()
+            .entry("update_playlist".into())
+            .or_default() += 1;
+        let mut edits = self.edits.lock_or_recover();
+        let saved = edits
+            .entry(convert::bare_playlist_id(&id.0).to_owned())
+            .or_default();
+        if change.title.is_some() {
+            saved.title.clone_from(&change.title);
+        }
+        if change.description.is_some() {
+            if std::mem::take(&mut *self.refuse_next_description.lock_or_recover()) {
+                return Err(ApiError::Parse("description refused".into()));
+            }
+            saved.description.clone_from(&change.description);
+        }
+        Ok(())
+    }
+
     /// The recorded playlist, standing for one of the account's own, then the searched ones,
     /// saved from others.
     pub fn library_playlists(&self) -> Result<Vec<PlaylistSummary>, ApiError> {
@@ -337,7 +385,7 @@ impl Fixtures {
         let mut own = self.playlist(&PlaylistId(OWN_PLAYLIST.into()))?.summary;
         own.owned = true;
         let mut out = vec![own];
-        for p in convert::search_playlists(&self.raw("search_playlists")?)? {
+        for p in self.search(SearchFilter::Playlists)?.playlists {
             if !out.iter().any(|o| o.title == p.title) {
                 out.push(p);
             }
@@ -717,16 +765,13 @@ impl Fixtures {
             }
             return Ok(d.search(filter));
         }
+        let read = |name| convert::search_results(&self.raw(name)?, filter);
         let mut out = SearchResults::default();
         match filter {
-            SearchFilter::All => return convert::search_all(&self.raw("search_all")?),
-            SearchFilter::Songs => out.songs = convert::search_songs(&self.raw("search_songs")?)?,
-            SearchFilter::Videos => {
-                out.songs = convert::search_videos(&self.raw("search_videos")?)?
-            }
-            SearchFilter::Playlists => {
-                out.playlists = convert::search_playlists(&self.raw("search_playlists")?)?
-            }
+            SearchFilter::All => return read("search_all"),
+            SearchFilter::Songs => return read("search_songs"),
+            SearchFilter::Videos => return read("search_videos"),
+            SearchFilter::Playlists => return read("search_playlists"),
             SearchFilter::Podcasts => out.podcasts = self.library_podcasts()?,
             SearchFilter::Episodes => {
                 out.episodes = self.playlist(&PlaylistId("MPSPPLtest".into()))?.tracks

@@ -40,6 +40,34 @@ pub trait TestResolver: Send + Sync {
     fn health_epoch(&self) -> u64;
 }
 
+#[cfg(all(test, feature = "test-support"))]
+#[derive(Default)]
+pub(super) struct Offline {
+    pub(super) refusals: std::sync::Mutex<Vec<(TrackId, String, u64)>>,
+}
+
+#[cfg(all(test, feature = "test-support"))]
+impl TestResolver for Offline {
+    fn resolve(&self, _: &TrackId) -> ResolveFuture<'_> {
+        Box::pin(std::future::pending())
+    }
+
+    fn refused(&self, id: &TrackId, url: &str, at_byte: u64) {
+        self.refusals
+            .lock()
+            .unwrap()
+            .push((id.clone(), url.to_owned(), at_byte));
+    }
+
+    fn usable(&self, _: &str) -> bool {
+        true
+    }
+
+    fn health_epoch(&self) -> u64 {
+        0
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum Resolver {
     Live {
@@ -121,6 +149,7 @@ impl Resolver {
                 video_title: None,
                 first_tag: None,
                 loudness_db: stream.loudness_db,
+                hls: None,
                 via: Via::NativeTv,
             });
         }
@@ -131,19 +160,22 @@ impl Resolver {
         }
     }
 
-    pub(super) async fn resolve_ahead(
+    pub(super) async fn resolve_for_play(
         &self,
         id: &TrackId,
-        urgent: &Notify,
-        ahead: Ahead,
+        session: Option<u64>,
+        ahead: Option<(&Notify, Ahead)>,
     ) -> Result<ResolvedStream, ResolveError> {
         if featherspot_spotify::is_spotify_id(&id.0) && self.spotify_client().is_some() {
             return self.resolve(id).await;
         }
         match self {
-            Self::Live { ytdlp: r, .. } => r.resolve_ahead(id, urgent, ahead).await,
+            Self::Live { ytdlp: r, .. } => r.resolve_for_play(id, session, ahead).await,
             #[cfg(feature = "test-support")]
-            Self::Fake(f) => f.resolve_ahead(id, urgent, ahead).await,
+            Self::Fake(f) => match ahead {
+                Some((urgent, ahead)) => f.resolve_ahead(id, urgent, ahead).await,
+                None => f.resolve(id).await,
+            },
         }
     }
 

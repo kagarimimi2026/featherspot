@@ -18,6 +18,8 @@ use crate::head::{self, HeadCache};
 use crate::voice::{self, Controls, DECLICK, Fade, VoiceShared};
 use crate::{AudioEvent, StreamSource};
 
+mod wake;
+
 /// How long the ring must stay empty before `Buffering(true)` goes out. Shorter gaps (a seek
 /// within downloaded data) would only make the UI flicker.
 const BUFFERING_DELAY: Duration = Duration::from_millis(150);
@@ -27,9 +29,7 @@ const BUFFERING_DELAY: Duration = Duration::from_millis(150);
 const STOP_AFTER: Duration = Duration::from_secs(1);
 #[cfg(test)]
 const STOP_AFTER: Duration = Duration::from_millis(200);
-/// An output stopped this long may have let its device go idle (it did after 8-15 s,
-/// 2026-11-10), so `wake()` starts it ahead of a play. Stopped for less, a play starts it
-/// at once anyway.
+/// An output stopped this long may have let its device go idle (`REOPEN_IDLE`).
 #[cfg(not(test))]
 const WAKE_AFTER: Duration = Duration::from_secs(5);
 #[cfg(test)]
@@ -65,6 +65,8 @@ struct Voice {
     loaded: Option<Instant>,
     /// Its download's refusal was told ahead (`AudioEvent::RefusedAhead`).
     refusal_told: bool,
+    /// The app wants its start kept for Previous once it has faded out.
+    prefetch: bool,
     /// Its failure was told (`AudioEvent::Refused` or `Error`): a later one of the same
     /// voice (a failed seek's, then the decoder's at the end of its bytes) is not.
     failure_told: bool,
@@ -329,28 +331,7 @@ impl Engine {
                     self.fade_away(old, fade);
                 }
             }
-            Msg::Prefetch(url) => {
-                // A voice for the URL is downloading it already.
-                let playing = [&self.current, &self.preloaded]
-                    .into_iter()
-                    .flatten()
-                    .chain(&self.fading)
-                    .any(|v| v.shared.url == url);
-                if !playing {
-                    let tx = self.tx.clone();
-                    let refused = move |url| {
-                        // Fails only if the engine thread is gone.
-                        let _ = tx.send(Msg::HeadRefused(url));
-                    };
-                    head::prefetch(
-                        &self.heads,
-                        self.rt.handle(),
-                        &self.http.client(),
-                        url,
-                        refused,
-                    );
-                }
-            }
+            Msg::Prefetch(url) => self.prefetch(url),
             Msg::ClearHeadCache => self.heads.clear(),
             Msg::Connect(url) => {
                 // One at a time: a second one beside it would open a second connection.
@@ -510,11 +491,7 @@ impl Engine {
                     v.shared.offer_stretch();
                 }
             }
-            Msg::ResetPreload => {
-                if let Some(old) = self.preloaded.take() {
-                    old.shared.stop();
-                }
-            }
+            Msg::ResetPreload(keep) => self.reset_preload(&keep),
             Msg::Paused => {
                 if let Some(v) = self.current.take_if(|v| v.shared.station) {
                     v.shared.stop();
@@ -525,27 +502,7 @@ impl Engine {
                 self.stop_at
                     .get_or_insert_with(|| Instant::now() + STOP_AFTER);
             }
-            Msg::Wake => {
-                // A speaker on the network has no device to wake; started early, the remote
-                // output would only queue silence ahead of the music.
-                if self.remote.is_some() {
-                    return;
-                }
-                let idle = self.stopped_long();
-                let paused = self.controls.paused.load(Ordering::SeqCst);
-                if REOPEN_IDLE {
-                    // A new stream, stopped while paused, starts at once on the play.
-                    if idle && paused {
-                        let _ = self.open_output(self.device.clone());
-                    }
-                } else if idle
-                    && paused
-                    && let Some(sink) = &mut self.sink
-                    && sink.set_playing(true).is_ok()
-                {
-                    self.stop_at = Some(Instant::now() + STOP_AFTER);
-                }
-            }
+            Msg::Wake => self.wake(),
             Msg::Subscribe(tx) => self.subscribers.push(tx),
             Msg::Shutdown => {}
             Msg::Retired(source) => drop(source),
@@ -559,7 +516,7 @@ impl Engine {
                     }
                 }
                 if self.is_current(voice) {
-                    self.attach_current();
+                    self.attach_current(None);
                 }
             }
             Msg::SeekDone { voice, seq, error } => {
@@ -585,7 +542,7 @@ impl Engine {
                 }
                 // A seek after the end revives the voice; its old source left the mixer.
                 if after_load || v.shared.take_ended() {
-                    self.attach_current();
+                    self.attach_current(None);
                 }
             }
             Msg::VoiceError { voice, msg } => {
@@ -607,7 +564,12 @@ impl Engine {
                     }
                 }
             }
-            Msg::Refused { voice, at_byte } => self.refused(voice, at_byte),
+            Msg::Refused {
+                voice,
+                at_byte,
+                backup,
+            } => self.refused(voice, at_byte, backup),
+            Msg::PlayingHls { voice } => self.playing_hls(voice),
             Msg::Started { voice } => {
                 if self.is_current(voice) {
                     self.log_first_sound();
@@ -824,12 +786,10 @@ impl Engine {
         self.load_seq = seq;
         self.position_seq = seq;
         if src.song().is_none() {
-            self.deferred_preload = None;
-            if let Some(p) = self.preloaded.take() {
-                p.shared.stop();
-            }
+            self.reset_preload(&[]);
         }
         self.clear_buffering();
+        let mut overlap = None;
         match start {
             Start::At(_) => {
                 if let Some(old) = self.take_current() {
@@ -839,6 +799,7 @@ impl Engine {
             }
             Start::Crossfade(fade) => {
                 if let Some(old) = self.take_current() {
+                    overlap = Some(old.shared.clone());
                     self.fade_away(old, fade);
                 }
                 // A preload waiting for the fade to end may be this very track.
@@ -871,8 +832,36 @@ impl Engine {
             status.current = Some(voice.shared.clone());
         }
         self.current = Some(voice);
-        self.attach_current();
+        self.attach_current(overlap.as_deref());
         self.tell_silences();
+    }
+
+    fn prefetch(&mut self, url: String) {
+        if let Some(v) = self.fading.iter_mut().find(|v| v.shared.url == url) {
+            v.prefetch = true;
+            return;
+        }
+        // A voice for the URL is downloading it already.
+        let mut voices = [&self.current, &self.preloaded].into_iter().flatten();
+        if voices.any(|v| v.shared.url == url) {
+            return;
+        }
+        let tx = self.tx.clone();
+        // Fails only if the engine thread is gone.
+        let refused = move |url| _ = tx.send(Msg::HeadRefused(url));
+        let client = self.http.client();
+        head::prefetch(&self.heads, self.rt.handle(), &client, url, refused);
+    }
+
+    fn reset_preload(&mut self, keep: &[String]) {
+        for v in &mut self.fading {
+            v.prefetch &= keep.contains(&v.shared.url);
+        }
+        self.deferred_preload
+            .take_if(|(src, _)| !keep.contains(&src.url));
+        if let Some(old) = self.preloaded.take_if(|v| !keep.contains(&v.shared.url)) {
+            old.shared.stop();
+        }
     }
 
     fn preload(&mut self, src: StreamSource, episode: bool) {
@@ -933,7 +922,7 @@ impl Engine {
             // a seek still to come, let SeekDone attach it as after a normal end.
             let Some(v) = &self.current else { return };
             if v.shared.seek_seq() != seek_seq {
-                self.attach_current();
+                self.attach_current(None);
                 return;
             }
             v.shared.mark_ended();
@@ -965,7 +954,7 @@ impl Engine {
         // A new output got the outgoing voice while the join was on its way.
         // Only the old mixer followed the join, so give the new one its source.
         if replaced {
-            self.attach_current();
+            self.attach_current(None);
         }
         self.emit(AudioEvent::Joined);
         self.tell_silences();
@@ -1022,11 +1011,8 @@ impl Engine {
         };
         let v = self.fading.remove(i);
         v.shared.stop();
-        // Its start is kept in memory, as for any track left (the app's `prefetch` skipped
-        // it while it played), so Previous back to it starts at once.
-        let url = v.shared.url.clone();
-        if url.starts_with("https://") || url.starts_with("http://") {
-            self.handle(Msg::Prefetch(url));
+        if v.prefetch {
+            self.prefetch(v.shared.url.clone());
         }
         if self.fading.is_empty()
             && let Some((src, episode)) = self.deferred_preload.take()
@@ -1063,6 +1049,7 @@ impl Engine {
             attach_after: None,
             loaded: None,
             refusal_told: false,
+            prefetch: false,
             failure_told: false,
         }
     }
@@ -1188,7 +1175,7 @@ impl Engine {
             }
         }
         self.publish_active_output(active);
-        self.attach_current();
+        self.attach_current(None);
         Ok(allowed)
     }
 
@@ -1208,14 +1195,13 @@ impl Engine {
     }
 
     /// Adds a source for the current voice to the mixer if it can play, retiring any older one.
-    fn attach_current(&mut self) {
-        let (Some(sink), Some(v)) = (&self.sink, &self.current) else {
-            return;
-        };
-        if !v.ready || v.attach_after.is_some() {
-            return;
-        }
-        if let Some(src) = v.shared.source(self.controls.clone(), self.tx.clone()) {
+    fn attach_current(&self, overlap: Option<&VoiceShared>) {
+        if let (Some(sink), Some(v)) = (&self.sink, &self.current)
+            && v.ready
+            && v.attach_after.is_none()
+            && let Some(mut src) = v.shared.source(self.controls.clone(), self.tx.clone())
+        {
+            src.fade_from(overlap);
             sink.mixer().add(src);
         }
     }
@@ -1308,7 +1294,7 @@ impl Engine {
     /// before: it's dropped and told now, so the app resolves the track again first. The
     /// current one plays on to where its bytes end, then fails as any (`current_failed`);
     /// told ahead too, so the app can resolve it again meanwhile.
-    fn refused(&mut self, voice: u64, at_byte: u64) {
+    fn refused(&mut self, voice: u64, at_byte: u64, backup: bool) {
         if let Some(p) = self.preloaded.take_if(|p| p.shared.id == voice) {
             p.shared.stop();
             self.emit(AudioEvent::PreloadRefused {
@@ -1320,11 +1306,22 @@ impl Engine {
         let Some(v) = self.current.as_mut().filter(|v| v.shared.id == voice) else {
             return;
         };
+        if backup {
+            let url = v.shared.url.clone();
+            return self.emit(AudioEvent::SwitchingToHls { url, at_byte });
+        }
         if std::mem::replace(&mut v.refusal_told, true) {
             return;
         }
         let url = v.shared.url.clone();
         self.emit(AudioEvent::RefusedAhead { url, at_byte });
+    }
+
+    fn playing_hls(&mut self, voice: u64) {
+        if let Some(v) = self.current.as_ref().filter(|v| v.shared.id == voice) {
+            let url = v.shared.url.clone();
+            self.emit(AudioEvent::PlayingHls { url });
+        }
     }
 
     fn emit(&mut self, ev: AudioEvent) {
@@ -1502,7 +1499,7 @@ fn seek_before_end(end: End) {
 mod carries_on_tests {
     use super::*;
 
-    fn test_engine(controls: Arc<Controls>) -> Engine {
+    pub(super) fn test_engine(controls: Arc<Controls>) -> Engine {
         Engine::new(
             std::sync::mpsc::channel().0,
             controls,
@@ -1519,8 +1516,9 @@ mod carries_on_tests {
     #[tokio::test]
     async fn preparing_output_keeps_the_restored_preload_and_opens_only_once() {
         let mut engine = test_engine(Arc::new(Controls::new()));
+        let src = crate::stream_tests::local("tone-10s.m4a");
         engine.handle(Msg::Preload {
-            src: crate::stream_tests::local("tone-10s.m4a"),
+            src: src.clone(),
             episode: false,
         });
         let before = engine.preloaded.as_ref().unwrap().shared.id;
@@ -1530,9 +1528,11 @@ mod carries_on_tests {
         let opened = engine.sink_gen;
         engine.handle(Msg::PrepareOutput);
         assert_eq!(engine.sink_gen, opened);
-        let preload = engine.preloaded.take().unwrap();
-        preload.shared.stop();
-        assert_eq!(preload.shared.id, before);
+        engine.handle(Msg::ResetPreload(vec![src.url.clone()]));
+        assert_eq!(engine.preloaded.as_ref().unwrap().shared.id, before);
+        engine.deferred_preload = Some((src, false));
+        engine.handle(Msg::ResetPreload(Vec::new()));
+        assert!(engine.preloaded.is_none() && engine.deferred_preload.is_none());
     }
 
     /// The mixer has just switched to B. The headphones go away before the

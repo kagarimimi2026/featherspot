@@ -142,6 +142,7 @@ impl Film {
                 self.stepper.runtime_mut().wheel(x, y, -by);
             }
             "queue" => self.change(State::toggle_queue),
+            "online" => self.change(browse::recovery::online),
             "comments" => {
                 crate::queue::comments::compose::moment(
                     &mut self.stepper.runtime_mut().state,
@@ -378,6 +379,8 @@ impl Film {
                 songs.rotate_left(1);
                 p.upcoming = songs.into();
             }),
+            // More songs than fit.
+            "queue-long" => self.player(|p| p.upcoming = [&p.upcoming[..]; 8].concat().into()),
             "queue-over" => self.player(|p| p.upcoming = Vec::new().into()),
             "stopped" => {
                 self.player(|p| p.playing = false);

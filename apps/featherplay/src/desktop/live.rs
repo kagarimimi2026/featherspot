@@ -330,8 +330,17 @@ pub(crate) fn show(s: &mut State) {
         s.desktop.waiting_for_tray = None;
     }
     if let Some(window) = &s.desktop.window {
-        s.desktop.hidden = false;
+        #[cfg(windows)]
+        if s.desktop.hidden && !s.wheel.reduced.get() {
+            let _ = window.with_raw_handle(|raw| {
+                featherplay_platform::window::Handle::from_raw(raw.as_raw())
+                    .map(featherplay_platform::window::animate_return)
+            });
+        }
         window.open();
+        if std::mem::take(&mut s.desktop.hidden) {
+            crate::prepare::wake(s);
+        }
         crate::art::wake(s);
     }
 }
@@ -588,6 +597,9 @@ pub(crate) fn stop(s: &mut State) {
 }
 
 #[cfg(test)]
+pub(crate) use tests::menu_player;
+
+#[cfg(test)]
 mod tests {
     use super::Desktop;
 
@@ -643,7 +655,7 @@ mod tests {
         }
     }
 
-    fn menu_player() -> Box<super::PlayerState> {
+    pub(crate) fn menu_player() -> Box<super::PlayerState> {
         use super::PlayerState;
         use featherplay_core::model::{LikeStatus, RepeatMode, Track, TrackId, VideoType};
 
@@ -663,6 +675,7 @@ mod tests {
             explicit: false,
         };
         Box::new(PlayerState {
+            format: None,
             current: Some(song),
             upcoming: Vec::new().into(),
             playing: false,

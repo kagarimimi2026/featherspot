@@ -15,8 +15,9 @@ use featherplay_ytm::convert::{bare_playlist_id, podcast_playlist};
 use featherplay_ytm::{
     AccountIdentity, AccountInfo, Added, Album, AlbumSummary, ApiError, Artist, ArtistSummary,
     BrowseRef, Charts, EntryId, HistoryDay, HomeFeed, HomeShelf, MoodPage, MoodSection, Playlist,
-    PlaylistMove, PlaylistPart, PlaylistPrivacy, PlaylistRemove, PlaylistRest, PlaylistSummary,
-    Releases, SearchFilter, SearchResults, SearchSuggestions, SongLyrics, YtMusic,
+    PlaylistChange, PlaylistDetails, PlaylistMove, PlaylistPart, PlaylistPrivacy, PlaylistRemove,
+    PlaylistRest, PlaylistSummary, Releases, SearchFilter, SearchResults, SearchSuggestions,
+    SongLyrics, YtMusic,
 };
 use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
@@ -765,14 +766,34 @@ impl Source {
         }
     }
 
-    /// A live write. Fixtures accept it and change nothing.
-    pub async fn rename_playlist(&self, id: &PlaylistId, title: &str) -> Result<(), ApiError> {
+    pub async fn playlist_details(&self, id: &PlaylistId) -> Result<PlaylistDetails, ApiError> {
+        match self {
+            Source::Unreachable => Err(unreachable()),
+            Source::SignedOut(_) => Err(ApiError::SignInRequired),
+            Source::Live(api) => api.playlist_details(id).await,
+            Source::Spotify(sp) => {
+                let playlist = sp.playlist(id).await?;
+                Ok(PlaylistDetails {
+                    summary: playlist.summary,
+                    description: String::new(),
+                    privacy: None,
+                })
+            }
+            Source::Fixtures(f) => f.playlist_details(id),
+        }
+    }
+
+    pub async fn update_playlist(
+        &self,
+        id: &PlaylistId,
+        change: &PlaylistChange,
+    ) -> Result<(), ApiError> {
         match self {
             Source::SignedOut(_) => Err(ApiError::SignInRequired),
             Source::Unreachable => Err(unreachable()),
-            Source::Live(api) => api.rename_playlist(id, title).await,
-            Source::Spotify(sp) => sp.edit_playlist(id, Some(title), None).await,
-            Source::Fixtures(_) => Ok(()),
+            Source::Live(api) => api.update_playlist(id, change).await,
+            Source::Spotify(sp) => sp.edit_playlist(id, change.title.as_deref(), None).await,
+            Source::Fixtures(f) => f.update_playlist(id, change),
         }
     }
 
@@ -856,7 +877,7 @@ fn unreachable() -> ApiError {
 /// A playlist removal's id, its playlist's bare id and the entries it takes out.
 type Removal = (u64, String, Vec<EntryId>);
 
-/// Bind the offline folder lookup to exactly the credential restored or saved.
+/// Bind offline folders and Premium status to the credential restored or saved.
 /// A renewed credential will verify the owner again on the next connection.
 pub(crate) fn login_cache(paths: &featherplay_store::Paths, header: &str) -> LibraryCache {
     let mut hash = Sha256::new();
@@ -869,6 +890,10 @@ pub(crate) fn login_cache(paths: &featherplay_store::Paths, header: &str) -> Lib
 struct Session {
     /// None means signed out. The visitor client is built on demand.
     source: Option<Source>,
+    /// A reconnect can restore the same identity. A new login or channel
+    /// needs its own playback attempts, even if it shares the cookies.
+    owner: Option<(u64, featherplay_ytm::Identity)>,
+    generation: u64,
     /// Only a persisted login may use the per-identity files.
     cache: Option<LibraryCache>,
     /// Credentials are being replaced. The UI cannot use this handle until
@@ -877,6 +902,31 @@ struct Session {
 }
 
 impl Session {
+    fn set_source(&mut self, source: Source) {
+        match &source {
+            Source::Live(api) => self.set_owner((api.session_number(), api.identity().clone())),
+            Source::Spotify(sp) => {
+                self.set_owner((
+                    std::ptr::from_ref(sp.session()) as usize as u64,
+                    Default::default(),
+                ));
+            }
+            Source::Fixtures(set) => {
+                self.set_owner((Arc::as_ptr(set) as usize as u64, Default::default()));
+            }
+            Source::Unreachable => {}
+            Source::SignedOut(_) => self.owner = None,
+        }
+        self.source = Some(source);
+    }
+
+    fn set_owner(&mut self, owner: (u64, featherplay_ytm::Identity)) {
+        if self.owner.as_ref() != Some(&owner) {
+            self.generation += 1;
+            self.owner = Some(owner);
+        }
+    }
+
     fn matches(&self, source: &Source) -> bool {
         match (source, &self.source) {
             (Source::Live(a), Some(Source::Live(b))) => {
@@ -998,6 +1048,7 @@ impl Catalog {
             let mut session = self.session.write_or_recover();
             if pending.is_none() {
                 session.source = None;
+                session.owner = None;
             }
             session.pending = pending;
             session.cache.take()
@@ -1018,7 +1069,8 @@ impl Catalog {
             return false;
         }
         session.cache = session.pending.take().filter(|_| kept);
-        session.source = Some(source);
+        session.owner = None;
+        session.set_source(source);
         true
     }
 
@@ -1087,7 +1139,30 @@ impl Catalog {
     }
 
     pub fn set(&self, source: Source) {
-        self.session.write_or_recover().source = Some(source);
+        self.session.write_or_recover().set_source(source);
+    }
+
+    /// Whose login couldn't connect at the start, by its cookies.
+    pub(crate) fn set_unreachable(&self, header: &str, identity: featherplay_ytm::Identity) {
+        let mut session = self.session.write_or_recover();
+        if let Some(number) = YtMusic::login_number(header) {
+            session.set_owner((number, identity));
+        }
+        session.set_source(Source::Unreachable);
+    }
+
+    /// Another number once another login or channel has answered. A lost connection to the
+    /// same one keeps it.
+    pub fn login(&self) -> u64 {
+        self.session.read_or_recover().generation
+    }
+
+    pub(crate) fn stream_account(&self) -> Option<(u64, YtMusic)> {
+        let session = self.session.read_or_recover();
+        let Source::Live(api) = session.source.as_ref()? else {
+            return None;
+        };
+        Some((session.generation, api.clone()))
     }
 
     pub fn runtime(&self) -> &Handle {
@@ -1313,11 +1388,18 @@ mod tests {
     }
 
     #[test]
-    fn playlist_writes_on_fixtures_succeed_and_change_nothing() {
+    fn playlist_edits_change_the_fixture_editor_but_leave_recordings_intact() {
         let source = fixtures();
-        let id = PlaylistId("fixture".into());
         let before = block_on(source.library_playlists()).expect("playlists");
-        block_on(source.rename_playlist(&id, "New name")).expect("rename");
+        let id = before.rows[0].id.clone();
+        let change = PlaylistChange {
+            title: Some("New name".into()),
+            description: Some("Second line".into()),
+        };
+        block_on(source.update_playlist(&id, &change)).expect("edit");
+        let details = block_on(source.playlist_details(&id)).unwrap();
+        assert_eq!(details.summary.title, "New name");
+        assert_eq!(details.description, "Second line");
         let made = block_on(source.create_playlist(
             "New",
             &[TrackId("t".into())],
@@ -1361,7 +1443,7 @@ mod tests {
             Err(ApiError::SignInRequired)
         ));
         assert!(matches!(
-            block_on(Source::Unreachable.rename_playlist(&id, "x")),
+            block_on(Source::Unreachable.update_playlist(&id, &PlaylistChange::default())),
             Err(ApiError::Network(_))
         ));
         assert!(matches!(

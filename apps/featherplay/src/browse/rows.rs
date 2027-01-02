@@ -15,8 +15,8 @@ use super::marks::{Line, Sought};
 use super::{Action, Page, Pick, PlaylistSort, Rows, State, Tab, data, playlist, playlist_rows};
 use crate::carry::{self, Carry, Lifted};
 use crate::prepare;
-use crate::ui::parts::list;
 use crate::ui::parts::pop::Aimed as _;
+use crate::ui::parts::{Say, list};
 use crate::ui::tokens::{Type, radius, space};
 use crate::ui::{Icon, Theme, body, face, line, motion, parts, target, track_duration_at};
 
@@ -490,15 +490,10 @@ pub(super) fn shelf(
         // The arrows need a whole page of snap targets on either side.
         .virtual_overscan(1.5, 1.25)
         .virtual_rows_version((generation, revision));
-    let saved = s
-        .browse
-        .order
-        .shelves
-        .get(&group)
-        .copied()
-        .unwrap_or_default()
-        .min(n.saturating_sub(columns)) as f32
-        * stride;
+    let last = n.saturating_sub(columns);
+    let first = s.browse.order.shelves.get(&group).copied().unwrap_or(0);
+    let at = first.min(last);
+    let saved = at as f32 * stride;
     let restore = key.clone();
     let right = edges.right + edges.extra + width - span;
     let strip = row()
@@ -519,7 +514,10 @@ pub(super) fn shelf(
             if s.browse.generation == generation {
                 // A resting edge may be off by less than half a point.
                 let first = ((pos.offset[0] - 0.5) / stride).ceil() as usize;
-                s.browse.order.shelves.insert(group, first);
+                let old = s.browse.order.shelves.insert(group, first).unwrap_or(0);
+                if (old == 0, old >= last) != (first == 0, first >= last) {
+                    return;
+                }
             }
             tx.live_only();
         })
@@ -542,28 +540,26 @@ pub(super) fn shelf(
         if s.browse.content.groups[group].more.is_none() {
             heading = heading.child(el().grow(1.));
         }
-        for (dir, word, icon) in [
-            (-1., /* tr */ "Scroll left", Icon::Back),
-            (1., "Scroll right", Icon::Forward),
-        ] {
+        let mut arrows = row().mr(-4.);
+        for (dir, enabled) in [(-1, at > 0), (1, at < last)] {
+            let id = format!("{key}-{dir}");
             let key = key.clone();
-
-            let button =
-                crate::ui::icon_button(&s.theme, &format!("{key}-{dir}"), &s.tr(word), icon, false)
-                    .on_press(move |s: &mut State, tx: &mut Tx| {
-                        if s.browse.generation == generation {
-                            // Keep a snap target even before the next page has mounted.
-                            let at = s.browse.order.shelves.entry(group).or_default();
-                            *at = if dir > 0. {
-                                (*at + columns).min(n - columns)
-                            } else {
-                                at.saturating_sub(columns)
-                            };
-                            tx.scroll_to(key.clone(), *at as f32 * stride, 0.);
-                        }
-                    });
-            heading = heading.child(button);
+            let press = move |s: &mut State, tx: &mut Tx| {
+                if s.browse.generation == generation {
+                    // Keep a snap target even before the next page has mounted.
+                    let at = s.browse.order.shelves.entry(group).or_default();
+                    *at = if dir > 0 {
+                        (*at + columns).min(last)
+                    } else {
+                        at.saturating_sub(columns)
+                    };
+                    tx.scroll_to(key.clone(), *at as f32 * stride, 0.);
+                }
+            };
+            let button = list::shelf_arrow(s, &id, dir > 0, enabled, press);
+            arrows = arrows.child(button);
         }
+        heading = heading.child(arrows);
     }
     col()
         .w(width)
@@ -598,7 +594,6 @@ fn card(s: &State, item: &HomeItem, size: f32, pick: Pick, shelf: bool) -> El {
         HomeItem::Track(track) => (s.cover(track, size), data::artists(&track.artists)),
     };
     let name = plain(data::card_name(item));
-    use crate::ui::parts::Say;
     let frame = super::view::frame(item);
     let menu = move |s: &mut State| pick.activate(s, Action::Menu);
     let play = (!s.following()).then(|| {
@@ -610,12 +605,13 @@ fn card(s: &State, item: &HomeItem, size: f32, pick: Pick, shelf: bool) -> El {
     });
     let key = format!("browse-card-more-{}-{}", pick.group, pick.index);
     let more = list::card_more(Say::new(&key, &s.tr("More")), size)
-        .on_press(crate::menus::opener::button(menu));
+        .on_press(crate::menus::opener::button(&key, menu));
     let playing = crate::playing::item(s, item);
     let mut label = name.to_string();
     crate::playing::tell(s, &mut label, playing);
     let face = list::Card {
         side: size,
+        hover_held: s.theme.hover_held,
         playing,
         frame,
         by: &plain(&caption),
@@ -853,7 +849,7 @@ fn page_song(s: &State, track: &Track, width: f32, pick: Pick) -> El {
     let word = crate::menus::track_menu_label(track);
     let more = end("menu", word, Glyph::More, buttons::On::Never).on_aimed_press(
         move |s| song.at(s),
-        crate::menus::opener::button(move |s| pick.activate(s, Action::Menu)),
+        crate::menus::opener::button(&song.key("menu"), move |s| pick.activate(s, Action::Menu)),
     );
     let time = track
         .duration
@@ -1246,7 +1242,7 @@ impl Song {
         let key = self.key("menu");
         let menu = tool(&s.theme, &key, label, name, Icon::More)
             .absolute(width - list::ACTION - space::ROW_REACH, 12.)
-            .on_press(crate::menus::opener::button(move |s| {
+            .on_press(crate::menus::opener::button(&key, move |s| {
                 self.activate(s, Action::Menu)
             }));
         parts::revealed(s, menu, &key)

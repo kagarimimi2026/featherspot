@@ -112,6 +112,8 @@ pub enum AccountAction {
     ForgetLogin(u64),
     /// The account menu: act as this identity of the session from now on.
     SwitchIdentity(Identity),
+    /// The account switcher's answer for this session and identity.
+    Premium(u64, Identity, bool),
     /// A change on the Settings page.
     Set(Change),
     /// One validated file, or its inverse. Acknowledged after the save.
@@ -335,6 +337,13 @@ impl Controller {
                 self.flush_playlist_removal(None);
                 self.switch_identity(identity);
             }
+            AccountAction::Premium(session, identity, available) => {
+                if self.api.as_ref().is_some_and(|api| {
+                    api.session_number() == session && api.identity() == &identity
+                }) {
+                    self.premium_available(available);
+                }
+            }
             AccountAction::Set(change) => self.change(change),
             AccountAction::ApplySettings(edit) => {
                 let saved = self.apply_settings(&edit);
@@ -466,6 +475,7 @@ impl Controller {
                 }
                 self.api = Some(api);
                 self.clear_ratings();
+                self.stream_account_changed();
                 self.song_versions.clear_missing();
                 // No identity is saved now: the window asks which one when there are several,
                 // holding the sign-in until it's chosen (`account_picker`).

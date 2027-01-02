@@ -13,9 +13,9 @@
 //! resolve that started before and answers with one is asked again. The queue's next
 //! tracks are then resolved again ahead, the next one first. The current track plays on.
 //!
-//! A song YouTube answers is unavailable isn't asked again for `UNAVAILABLE_FOR`: not ahead,
-//! and not for the player's preload, which gets the same answer at once. Only the player
-//! waiting to play the song (a click on it, Next, the queue reaching it) asks again.
+//! A song YouTube answers is unavailable isn't asked again for `UNAVAILABLE_FOR` ahead
+//! or on preload. The queue also passes over a recent song refusal on its way through.
+//! Picking the song or retrying it asks again.
 //!
 //! A song YouTube refuses ("This video is not available", `ResolveError::is_refusal`) is
 //! marked for the rest of the session instead (`refuse`): never resolved ahead, passed over
@@ -30,7 +30,9 @@
 //! `saved.rs` the streams kept for the next session.
 
 mod ahead;
+mod quality;
 mod saved;
+mod unavailable;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -44,8 +46,10 @@ use featherplay_streams::{Ahead, ResolveError, ResolvedStream};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
+use featherplay_streams::premium_format;
 pub(super) use saved::SAVED_STREAMS;
-use saved::SavedFile;
+use saved::{SavedFile, address};
+pub(super) use unavailable::Direction;
 
 use super::{Controller, Msg};
 
@@ -87,14 +91,6 @@ const NETWORK_RETRIES: [Duration; 3] = [
 /// A resolve that takes longer logs its own time (a normal one takes ~0.4 s).
 const SLOW_RESOLVE: Duration = Duration::from_secs(1);
 
-/// The address a stream URL is for (its `ip=`).
-fn address(url: &str) -> Option<&str> {
-    url.split_once('?')?
-        .1
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("ip="))
-}
-
 /// Whether a stream URL may still be handed out (`YtDlpResolver::usable`); all of them
 /// until `Streams::set_usable`.
 #[derive(Clone)]
@@ -126,6 +122,8 @@ struct Running {
     since: Instant,
     /// Started ahead of a click; `None` once the player asks for it.
     hint: Option<Hint>,
+    /// Only a page hint promoted to a hover or queue hint can gain a yt-dlp step.
+    started_on_page: bool,
     /// Told when the player asks for a hint's track while it runs.
     urgent: Arc<Notify>,
     /// Stops a queue hint or superseded player resolve whose track is no longer wanted.
@@ -161,6 +159,9 @@ struct NetworkRetry {
 
 #[derive(Default)]
 pub(super) struct Streams {
+    quality: featherplay_store::StreamingQuality,
+    premium: bool,
+    pub(super) loaded_format: Option<super::SoundPathFormat>,
     /// The song asked again after `ResolveError::Network`, and how many times so far.
     network_retry: Option<NetworkRetry>,
     /// Oldest first, one per id.
@@ -181,6 +182,7 @@ pub(super) struct Streams {
     loaded: Option<(TrackId, StreamSource)>,
     /// Whether `loaded` actually started producing sound (`AudioEvent::Started` or `Joined`).
     loaded_heard: bool,
+    loaded_signed: bool,
     /// The tracks whose refused preload was resolved again lately (`again_after_refusal`).
     refused_preloads: VecDeque<TrackId>,
     /// Streams of the last session (`restore`) not resolved again since.
@@ -305,6 +307,7 @@ impl Streams {
             resolve,
             since: Instant::now(),
             hint: None,
+            started_on_page: false,
             urgent: Arc::default(),
             task: None,
             at_gate: false,
@@ -357,6 +360,11 @@ impl Streams {
         src: StreamSource,
         heard: bool,
     ) -> Option<(StreamSource, bool)> {
+        let stream = self.get(&id).filter(|s| s.url == src.url);
+        let signed = stream.is_some_and(|s| s.via == featherplay_streams::Via::NativeSigned);
+        self.loaded_format =
+            stream.map(|s| super::SoundPathFormat::new(self.quality, s.itag, s.bitrate_kbps));
+        self.loaded_signed = signed;
         let was_heard = std::mem::replace(&mut self.loaded_heard, heard);
         let (_, prev) = self.loaded.replace((id, src))?;
         if self.is_loaded(&prev.url) {
@@ -389,7 +397,13 @@ impl Streams {
         result: &Result<ResolvedStream, ResolveError>,
     ) -> bool {
         match self.answer(id, resolve) {
-            Answer::Running => false,
+            Answer::Running => result.as_ref().is_ok_and(|s| {
+                s.via == featherplay_streams::Via::NativeSigned
+                    && self
+                        .running
+                        .iter()
+                        .any(|r| r.resolve == resolve && r.since_sign_out != self.signed_out)
+            }),
             Answer::Untracked if resolve == 0 => {
                 result.as_ref().is_ok_and(|s| !self.usable(&s.url))
             }
@@ -593,24 +607,19 @@ impl Streams {
         self.cache.clear();
         self.restored.clear();
         self.address = None;
-        self.unavailable.clear();
         self.failed.clear();
         self.page_failed.clear();
         self.refused_preloads.clear();
         self.mark_changed();
-        self.refused.drain(..).map(|(id, ..)| id).collect()
+        self.forget_refusals()
     }
 
-    /// The answer to the player's resolve of `id` without asking YouTube: its "unavailable"
-    /// of a moment ago, for a preload or a load while paused, rather than ~4 s of yt-dlp.
-    /// The player waiting to play the song (a click on it, Next, the queue reaching it) asks
-    /// again.
-    fn unavailable_for(&self, player: &Player, id: &TrackId) -> Option<ResolveError> {
-        if waits_to_play(player, id) {
-            return None;
+    fn forget_refusals(&mut self) -> Vec<TrackId> {
+        self.unavailable.clear();
+        if !self.refused.is_empty() {
+            self.mark_changed();
         }
-        let why = self.known_unavailable(id, Instant::now())?;
-        Some(ResolveError::Unavailable(why.to_string()))
+        self.refused.drain(..).map(|(id, ..)| id).collect()
     }
 
     /// Whether a refused preload of `id` is resolved again ahead: not when it was one of
@@ -670,6 +679,7 @@ impl Streams {
     /// fetching its head for Previous would hit the same server again.
     pub(super) fn forget_loaded(&mut self) {
         self.loaded_heard = false;
+        self.loaded_signed = false;
         if let Some((_, stream)) = self.loaded.take() {
             self.forget_url(&stream.url);
         }
@@ -782,7 +792,7 @@ impl Controller {
             return;
         };
         if self.streams.usable(&prev.url) {
-            if was_heard {
+            if was_heard && self.streams.cache.iter().any(|(_, s)| s.url == prev.url) {
                 // After the load, so the engine no longer has a voice for it.
                 self.audio.prefetch(&prev);
             }
@@ -792,19 +802,24 @@ impl Controller {
         }
     }
 
-    /// A preloaded or prefetched stream's URL was refused (from `at_byte`; at any byte, as
-    /// one served only so far would stop mid-song): the player's kept-aside stream for it
-    /// goes (`Input::StreamsDropped`), so the next track is resolved again and joined on
-    /// again, and a hover's or the restored track's is resolved again ahead, so Play
-    /// needn't wait for the refusal and then the resolve (the restored track, 2026-11-05).
-    /// Refused again soon after, it's left for the player to resolve when it's reached
-    /// (`Input::StreamRefusedAgain`), so a URL refused every time can't loop.
+    /// Rebuild the preload after a refusal. Premium has two distinct formats
+    /// before the ordinary retry limit applies.
     pub(super) fn preload_refused(&mut self, url: &str, at_byte: u64) {
+        if let Some((id, stream)) = self.streams.cache.iter_mut().find(|(_, s)| s.url == url)
+            && stream.use_hls()
+        {
+            let id = id.clone();
+            self.streams.mark_changed();
+            self.tell_refused(&id, url, at_byte);
+            self.check_health();
+            self.input(Input::StreamsDropped(vec![id]));
+            return;
+        }
         let Some(id) = self.streams.forget_url(url) else {
             return;
         };
         // Before anything resolves ahead again: a repeat is given up on first.
-        let again = self.streams.again_after_refusal(&id);
+        let again = premium_format(url).is_some() || self.streams.again_after_refusal(&id);
         self.tell_refused(&id, url, at_byte);
         // What a client turned off by it issued goes before anything is resolved again.
         self.check_health();
@@ -826,12 +841,18 @@ impl Controller {
         }
     }
 
-    /// The stream `url` of `id` was refused from `at_byte`: told to the resolver, once per
-    /// URL (the playing track's comes ahead, then as its sound stops), unless it was saved
-    /// in the last session (such a URL may just have expired).
+    /// A saved URL can have expired. Its refusal says nothing about client health.
     fn tell_refused(&mut self, id: &TrackId, url: &str, at_byte: u64) {
         if !self.streams.is_from_last_session(id) && self.streams.first_refusal(url) {
             self.resolver.refused(id, url, at_byte);
+        }
+    }
+
+    pub(super) fn switching_to_hls(&mut self, url: &str, at_byte: u64) {
+        if let (Some(id), _) = self.streams.whose_refusal(url, self.current_id()) {
+            self.tell_refused(&id, url, at_byte);
+            self.streams.forget_url(url);
+            self.check_health();
         }
     }
 
@@ -860,29 +881,11 @@ impl Controller {
         }
     }
 
-    /// The current track's sound stopped at the refusal of its stream `url` from `at_byte`
-    /// (`AudioEvent::Refused`). Returns whether `url` is the stream loaded now: one of a
-    /// track left since is told for its own track, and the current one plays on.
-    pub(super) fn current_refused(&mut self, url: &str, at_byte: u64) -> bool {
-        let (id, loaded) = self.streams.whose_refusal(url, self.current_id());
-        let loaded = loaded && self.player.live().is_none();
-        if let Some(id) = id {
-            // The re-resolve must not get the same URL back from the cache.
-            self.streams.forget_url(url);
-            self.tell_refused(&id, url, at_byte);
-            if !loaded {
-                // A track left since: its stream kept aside goes.
-                self.input(Input::StreamsDropped(vec![id]));
-            }
-        }
-        self.check_health();
-        loaded
-    }
-
     /// The engine switched to a station or joined a song whose stream is no longer cached.
     pub(super) fn clear_loaded(&mut self) {
         self.streams.loaded = None;
         self.streams.loaded_heard = false;
+        self.streams.loaded_signed = false;
         self.streams.again_while_playing = None;
     }
 
@@ -977,24 +980,21 @@ impl Controller {
         }
     }
 
-    /// At the start: the refusals restored with the streams go to the player and the lists.
+    /// A signed-in session has its own chance to play songs refused before it.
     pub(super) fn restore_refused(&mut self) {
-        let ids = self.streams.refused();
-        if ids.is_empty() {
-            return;
+        if self.api.is_some() {
+            self.streams.forget_refusals();
+        } else {
+            self.set_refused(self.streams.refused(), true);
         }
-        log!("{} songs refused lately, passed over", ids.len());
-        self.inputs(
-            ids.into_iter()
-                .map(|id| Input::SetRefused(id, true))
-                .collect(),
-        );
-        self.show_refused();
     }
 
-    /// The route to YouTube changed (DoH, proxy): the resolver's per-route state and the
-    /// old route's streams and refusals go, so anonymous native and refused songs are tried
-    /// again.
+    pub(super) fn retry_refused(&mut self) {
+        let ids = self.streams.forget_refusals();
+        self.set_refused(ids, false);
+    }
+
+    /// The route to YouTube changed (DoH, proxy). Streams also belong to the old route.
     pub(super) fn route_changed(&mut self) {
         self.resolver.route_changed();
         let ids = self.streams.route_changed();
@@ -1002,10 +1002,14 @@ impl Controller {
             "route to YouTube changed: streams dropped, {} refused songs tried again",
             ids.len()
         );
+        self.set_refused(ids, false);
+    }
+
+    fn set_refused(&mut self, ids: Vec<TrackId>, refused: bool) {
         if !ids.is_empty() {
             self.inputs(
                 ids.into_iter()
-                    .map(|id| Input::SetRefused(id, false))
+                    .map(|id| Input::SetRefused(id, refused))
                     .collect(),
             );
             self.show_refused();
@@ -1115,12 +1119,17 @@ impl Controller {
         urgent: Option<(Arc<Notify>, Ahead)>,
     ) -> AbortHandle {
         let (resolver, tx) = (self.resolver.clone(), self.tx.clone());
+        let session = self
+            .ui
+            .catalog
+            .stream_account()
+            .map(|(generation, _)| generation);
         crate::task::spawn_boxed(async move {
             let started = Instant::now();
-            let result = match &urgent {
-                Some((urgent, ahead)) => resolver.resolve_ahead(&id, urgent, *ahead).await,
-                None => resolver.resolve(&id).await,
-            };
+            let ahead = urgent
+                .as_ref()
+                .map(|(notify, when)| (notify.as_ref(), *when));
+            let result = resolver.resolve_for_play(&id, session, ahead).await;
             let took = started.elapsed();
             if let Some(why) = resolver.take_fallback_reason(&id) {
                 log!("resolve {} through yt-dlp, not natively: {why}", id.0);
@@ -1150,6 +1159,7 @@ mod tests {
 
     pub(super) fn stream(expires_in: Duration) -> ResolvedStream {
         ResolvedStream {
+            hls: None,
             url: "https://example.invalid/a".into(),
             mime: "audio/mp4".into(),
             itag: 140,

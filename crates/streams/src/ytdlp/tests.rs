@@ -635,7 +635,7 @@ async fn resolver_bot_check_falls_back_to_signed_and_resets_on_route_changed() {
         },
         native,
     )
-    .with_signed_player(Box::new(move |video, _sts| {
+    .with_signed_player(Box::new(move |video, _sts, _| {
         sc.lock().unwrap().push(video.to_string());
         let body = PLAYER.replace(VIDEO, video);
         Box::pin(async move { Some(Ok(body)) })
@@ -670,6 +670,8 @@ fn a_checks_verdict_counts_by_the_read_it_made() {
     let r = without_native(home.join("sidecars"));
     let live = Live {
         r: &r,
+        session: None,
+        signed: None,
         quality: Quality::High,
         aside: false,
     };
@@ -775,6 +777,12 @@ fn a_refusal_from_a_visitor_dropped_already_counts_once() {
     assert_eq!(r.health_epoch(), epoch, "nothing new");
     r.refused(&id, fresh, 262_144);
     assert!(!r.usable(fresh), "a fresh visitor's refusal turns it off");
+
+    let ios = "https://r1.example/videoplayback?c=IOS_PRODUCER&id=4";
+    r.clients.issued(ios, 3);
+    r.refused(&id, ios, 0);
+    assert!(!r.usable(ios), "a first-byte refusal drops the iOS visitor");
+    assert!(r.clients.on_probation("IOS_PRODUCER"));
 }
 
 #[test]

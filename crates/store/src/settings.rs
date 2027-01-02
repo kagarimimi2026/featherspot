@@ -276,7 +276,7 @@ pub struct Settings {
     /// too instead of cutting (off by default).
     pub fade_on_skip: bool,
     /// "Playback speed" (Settings > Playback and the bar), in percent:
-    /// one of `SPEEDS`, 100 (the default) being normal. Any other value loads as 100.
+    /// 50 to 200, with 100 (normal speed) as the fallback.
     #[serde(deserialize_with = "lenient_speed")]
     pub playback_speed: u8,
     /// Songs change pitch with speed. Off by default. Episodes always keep their pitch.
@@ -508,10 +508,12 @@ pub enum Loudness {
 }
 
 /// The Streaming quality setting. `High` asks for Opus (format 251) when a track has it and
-/// AAC (140) otherwise; `Standard` always asks for AAC.
+/// AAC (140) otherwise. `Standard` always asks for AAC. Keep a Premium choice
+/// while the account is unavailable.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamingQuality {
+    Premium,
     #[default]
     High,
     Standard,
@@ -1078,7 +1080,11 @@ fn lenient_sleep_fade<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::E
 }
 
 fn lenient_speed<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
-    lenient_u8_choice(d, &Settings::SPEEDS, Settings::NORMAL_SPEED)
+    Ok(toml::Value::deserialize(d)?
+        .as_integer()
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|n| featherplay_core::player::SPEED_RANGE.contains(n))
+        .unwrap_or(Settings::NORMAL_SPEED))
 }
 
 /// Reads the Custom equalizer's bands: five numbers, each clamped to ±12 dB, or flat when
@@ -1290,7 +1296,7 @@ impl Settings {
     pub const VOLUME_STEP: u8 = 5;
     /// The crossfades Settings offers, in seconds; 0 is off.
     pub const CROSSFADES: [u8; 5] = [0, 2, 5, 8, 12];
-    /// The playback speeds Settings offers, in percent.
+    /// The playback speed presets, in percent.
     pub const SPEEDS: [u8; 6] = featherplay_core::player::PLAYBACK_SPEEDS;
     /// Normal speed, in percent.
     pub const NORMAL_SPEED: u8 = 100;

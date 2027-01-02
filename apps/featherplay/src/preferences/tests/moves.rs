@@ -136,6 +136,105 @@ fn a_double_click_on_an_answer_only_chooses_it() {
 }
 
 #[test]
+fn a_slow_double_click_on_the_button_closes_its_list() {
+    let _scope = HeadlessScopeGuard::enter();
+    for name in ["Output device", "Streaming quality"] {
+        let mut rt = moving(Tab::Sound, |s| super::super::plugged(s, &["One", "Two"]));
+        let button = format!("pref-{name}");
+        let at = button.clone();
+        rt.update(move |_, tx| tx.scroll_key_to(&*at, 250.));
+        while rt.frame(FRAME) {}
+        let was = rt.state.settings.clone();
+        let [x, y, w, h] = rt.presented(&button).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        for _ in 0..2 {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..18 {
+                rt.frame(FRAME);
+            }
+        }
+        assert_eq!(rt.state.preferences.dropdown, None, "{name}");
+        assert!(rt.state.settings == was, "{name}");
+    }
+}
+
+#[test]
+fn premium_stays_chosen_while_it_is_not_known() {
+    let _scope = HeadlessScopeGuard::enter();
+    for (premium, says) in [(None, "Premium"), (Some(false), "High")] {
+        let rt = window(|s| {
+            s.preferences.tab = Tab::Sound;
+            s.signed_in = true;
+            s.account.premium = premium;
+            s.settings.streaming_quality = featherplay_store::StreamingQuality::Premium;
+        });
+        let tree = rt.accessibility_tree();
+        let mut nodes = tree.nodes.iter().map(|(_, n)| n);
+        let button = nodes.find(|n| n.author_id() == Some("pref-Streaming quality"));
+        let said = button.and_then(|n| n.value().or(n.label())).unwrap();
+        assert!(said.contains(says), "{premium:?}: {said}");
+    }
+}
+
+#[test]
+fn premium_explains_why_it_cannot_be_chosen_and_keeps_the_saved_choice() {
+    use featherplay_store::StreamingQuality::{High, Premium};
+    let _scope = HeadlessScopeGuard::enter();
+    let mut rt = window(|s| {
+        s.preferences.tab = Tab::Sound;
+        s.signed_in = false;
+    });
+    let key = "pref-Streaming quality";
+    let first = "pref-Streaming quality-0";
+    rt.update(|_, tx| tx.focus(key, true));
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.preferences.dropdown, Some("Streaming quality"));
+    press(&mut rt, Key::Home);
+    assert_eq!(rt.presented_focus_key(), Some(first));
+    let nodes = rt.accessibility_tree().nodes;
+    let (_, option) = nodes
+        .iter()
+        .find(|(_, n)| n.author_id() == Some(first))
+        .unwrap();
+    assert!(option.is_disabled());
+    assert_eq!(option.description(), Some("Sign in with Premium"));
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.preferences.dropdown, Some("Streaming quality"));
+    rt.click(first);
+    assert_eq!(rt.state.settings.streaming_quality, High);
+    assert_eq!(rt.state.preferences.dropdown, Some("Streaming quality"));
+    rt.update(|s, _| {
+        s.signed_in = true;
+        s.account.premium = Some(true);
+    });
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.settings.streaming_quality, Premium);
+    for (available, value) in [(false, "High"), (true, "Premium")] {
+        rt.update(|s, _| s.account.premium = Some(available));
+        settle(&mut rt);
+        assert_eq!(rt.state.settings.streaming_quality, Premium);
+        let nodes = rt.accessibility_tree().nodes;
+        let (_, button) = nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some(key))
+            .unwrap();
+        assert_eq!(button.value(), Some(value));
+    }
+    // High is shown in its place, and choosing it is a choice.
+    rt.update(|s, _| s.account.premium = Some(false));
+    settle(&mut rt);
+    for key in [Key::Enter, Key::Home, Key::Down, Key::Enter] {
+        press(&mut rt, key);
+    }
+    assert_eq!(rt.state.preferences.dropdown, None);
+    assert_eq!(rt.state.settings.streaming_quality, High);
+}
+
+#[test]
 fn dropdown_keys_move_the_focus_until_enter_commits() {
     let _scope = HeadlessScopeGuard::enter();
     let mut rt = window(|s| s.preferences.tab = Tab::General);
@@ -326,10 +425,10 @@ fn dropdown_shows_its_answers_as_it_grows_and_until_it_is_small() {
         rt.frame(FRAME);
     }
     assert!(ink(&rt, row) > 0.8, "an empty surface: {}", ink(&rt, row));
-    assert!(ink(&rt, "dropdown-cut") > 0.9);
+    assert!(ink(&rt, "menu-cut") > 0.9);
     while rt.frame(FRAME) {}
     // At rest it would cut a hole into the page round the list.
-    assert_eq!(ink(&rt, "dropdown-cut"), 0.);
+    assert_eq!(ink(&rt, "menu-cut"), 0.);
     rt.key(Key::Escape.into());
     rt.key_up(Key::Escape.into());
     for _ in 0..3 {
@@ -404,33 +503,34 @@ fn a_second_tap_of_a_finger_beside_an_answer_changes_nothing() {
 
 #[test]
 fn a_double_press_on_a_dropdown_takes_no_answer() {
+    use featherplay_store::CloseAction::{Ask, Tray};
+
     let _scope = HeadlessScopeGuard::enter();
-    let mut rt = moving(Tab::General, |s| {
-        s.settings.close_action = featherplay_store::CloseAction::Ask;
-    });
-    // So low that it opens upwards, with another answer over the button.
-    rt.set_viewport((1100., 600.), 1.);
-    let button = "pref-When I close the window";
-    rt.update(move |_, tx| tx.scroll_key_to(button, 400.));
-    for _ in 0..60 {
-        rt.frame(FRAME);
-    }
-    let [x, y, w, h] = rt.presented(button).unwrap().0;
-    let (x, y) = (x + w / 2., y + h / 2.);
-    rt.pointer_move(x, y);
-    for _ in 0..2 {
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for _ in 0..4 {
+    let choose = |gap: f64, dx: f32| {
+        let mut rt = moving(Tab::General, |s| s.settings.close_action = Ask);
+        // So low that it opens upwards, with the tray answer over the button.
+        rt.set_viewport((1100., 600.), 1.);
+        let button = "pref-When I close the window";
+        rt.update(move |_, tx| tx.scroll_key_to(button, 400.));
+        for _ in 0..60 {
             rt.frame(FRAME);
         }
-    }
-    while rt.frame(FRAME) {}
-    assert_eq!(rt.state.preferences.dropdown, None);
-    assert_eq!(
-        rt.state.settings.close_action,
-        featherplay_store::CloseAction::Ask
-    );
+        let [x, y, w, h] = rt.presented(button).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        tap(&mut rt, button);
+        for _ in 0..10 {
+            rt.frame(gap / 10.);
+        }
+        rt.pointer_move(x + dx, y);
+        rt.pointer_down(x + dx, y);
+        rt.pointer_up(x + dx, y);
+        while rt.frame(FRAME) {}
+        assert_eq!(rt.state.preferences.dropdown, None);
+        rt.state.settings.close_action
+    };
+    assert_eq!([0.07, 0.27, 0.45].map(|gap| choose(gap, 0.)), [Ask; 3]);
+    assert_eq!(choose(0.07, 12.), Tray);
+    assert_eq!(choose(0.55, 0.), Tray);
 }
 
 /// The arrow turns back while the list goes, whatever closes it.

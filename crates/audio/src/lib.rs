@@ -14,8 +14,7 @@
 //! - `Started` once per `load`, when its first audio reaches the device after `play()`.
 //! - `Buffering(true)` when the output has been starved for 150 ms (a stalled download, a
 //!   seek past the downloaded data), then `Buffering(false)` when audio resumes.
-//! - `Skipped` each time playback reaches silence that skip silence dropped: the position
-//!   jumped ahead.
+//! - `Skipped` when Skip silence or an automatic crossfade advances the position past silence.
 //! - `Silences` while skip silence is on, once the scan of the whole downloaded track has
 //!   found where it's silent (`scan.rs`).
 //! - `Ended` when the track played to its end. A seek after that plays again.
@@ -104,6 +103,8 @@ pub use volume::{loudness_gain, perceptual_gain};
 /// What to play: an `https://` stream URL (from the resolver) or a `file://` URL.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StreamSource {
+    /// Master playlist from the same answer, opened only after a file refusal.
+    pub hls: Option<String>,
     pub url: String,
     /// Picks the demuxer, e.g. `audio/mp4`.
     pub mime: String,
@@ -116,6 +117,13 @@ pub struct StreamSource {
     /// known. While "Match song volumes" is on, a louder song plays turned down by that much
     /// (`loudness_gain`, `AudioEngine::set_match_volumes`).
     pub loudness_db: Option<f32>,
+}
+
+impl StreamSource {
+    fn can_prefetch(&self) -> bool {
+        self.mime != featherplay_core::model::HLS_MIME
+            && (self.url.starts_with("https://") || self.url.starts_with("http://"))
+    }
 }
 
 /// Where playback stands in the current track.
@@ -131,8 +139,7 @@ pub struct Playhead {
 pub enum AudioEvent {
     Live(featherplay_core::live::LiveState),
     Started,
-    /// Silence was skipped (`AudioEngine::set_skip_silences`): `position()` jumped ahead,
-    /// as after a seek.
+    /// Skip silence or a crossfade moved `position()` ahead, as after a seek.
     Skipped,
     Ended,
     /// The current track played to its end and the preloaded one `AudioEngine::join_next`
@@ -155,6 +162,15 @@ pub enum AudioEvent {
     OutputFailed(String),
     /// The current track's stream failed for a reason other than a refusal (`Refused`).
     Error(Failure),
+    /// Drop the refused file's visitor. The voice has a playlist to try before a new resolve.
+    SwitchingToHls {
+        url: String,
+        at_byte: u64,
+    },
+    /// The decoder has audio from the backup for this file.
+    PlayingHls {
+        url: String,
+    },
     /// The current track's stream URL was refused (HTTP 403) on a request from `at_byte`
     /// while the bytes before it still play: the sound goes on to there, and `Refused`
     /// follows. Once per load, as the download stops, so the app can resolve the track

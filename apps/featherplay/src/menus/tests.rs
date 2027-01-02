@@ -3,6 +3,54 @@ use crate::probe::press;
 use rune::{Env, Key, KeyEvent, Mods, Runtime, tooling::HeadlessScopeGuard};
 
 #[test]
+fn removing_the_second_copy_from_its_menu_follows_it_through_a_reorder() {
+    use crate::browse::tests::wait_for;
+    let _scope = HeadlessScopeGuard::enter();
+    let mut s = crate::probe::start("still-playlist", true).unwrap();
+    s.browse
+        .edit_order(|p| {
+            p.tracks[1] = p.tracks[0].clone();
+            Some(())
+        })
+        .unwrap();
+    let mut rt = crate::probe::reduced(s, (1280., 900.));
+    for (editable, owned) in [(false, true), (true, false)] {
+        rt.update(|s, _| {
+            s.browse.edit_order(|p| {
+                (p.editable, p.summary.owned) = (editable, owned);
+                Some(())
+            });
+        });
+        rt.frame(0.);
+        let (x, y) = rt.find("browse-track-0-1").unwrap();
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.);
+        assert!(rt.find("song-add").is_some());
+        if !editable {
+            assert!(rt.find("song-remove-playlist").is_none());
+            press(&mut rt, Key::Escape);
+        }
+    }
+    assert!(rt.find("song-remove-playlist").is_some());
+    rt.update(|s, _| {
+        s.browse.edit_order(|p| {
+            p.entries.swap(0, 1);
+            Some(())
+        });
+    });
+    rt.frame(0.);
+    let before = browse::playlist(&rt.state).unwrap().entries.clone();
+    rt.click("song-remove-playlist");
+    wait_for(&mut rt, "Undo", |rt| rt.find("notice-act").is_some());
+    assert_eq!(browse::playlist(&rt.state).unwrap().entries, before[1..]);
+    rt.click("notice-act");
+    wait_for(&mut rt, "both copies", |rt| {
+        browse::playlist(&rt.state).unwrap().entries == before
+    });
+}
+
+#[test]
 fn the_title_and_song_menu_copy_the_same_name_and_artists() {
     let _scope = HeadlessScopeGuard::enter();
     let mut state = crate::probe::start("still-now-playing", true).unwrap();
@@ -1147,6 +1195,43 @@ fn a_menu_stands_beside_the_button_it_came_from() {
         assert!(
             left >= 8. && left + wide <= size.0 - 8.,
             "{left} at {size:?}"
+        );
+    }
+}
+
+/// A button over a cover leaves the focus where it was, and its menu came out of that.
+#[test]
+fn a_menu_opens_at_the_button_pressed_and_not_at_the_one_with_the_focus() {
+    let _scope = HeadlessScopeGuard::enter();
+    for (page, tab, size) in [
+        ("search", "search-albums", (961., 1021.)),
+        ("library", "library-albums", (1200., 860.)),
+    ] {
+        let state = crate::probe::start(page, true).unwrap();
+        let mut rt = crate::probe::mount(state, size);
+        rt.click(tab);
+        crate::probe::wait(&mut rt.state, browse::perf_ready).unwrap();
+        rest(&mut rt);
+        let more = match page {
+            "search" => "browse-card-more-0-0".to_owned(),
+            _ => {
+                rt.focus_by_role_in("library-cards", "button", "The Wake");
+                rt.frame(0.);
+                format!("more-{}", rt.presented_focus_key().unwrap())
+            }
+        };
+        rt.update(|_, tx| tx.focus(tab, false));
+        rt.frame(0.);
+        let [x, y, w, h] = rt.presented(&more).expect(&more).0;
+        rt.click(&more);
+        rest(&mut rt);
+        let [left, top, wide, high] = rt.presented("actions-panel").unwrap().0;
+        let apart =
+            |from: f32, size: f32, at: f32, long: f32| (from - at - long).max(at - from - size);
+        let gaps = [apart(left, wide, x, w), apart(top, high, y, h)];
+        assert!(
+            gaps.iter().all(|gap| *gap <= 1.),
+            "{gaps:?} from {more} on {page}"
         );
     }
 }

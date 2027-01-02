@@ -294,6 +294,11 @@ pub(crate) fn cover_middle(window: (f32, f32)) -> (f32, f32) {
     (x + side * 0.5, y + side * 0.5)
 }
 
+pub(crate) fn play_middle(width: f32) -> f32 {
+    let p = Places::new(width);
+    ((width - p.width) * 0.5).floor() + p.play().0
+}
+
 /// What the song's page lends the bar while it is out.
 pub(crate) struct Lit {
     /// How far the page is out, whose colour the bar takes.
@@ -348,18 +353,16 @@ pub(super) fn lid_key(button: &str) -> String {
     format!("{button}-lid")
 }
 
-/// Show a clipped message above the song target, at the bar's top edge.
+/// Show a clipped message whole above itself.
 pub(super) fn cut_label(s: &State, label: El, text: &str) -> El {
     if s.settings.tooltips {
-        label
-            .help_when_truncated(text)
-            .help_anchor(lid_key("bar-current").as_str())
+        label.help_when_truncated(text)
     } else {
         label
     }
 }
 
-/// Marks the bar's top edge over a control, where its tip and its menu begin.
+/// Marks the bar's top edge over a control, where its menu begins.
 pub(super) fn lid(s: &State, key: &str, base: El, top: f32) -> El {
     let lid = lid_key(key);
     let base = if s.settings.tooltips {
@@ -367,7 +370,7 @@ pub(super) fn lid(s: &State, key: &str, base: El, top: f32) -> El {
     } else {
         base.help("")
     };
-    base.help_anchor(lid.as_str()).child(
+    base.child(
         el().key(lid)
             .absolute(0., -top)
             .w_full()
@@ -540,6 +543,7 @@ fn transport(b: &Tools<'_>, p: &Places, whys: &Whys) -> Vec<El> {
             s.controls.shape(move |m, shape| draw(m.play, shape))
         });
         let play = lid(s, "play", play, top).absolute(play_x - side * 0.5, top);
+        let play = crate::prepare::play(play);
         out.push(if heard {
             play.on_press(crate::imports::listened)
         } else if player.is_some() && can == Can::Yes {
@@ -1140,6 +1144,9 @@ pub(crate) fn foot(s: &State, cx: &Cx<State>) -> Option<El> {
 }
 
 pub(crate) fn bar(s: &State, cx: &mut Cx<State>, lit: Option<Lit>) -> El {
+    // The seek line moves without a view, and its value would be old for the first question
+    // of a screen reader. Reading this builds one as it connects.
+    cx.a11y_active();
     let look = &s.look;
     let window = crate::shell::viewport(cx);
     let [x, y, ..] = outer(window);
@@ -1148,7 +1155,16 @@ pub(crate) fn bar(s: &State, cx: &mut Cx<State>, lit: Option<Lit>) -> El {
     let p = Places::new(window.0).timed(&end);
     s.controls.window.set(window.0);
     let still = cx.is_reduced_motion();
-    cx.help_look(float::tips(look, window.0));
+    // Up next can close under a still pointer. A listener for that would build
+    // the window once more.
+    let queue_tip = s.controls.queue_tip.get() && s.queue_visible();
+    s.controls.queue_tip.set(queue_tip);
+    let tips = if s.controls.bar_tip || queue_tip {
+        look.tip(light::tone(s))
+    } else {
+        *look
+    };
+    cx.help_look(float::tips(&tips, window.0));
     let inks = Inks::lit(look);
     let b = Tools { s, inks };
     let whys = Whys::new(s);
@@ -1224,16 +1240,21 @@ pub(crate) fn bar(s: &State, cx: &mut Cx<State>, lit: Option<Lit>) -> El {
     } else {
         bar
     };
-    // A hit rectangle alone lets primary presses through to the page. Catch
-    // them in the gaps too, without making the whole bar a button.
+    around(s, window.0, [x, y], p.class, bar)
+}
+
+/// Catch presses in the gaps too, without making the whole bar a button.
+fn around(s: &State, width: f32, [x, y]: [f32; 2], class: Class, bar: El) -> El {
     let around = el()
         .key("bar-around")
         .absolute(0., y)
-        .size(window.0, p.class.foot())
+        .size(width, class.foot())
         .on_press(|_: &mut State, tx: &mut Tx| tx.live_only())
         .role("group");
     // A row held over it scrolls the list it came from, and the wheel does not.
     around
+        .on_hover_change(|s: &mut State, over, _| s.controls.bar_tip = over)
+        .on_unmount(|s: &mut State, _| s.controls.bar_tip = false)
         .hit()
         .wheel_scrolls(crate::wheel::dragged(s))
         .on_wheel(|_: &mut State, _, _| true)

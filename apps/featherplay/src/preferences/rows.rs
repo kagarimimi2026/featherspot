@@ -4,7 +4,7 @@ use featherplay_controller::controller::Change;
 use featherplay_integrations::together::Control;
 use featherplay_store::{
     BarVisualizer, CloseAction, DesktopLyrics, Loudness, LyricsSize, MiniCorner, ReduceMotion,
-    Settings, SkipSilence, StreamingQuality, StripSize,
+    Settings, SkipSilence, StripSize,
 };
 
 use super::aside::Side;
@@ -27,6 +27,7 @@ pub(super) fn row(f: &Form<'_>, e: &Entry) -> Row {
         "Equalizer" => equalizer::equalizer,
         "Balance" => playback::balance,
         "Output device" => playback::output,
+        "Streaming quality" => playback::quality,
         "Tuned for your headphones" => super::headphones::row,
         "Sound path" => super::headphones::path_row,
         "Scrobble to Last.fm" => services::lastfm,
@@ -109,14 +110,19 @@ fn plain(f: &Form<'_>, e: &Entry) -> Row {
             |_, v| Change::Crossfade(v),
         ),
         "Fade on skip" => f.toggle(e, |p| p.fade_on_skip, Change::FadeOnSkip),
-        "Playback speed" => f.pick(
-            e,
-            p.playback_speed,
-            Settings::SPEEDS
+        "Playback speed" => {
+            let mut speeds = Settings::SPEEDS.to_vec();
+            if let Err(i) = speeds.binary_search(&p.playback_speed) {
+                speeds.insert(i, p.playback_speed);
+            }
+            let answers = speeds
                 .into_iter()
-                .zip(["0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]),
-            |_, v| Change::PlaybackSpeed(v),
-        ),
+                .map(|v| Answer::new(v, crate::controls::speed_label(v)))
+                .collect();
+            f.answers(e, Some(p.playback_speed), None, answers, |s, v| {
+                save(s, Change::PlaybackSpeed(v));
+            })
+        }
         "Pitch follows speed" => f.toggle(e, |p| p.pitch_follows_speed, Change::PitchFollowsSpeed),
         "Volume step" => f.pick(
             e,
@@ -170,15 +176,6 @@ fn plain(f: &Form<'_>, e: &Entry) -> Row {
             |_, v| Change::Loudness(v),
         ),
         "Mono" => f.toggle(e, |p| p.mono, Change::Mono),
-        "Streaming quality" => f.pick(
-            e,
-            p.streaming_quality,
-            [
-                (StreamingQuality::High, "High"),
-                (StreamingQuality::Standard, "Standard"),
-            ],
-            |_, v| Change::StreamingQuality(v),
-        ),
         DEVICE_CHANGE => f.toggle(
             e,
             |p| p.keep_playing_on_output_device_change,

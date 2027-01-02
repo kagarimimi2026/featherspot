@@ -66,6 +66,11 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
 
 ## Find your music
 
+- If a connection drops while loading Home, Explore, search results, Library,
+  a playlist, album, artist or the first page of a podcast, leave the page open.
+  The player tries again a few times, sooner if it notices you're back online.
+  In Library, only the shelves that got no answer are tried again. You can
+  still choose **Try again**. In the **Videos** tab, retry each source separately.
 - Without an account, you can search, browse artists, albums and public playlists, start a
   radio and read lyrics. Sign in for your Library, likes and History across devices.
 - On Home, resume the song you left off on or click its cover to open Now playing. Browse
@@ -86,6 +91,8 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   result. With the field empty, select a recent search and press `Delete` to remove it.
   An unrelated playlist edit leaves the highlighted suggestion in place.
   Search results open on **All**, with a top result when YouTube Music provides one.
+  If **Did you mean…?** appears, the results still match what you typed. Choose the
+  suggestion to search with the same filter. **Back** returns to your original words.
   Click the picture or name to open the top result. With the picture focused, press `Enter`.
   Filter by songs, videos, albums, artists, playlists, podcasts or episodes. Videos play as audio.
   Open **Videos** to see YouTube Music's results first, followed by **More from YouTube**.
@@ -265,16 +272,17 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   it's ready, unless you opened another form. A playlist made from selected songs
   keeps repeated songs. When you start with songs or save
   **Up next**, choose **Open** in the message to see the new playlist.
-  **Playlist menu** lets you rename or delete your own playlists. When you confirm,
-  featherplay checks the name and owner with YouTube Music. If the name changed,
-  featherplay asks again with the new name. If the playlist is gone, belongs to
-  someone else or can't be checked, featherplay tells you and leaves it alone.
-  After a failed rename, **Try again** shows the current name and the one you
-  typed. You can edit it before you confirm. If the playlist has since left
-  your library, the message tells you. For a failed deletion, **Try again**
-  reopens the question. While **Delete** says **Checking…**, choose **Keep it** or
-  press `Esc` to cancel. Deleting a playlist is permanent.
-  You can undo the latest rename from the message over the player bar. If the
+  **Playlist menu** lets you edit or delete your own playlists. **Edit playlist…**
+  reads the current name and full description. Press `Enter` in the description
+  for a new line. **Save** sends only what you changed and checks what was saved.
+  If another device changed the playlist, compare the saved details with your
+  draft before saving again. **Check details** only reads the playlist.
+  **Cancel** or `Esc` discards your draft.
+  If the playlist is gone, belongs to someone else or can't be checked, featherplay
+  leaves it alone. For a failed deletion, **Try again** reopens the question.
+  While **Delete** says **Checking…**, choose **Keep it** or press `Esc` to cancel.
+  Deleting a playlist is permanent.
+  When you change just the name, the message over the player bar offers **Undo**. If the
   playlist is playing, its name changes in **Up next** and on Home too. Its radio
   keeps its name.
 - **Copy to a new playlist…** in the menu of a playlist, also of someone else's and of **Liked
@@ -305,6 +313,8 @@ If YouTube asks you to wait, **Post** becomes available again when the wait ends
   and **Add to queue**. In **Custom order**, use **Move up** or **Move down**, or press
   `Alt+↑` or `Alt+↓`. `Alt+Home` and `Alt+End` move the selection to the top or bottom.
   Keyboard focus follows the song you move, including its play, add, like and menu buttons.
+- In a playlist you can edit, right-click a song and choose **Remove from playlist**.
+  If the song appears twice, only the copy you clicked goes. Choose **Undo** to put it back.
 - Drag songs, albums or artists onto a playlist in the sidebar to add the songs, or
   onto **New playlist** to start a playlist with them. If only some songs were added,
   the message tells you how many. Choose **Undo** to take them out again.
@@ -408,7 +418,8 @@ rest** again to continue with that visibility.
   and **Related**. **Lyrics** steps aside when turned off or already on the song's page.
   For an episode, **Chapters** or **Notes** takes its place when available.
   **Related** shows similar songs.
-- Drag songs into order, remove them or clear the queue. **Save** makes the
+- Drag songs into order, right-click a waiting song and choose **Remove from queue**,
+  or clear the queue. **Save** makes the
   queue a new playlist (Private, Unlisted or Public).
 - Press **Next** several times to skip ahead. The player stops looking up songs
   you passed over and keeps the next playable song ready.
@@ -422,6 +433,10 @@ rest** again to continue with that visibility.
   If you're waiting for Autoplay, the song you add can start right away. If you've
   paused, it waits for **Play**.
 - **Add to queue** puts songs after the playlist, even if some of it is still loading.
+- If you play something else while songs you added are waiting, choose **Play next**
+  on the message to put them after the current song, in order, including repeats.
+  Starting another album while the message is up carries the offer forward. Only
+  the host can do this in **Listen together**.
 - Drag songs, album covers or playlist covers between two songs in **Up next**.
   You can drag covers from Search, Library and the shelves on Home, Explore and
   artist pages. Drop songs or covers on the **Up next** button to add them at the end.
@@ -518,12 +533,16 @@ rest** again to continue with that visibility.
   default) highlights the sung words, in the mini player too. Point at the lines or scroll
   to bring the others into focus. High contrast turns these effects off on the song's
   page and in the side panel. Your choice returns when you turn high contrast off.
-- **Translate** adds a translation under each line. **Romanize** adds Latin letters for
-  lyrics in another script. Both are off by default. Open the lyrics on the song's
-  page to find the buttons beside **Lyrics**. If the window is too narrow, look
-  in **More**. Both are also in Settings > Lyrics. You can set **Translation language** before you turn
-  on Translate. With both on, the pronunciation sits just under the sung words and the
-  translation comes last. Both follow your **Text size** on the song page.
+- On the song page, open **Lyrics**, then **Pronunciation and translation** beside
+  **More**. Choose **Pronunciation** to see Latin letters under a line written in
+  another script. Choose **Translation** to see its meaning. Both start off.
+  In Settings > Lyrics these are **Romanize** and **Translate**. You can set
+  **Translation language** before you turn on Translate.
+  The pronunciation lights up with the words. When a long line turns to its
+  second phrase, the translation stays in place. If the words and pronunciation
+  don't match closely enough, the reading lights up across the whole line.
+  Scroll to read ahead with the translations visible. Select a timed line to
+  play from there or **Back to the line** to follow the voice again.
   Desktop lyrics shows them under the current line too.
   In the side panel, changes to readings and translations wait for the lines
   to stop moving, for up to one second.
@@ -539,13 +558,13 @@ rest** again to continue with that visibility.
   capitalization, spacing and punctuation around words. When you change languages,
   the previous translation stays while you wait. If it disappears because the
   new translation failed, choose **Try again** on the message.
-  On the song page, dots under a button mean a request is still in progress.
-  You can turn it off while you wait. If a request fails, use the button
-  with the retry arrow or choose **Try again** on the message. If the retry
-  fails too, press the button to turn the setting off. If Google is limiting
+  Dots beside an option in the menu mean a request is in progress.
+  You can turn it off while you wait. If a request fails, use the retry
+  arrow in the menu or choose **Try again** on the message. If the retry
+  fails too, choose the option to turn it off. If Google is limiting
   requests, the message explains the pause and lets you turn the setting off.
   Reopening the lyrics on the same song won't repeat the notice.
-  When no pronunciation is available, the button's tip says so. If some
+  When no pronunciation is available, the menu says so. If some
   readings arrived, they stay on screen without a warning. Reopening the
   lyrics can fill gaps the service left unanswered.
   Copying and setting times keep the original lines, including uncertain replies.
@@ -600,8 +619,14 @@ rest** again to continue with that visibility.
   the button is disabled and the timer keeps the end you chose.
   The pause time follows your system's 12-hour or 24-hour clock, as do Stats and the
   times shown when an import or update check has to wait.
-- In Settings > Sound > **Streaming quality**, **High** prefers Opus and **Standard**
-  prefers AAC. A video YouTube dubs into other languages plays its original audio.
+- In Settings > Sound > **Streaming quality**, **High** (the default) prefers Opus
+  and **Standard** prefers AAC. **Premium** requires a YouTube Music Premium
+  subscription. It asks for about 256 kbps using your account, including when
+  preparing upcoming songs. If neither Premium format plays, the song continues
+  in High. Hover over the title in Now playing to see the quality and format.
+  If your subscription ends, the setting shows High and remembers your
+  Premium choice.
+  A video YouTube dubs into other languages plays its original audio.
 - In Settings > Playback, **Prefer song versions** plays the song in place of its music
   video when available. **Skip non-music in radio** leaves uploads and podcast episodes
   out of radio and Autoplay. **SponsorBlock** skips intros and outros that listeners
@@ -646,8 +671,9 @@ rest** again to continue with that visibility.
   them. Open the model again for **Change model**, **Change curve** when available,
   or **Forget this model**. Settings > About lists the source and licences.
   Network speakers and outputs the system can’t identify skip headphone correction.
-- **Sound path** on the Sound heading shows the song, headphone tuning, equalizer,
-  loudness, volume, limiter and actual output. If playback falls back to another
+- **Sound path** on the Sound heading shows the song’s playing quality, codec,
+  bitrate when available, headphone tuning, equalizer, loudness, volume, limiter
+  and actual output. If playback falls back to another
   device, that device’s own headphone choice applies. The limiter reports how
   much it reduced peaks since the last reading.
 - A warning to check your connection clears when the same song starts playing again.
@@ -680,15 +706,20 @@ All off until you turn them on, except Match song volumes.
 - Skip silence trims the silence at a song's start and end, or also shortens long silences
   inside it (Settings > Playback).
 - **Crossfade** in Settings > Playback blends songs over 2, 5, 8 or 12 seconds.
+  When songs overlap automatically, featherplay skips silence it has already buffered
+  at the start of the next song. It keeps a short lead-in before the first note.
   Songs on the same album play in order without an automatic fade. Turn on **Fade on
   skip** to fade when you change songs yourself. Changing speed during a fade affects
   both songs. The lyrics and seek bar switch songs halfway through.
-- Choose **Playback speed** from 0.5× to 2× in **More** on the player bar or Settings > Playback.
+- In **More > Playback speed**, drag the slider from 0.5× to 2× in 1% steps. Choose **1×**
+  or double-click the slider to return to normal. Settings > Playback also lists the
+  six presets and your current speed.
   Songs keep their pitch by default. Turn on **Pitch follows speed** to hear a lower pitch
   at 0.75× or a higher one at 1.25×. The choice is saved. Podcasts and import previews
   always keep their pitch. In a Listen together room, speed, crossfade and skip silence are off
   for everyone while someone listens along. Your own come back afterwards.
-  In the speed menu, use the arrow keys to reach **2×** and press `Enter` to choose it.
+  Use the arrow keys to reach a preset and press `Enter` to choose it. On the slider,
+  arrows adjust speed by 1%, Page Up and Page Down by 5%, and Home and End go to the limits.
 - **Mono** plays both channels in each ear, for one earbud or hearing on one side.
   **Balance** moves the sound toward the left or right. Both are in Settings > Sound.
   **Volume step** (1%, 2%, 5% or 10%) is in Settings > Playback.

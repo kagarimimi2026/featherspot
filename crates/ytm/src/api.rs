@@ -28,6 +28,8 @@ mod http;
 mod liked_videos;
 pub use liked_videos::{SongIds, song_ids};
 mod page;
+mod playlist_text;
+pub use playlist_text::PlaylistChange;
 pub(crate) mod plays;
 mod podcasts;
 pub use podcasts::WebLists;
@@ -422,18 +424,7 @@ impl YtMusic {
     /// cannot parse the current card layout.
     pub async fn search(&self, q: &str, f: SearchFilter) -> Result<SearchResults, ApiError> {
         let raw = self.search_raw(q, f).await?;
-        let mut out = SearchResults::default();
-        match f {
-            SearchFilter::All => return convert::search_all(&raw),
-            SearchFilter::Songs => out.songs = convert::search_songs(&raw)?,
-            SearchFilter::Videos => out.songs = convert::search_videos(&raw)?,
-            SearchFilter::Albums => out.albums = convert::search_albums(&raw)?,
-            SearchFilter::Artists => out.artists = convert::search_artists(&raw)?,
-            SearchFilter::Podcasts => out.podcasts = convert::search_all(&raw)?.podcasts,
-            SearchFilter::Episodes => out.episodes = convert::search_all(&raw)?.episodes,
-            SearchFilter::Playlists => out.playlists = convert::search_playlists(&raw)?,
-        }
-        Ok(out)
+        convert::search_results(&raw, f)
     }
 
     /// Signed-out YouTube video search (`www.youtube.com`). Never sends account
@@ -1046,18 +1037,6 @@ impl YtMusic {
     pub async fn playlist_head(&self, id: &PlaylistId) -> Result<PlaylistSummary, ApiError> {
         let raw = self.send_once(&playlist_query(id)).await?;
         convert::playlist_head(&raw, id)
-    }
-
-    /// Renames one of the account's own playlists. One write.
-    pub async fn rename_playlist(&self, p: &PlaylistId, title: &str) -> Result<(), ApiError> {
-        let query = EditPlaylistQuery::new_title(
-            PlaylistID::from_raw(convert::bare_playlist_id(&p.0)),
-            title,
-        );
-        match self.write(query).await? {
-            ApiOutcome::Success => Ok(()),
-            ApiOutcome::Failure => Err(ApiError::Parse("the rename was refused".into())),
-        }
     }
 
     /// Deletes one of the account's own playlists. One write; it can't be undone.
