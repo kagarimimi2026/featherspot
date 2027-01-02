@@ -10,9 +10,6 @@ use rune::{Align, Display, DisplayTarget, OverlayPlacement, ScreenEdge, Tx, Wake
 pub(super) const ABOVE: f32 = 32.;
 const SAVE: WakeKey = WakeKey::new(u64::from_be_bytes(*b"lyric-xy"));
 
-#[cfg(test)]
-use super::super::drag::Drag;
-
 // The native move loop consumes button-up. Observe moves of the whole
 // panel and replace one settle deadline. The rectangle has the screen's own
 // points, and the window's scale has its zoom in it.
@@ -305,15 +302,34 @@ mod tests {
 
     #[test]
     fn only_a_drag_saves_the_last_bottom_centre_before_lock() {
-        let mut drag = Drag::default();
+        let mut s = State::new(
+            crate::transport::Transport::stalled(),
+            crate::state::bridge().1,
+        )
+        .started();
+        let shared = s.lyrics.strip.drag.clone();
+        let mut drag = shared.lock_or_recover();
         assert!(!drag.observe([580., 940., 760., 100.], 1.));
         drag.armed = true;
         assert!(!drag.observe([580., 908., 760., 132.], 1.));
         assert_eq!(drag.pending.take(), None);
         drag.armed = true;
         assert!(drag.observe([520., 800., 760., 132.], 1.));
-        assert!(drag.observe([-1100., 250., 760., 100.], 1.5));
+        drop(drag);
         let displays = displays();
+        #[cfg(any(windows, target_os = "linux"))]
+        let _scope = {
+            use rune_host::window::displays;
+            let scope = displays::DisplaysGuard::enter();
+            displays::remember(&displays);
+            scope
+        };
+        flush_place(&mut s);
+        #[cfg(any(windows, target_os = "linux"))]
+        assert_eq!(s.settings.desktop_lyrics.place.unwrap().bottom, 932);
+        let mut drag = shared.lock_or_recover();
+        assert!(drag.pending.is_none());
+        assert!(drag.observe([-1100., 250., 760., 100.], 1.5));
         let place = dragged(drag.pending.take().unwrap(), &displays)
             .unwrap()
             .place;

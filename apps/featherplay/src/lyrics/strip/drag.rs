@@ -19,14 +19,3 @@ impl Drag {
         true
     }
 }
-
-#[test]
-fn settling_mid_drag_keeps_the_final_drop() {
-    let mut drag = Drag::default();
-    drag.observe([0., 0., 400., 100.], 1.);
-    drag.armed = true;
-    assert!(drag.observe([10., 10., 400., 100.], 1.));
-    assert_eq!(drag.pending.take(), Some((210, 110)));
-    assert!(drag.observe([20., 20., 400., 100.], 1.));
-    assert_eq!(drag.pending.take(), Some((220, 120)));
-}

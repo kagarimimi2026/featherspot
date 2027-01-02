@@ -20,7 +20,7 @@ use crate::ui::parts::{Can, Glyph, Inks, Say};
 use crate::ui::small::{self, Clock, Kind, RISE, Tone, Toned, Turn};
 use crate::{State, art};
 
-#[cfg(any(test, not(feature = "probe")))]
+#[cfg(not(feature = "probe"))]
 mod drag;
 #[cfg(not(feature = "probe"))]
 mod live;
