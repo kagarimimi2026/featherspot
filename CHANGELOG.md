@@ -71,6 +71,7 @@ Notable changes to featherplay, newest first. The format follows
 - Singles without a byline say **Single** in an empty library and on **Home** while offline.
 - Personal mixes say **Mix** in **Shortcuts**.
 - A playlist without a song count shows its author in **Shortcuts**. The folded sidebar shows the author on hover.
+- Playing a saved playlist keeps its song count in **Shortcuts**.
 
 ## [0.14.2] - 2027-01-02
 

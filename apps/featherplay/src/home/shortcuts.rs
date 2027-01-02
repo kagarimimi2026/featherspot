@@ -651,8 +651,12 @@ pub(crate) fn played(s: &mut State, place: Place, label: String, track: &Track) 
     let picture = known.clone().find_map(|e| e.thumbnail.clone());
     if kind == Kind::Album {
         entry.single = known.any(|e| e.single);
-    } else if let Some(e) = known.find(|e| !e.by.is_empty()) {
-        entry.by.clone_from(&e.by);
+    } else if kind == Kind::Playlist {
+        let count = known.clone().find_map(|e| e.count);
+        if let Some(e) = known.find(|e| !e.credit().is_empty()) {
+            e.credit().clone_into(&mut entry.by);
+        }
+        entry.count = count;
     }
     entry.thumbnail = picture.or(entry.thumbnail);
     if kind == Kind::Artist && entry.thumbnail.is_none() {

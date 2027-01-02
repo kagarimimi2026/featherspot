@@ -61,6 +61,22 @@ fn offline_cards_without_a_byline_still_identify_singles() {
 }
 
 #[test]
+fn a_played_playlist_keeps_its_library_count_on_home() {
+    let mut s = crate::probe::start("still-home", true).unwrap();
+    s.settings.shortcut_suggestions = true;
+    let mut list = Entry::new(Kind::Playlist, "PLheard", "Heard");
+    list.count = Some(7);
+    library(&mut s.home, &[list.item()], LibraryList::Playlists);
+    visit(&mut s);
+    assert_eq!(details(&s, 1).1, "Playlist · 7 songs");
+    let tracks = s.transport.catalog.fixtures().unwrap().radio().unwrap();
+    queue_started(&mut s.home, Some(list.place()));
+    played(&mut s, list.place(), list.title, &tracks[0]);
+    visit(&mut s);
+    assert_eq!(details(&s, 1).1, "Playlist · 7 songs");
+}
+
+#[test]
 fn personal_mixes_are_named_on_home() {
     let mut s = crate::probe::start("still-home", true).unwrap();
     let mix = Entry::new(Kind::Playlist, "VLRDTMAK123", "Replay Mix");
