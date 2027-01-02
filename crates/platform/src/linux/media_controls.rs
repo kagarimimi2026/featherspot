@@ -46,6 +46,7 @@ type OnEvent = Mutex<Box<dyn Fn(MediaEvent) + Send>>;
 struct State {
     shown: Option<MediaState>,
     previous_disabled: bool,
+    next_disabled: bool,
     /// When `shown.position` was the position.
     at: Option<Instant>,
     /// Counts the tracks shown, for each one's `mpris:trackid`.
@@ -200,7 +201,9 @@ impl Player {
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
     fn next(&self) {
-        send(&self.events, MediaEvent::Next);
+        if self.can_go_next() {
+            send(&self.events, MediaEvent::Next);
+        }
     }
 
     fn previous(&self) {
@@ -308,7 +311,7 @@ impl Player {
 
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        true
+        !lock(&self.state).next_disabled
     }
 
     #[zbus(property)]
@@ -442,14 +445,21 @@ impl MediaControls {
         Ok(controls)
     }
 
-    pub fn set_previous_enabled(&mut self, enabled: bool) {
-        let disabled = !enabled;
+    pub fn set_navigation(&mut self, previous: bool, next: bool) {
         let mut state = lock(&self.state);
-        if state.previous_disabled != disabled {
-            state.previous_disabled = disabled;
-            drop(state);
-            self.properties(HashMap::from([("CanGoPrevious", Variant::from(enabled))]));
+        let mut changed = HashMap::new();
+        let previous_disabled = !previous;
+        let next_disabled = !next;
+        if state.previous_disabled != previous_disabled {
+            state.previous_disabled = previous_disabled;
+            changed.insert("CanGoPrevious", Variant::from(previous));
         }
+        if state.next_disabled != next_disabled {
+            state.next_disabled = next_disabled;
+            changed.insert("CanGoNext", Variant::from(next));
+        }
+        drop(state);
+        self.properties(changed);
     }
 
     /// Shows `np` over MPRIS: sends `PropertiesChanged` for what changed, and `Seeked` when

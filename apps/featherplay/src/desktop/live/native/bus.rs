@@ -49,7 +49,7 @@ impl Native {
                         icon.set_tooltip(&tray_tooltip(now.as_ref(), Duration::ZERO));
                     }
                     if let Some(media) = &mut media {
-                        media.set_previous_enabled(menu.can_previous());
+                        media.set_navigation(menu.can_previous(), menu.can_next());
                         if last != now {
                             media.update(media_state(now.as_ref()));
                             last = now;

@@ -165,11 +165,16 @@ fn live_mpris_shows_the_track_and_takes_commands() {
     assert!((42_000_000..45_000_000).contains(&position), "{position}");
 
     let track = OwnedObjectPath::try_from(metadata["mpris:trackid"].clone()).unwrap();
-    controls.set_previous_enabled(false);
+    controls.set_navigation(false, false);
+    assert!(!block_on(player.get_property::<bool>("CanGoNext")).unwrap());
+    block_on(player.call_method("Next", &())).unwrap();
     assert!(!block_on(player.get_property::<bool>("CanGoPrevious")).unwrap());
     block_on(player.call_method("Previous", &())).unwrap();
     assert!(rx.try_recv().is_err());
-    controls.set_previous_enabled(true);
+    controls.set_navigation(false, true);
+    assert!(!block_on(player.get_property::<bool>("CanGoPrevious")).unwrap());
+    assert!(block_on(player.get_property::<bool>("CanGoNext")).unwrap());
+    controls.set_navigation(true, true);
     assert!(block_on(player.get_property::<bool>("CanGoPrevious")).unwrap());
     block_on(player.call_method("Previous", &())).unwrap();
     block_on(player.call_method("PlayPause", &())).unwrap();
