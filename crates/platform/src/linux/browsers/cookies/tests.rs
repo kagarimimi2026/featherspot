@@ -2,6 +2,7 @@ use super::*;
 use aes::cipher::BlockModeEncrypt;
 use hmac::{Hmac, KeyInit, Mac};
 use proptest::prelude::*;
+use rusqlite::Connection;
 use std::path::PathBuf;
 
 /// What Chromium stores for `value` of a cookie for `host`, with the store's fixed key.

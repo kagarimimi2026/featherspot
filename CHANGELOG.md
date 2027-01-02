@@ -97,6 +97,7 @@ Notable changes to featherplay, newest first. The format follows
 - When sign-in fails, the log says which step failed without including private sign-in details.
 - In **Listen together**, featherplay asks again for missing song details as soon as you sign in.
 - An HTTPS proxy set to port 80 keeps that port.
+- On macOS, one unreadable Firefox cookie no longer stops sign-in.
 
 ## [0.14.2] - 2027-01-02
 

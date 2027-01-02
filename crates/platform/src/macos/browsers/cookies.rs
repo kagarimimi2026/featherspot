@@ -3,8 +3,7 @@
 //! session yet. Only a sign-in's own profile is ever opened, never a profile of the user's.
 //! Cookie values are never logged, printed or written here.
 //!
-//! - **Firefox**: `cookies.sqlite`, table `moz_cookies`, unencrypted, read as on Linux
-//!   (`linux::browsers::cookies`).
+//! - **Firefox**: `cookies.sqlite`, table `moz_cookies`, unencrypted, read as on Linux.
 //! - **Chromium**: its values are encrypted under a key in the login keychain that only the
 //!   browser may read without the user's password, so they're never decrypted here: the app
 //!   has the browser hand them over itself (`super::launch`). Only the names and hosts of its
@@ -18,15 +17,8 @@ use rusqlite::{Connection, OpenFlags};
 
 use super::Kind;
 
-/// Why a profile's cookies couldn't be read.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Unreadable {
-    /// A Chromium profile, whose values only the browser can decrypt: read it through the
-    /// browser (`super::launch`) instead.
-    Keyring,
-    /// The database couldn't be read: what went wrong, never a value.
-    Store(String),
-}
+pub use crate::unix::cookies::Unreadable;
+use crate::unix::cookies::firefox;
 
 /// The cookies the browser of `kind` kept in `profile`: Firefox's, from disk. None when it
 /// kept no database (it was closed before a page set one).
@@ -89,49 +81,6 @@ fn tempdir_beside(profile: &Path) -> std::io::Result<std::path::PathBuf> {
     Ok(dir)
 }
 
-fn store(what: &str) -> impl FnOnce(rusqlite::Error) -> Unreadable + '_ {
-    // rusqlite's message names the column or the SQL, never a value.
-    move |e| Unreadable::Store(format!("{what}: {e}"))
-}
-
-/// Opens an existing database for writing (`-wal` files get taken in), creating nothing.
-fn open(db: &Path) -> Result<Connection, Unreadable> {
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Connection::open_with_flags(db, flags).map_err(store("opening the cookie store"))
-}
-
-fn firefox(profile: &Path) -> Result<Vec<Cookie>, Unreadable> {
-    let db = profile.join("cookies.sqlite");
-    if !db.is_file() {
-        return Ok(Vec::new());
-    }
-    let db = open(&db)?;
-    let schema: i64 = db
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(store("the store's version"))?;
-    let per_second = if schema >= 16 { 1000.0 } else { 1.0 };
-    let mut rows = db
-        .prepare(
-            "SELECT name, value, host, path, expiry, isSecure, originAttributes FROM moz_cookies",
-        )
-        .map_err(store("the moz_cookies table"))?;
-    let rows = rows
-        .query_map([], |r| {
-            let text = |i| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
-            Ok(Cookie {
-                name: text(0)?,
-                value: text(1)?,
-                domain: text(2)?,
-                path: text(3)?,
-                expires: Some(r.get::<_, i64>(4)? as f64 / per_second),
-                secure: r.get(5)?,
-                partitioned: text(6)?.contains("partitionKey="),
-            })
-        })
-        .map_err(store("the moz_cookies table"))?;
-    rows.collect::<Result<_, _>>().map_err(store("a cookie"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +118,25 @@ mod tests {
         ));
         assert!(!peek.exists(), "the copy is deleted");
         std::fs::remove_dir_all(&profile).unwrap();
+    }
+
+    #[test]
+    fn one_bad_firefox_row_does_not_hide_the_rest() {
+        let profile = std::env::temp_dir().join(format!("firefox-rows-{}", std::process::id()));
+        std::fs::create_dir(&profile).unwrap();
+        let db = Connection::open(profile.join("cookies.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE moz_cookies(name, value, host, path, expiry, isSecure, originAttributes);
+             INSERT INTO moz_cookies VALUES ('bad', x'ff', 'example.org', '/', 1, 0, '');
+             INSERT INTO moz_cookies VALUES ('ok', 'test', 'example.org', '/', 2, 1, '');",
+        )
+        .unwrap();
+        drop(db);
+        let rows = read(&profile, Kind::Firefox);
+        std::fs::remove_dir_all(&profile).unwrap();
+        let rows = rows.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "ok");
     }
 
     #[test]

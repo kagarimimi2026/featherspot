@@ -1,5 +1,6 @@
 //! Shared Linux and macOS implementations, including Windows-only feature stubs.
 
+pub(crate) mod cookies;
 pub mod display;
 pub mod files;
 pub mod heap;
