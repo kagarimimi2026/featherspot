@@ -375,6 +375,41 @@ fn a_conversation_changed_here_is_counted_again() {
     assert_eq!(replies(&page, &page.rows[0], true), "1");
 }
 
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn posting_after_the_reply_limit_keeps_the_service_counts() {
+    let mut s = crate::probe::start("still-comments", true).unwrap();
+    let t = s.queue.comments.thread.as_mut().unwrap();
+    let page = t.page.as_mut().unwrap();
+    page.more = None;
+    page.count = "502 Comments".into();
+    let row = |i: usize| Comment {
+        id: i.to_string(),
+        parent: (i >= 498).then(|| "one".into()),
+        ..Default::default()
+    };
+    page.rows.truncate(1);
+    page.rows[0].replies = "4".into();
+    page.rows.extend((1..499).map(row));
+    let rest = Page {
+        actor: page.actor.clone(),
+        rows: (499..502).map(row).collect(),
+        ..Default::default()
+    };
+    let read = Read::Replies("one".into());
+    t.accept(&read, t.cursor(&read).unwrap(), rest).unwrap();
+    assert!(t.cursor(&read).is_none());
+    assert!(t.insert_created(row(0)));
+    let page = t.page.as_ref().unwrap();
+    assert_eq!(
+        (
+            total(t, page, "en"),
+            replies(page, t.row("one").unwrap(), true)
+        ),
+        ("502 comments".to_owned(), "4".to_owned())
+    );
+}
+
 #[test]
 fn only_known_service_captions_change_in_portuguese() {
     assert_eq!(caption("8,708 Comments", "en"), "8,708 comments");
@@ -558,7 +593,7 @@ fn branches(page: &Page, t: &Thread, parent: Option<&str>, out: &mut Vec<Slot>, 
         out.push(Slot::Row(i, id));
         if t.expanded.contains(&r.id) {
             branches(page, t, Some(&r.id), out, depth + 1);
-            if r.more.is_some() {
+            if t.more_replies(r).is_some() {
                 out.push(Slot::More(i, id))
             }
         }
@@ -870,7 +905,7 @@ fn comment(s: &State, t: &Thread, page: &Page, n: usize, row_id: u64, generation
             );
         }
         let mut actions = super::compose::actions(s, t, page, n, generation);
-        if r.more.is_some()
+        if t.more_replies(r).is_some()
             || page
                 .rows
                 .iter()

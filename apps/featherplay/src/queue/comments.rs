@@ -75,6 +75,8 @@ struct Thread {
     previous: VecDeque<Option<Cursor>>,
     start: Option<Cursor>,
     expanded: HashSet<String>,
+    // A reply page that did not fit still counts as unread.
+    limited: HashSet<String>,
     /// The order and row count being revealed as one list.
     reveal: std::cell::Cell<Option<(bool, usize)>>,
     // Posted changes have no Tx until the next poll.
@@ -101,6 +103,7 @@ impl Thread {
             previous: VecDeque::new(),
             start: None,
             expanded: HashSet::new(),
+            limited: HashSet::new(),
             reveal: Default::default(),
             anchor: None,
             posted: HashSet::new(),
@@ -116,6 +119,12 @@ impl Thread {
         self.page.as_ref()?.rows.iter().find(|r| r.id == id)
     }
 
+    fn more_replies<'a>(&self, row: &'a Comment) -> Option<&'a Cursor> {
+        row.more
+            .as_ref()
+            .filter(|_| !self.limited.contains(&row.id))
+    }
+
     fn cursor(&self, read: &Read) -> Option<Option<Cursor>> {
         Some(match read {
             Read::First => None,
@@ -129,7 +138,7 @@ impl Thread {
             Read::Earlier => self.previous.back()?.clone(),
             Read::Sort(newest) => Some(self.page.as_ref()?.sorts[usize::from(*newest)].clone()?),
             Read::Next => Some(self.page.as_ref()?.more.clone()?),
-            Read::Replies(id) => Some(self.row(id)?.more.clone()?),
+            Read::Replies(id) => Some(self.more_replies(self.row(id)?)?.clone()),
         })
     }
 
@@ -170,6 +179,7 @@ impl Thread {
             let last = page.rows.remove(i);
             self.long.remove(&last.id);
             self.expanded.remove(&last.id);
+            self.limited.remove(&last.id);
             if !self.posted.remove(&last.id)
                 && let Some((cursor, parent)) = last.forms.location()
                 && parent == last.parent
@@ -177,6 +187,7 @@ impl Thread {
                 self.used.retain(|c| c != &cursor);
                 if let Some(id) = parent {
                     if let Some(r) = page.rows.iter_mut().find(|r| r.id == id) {
+                        self.limited.remove(&id);
                         r.more = Some(cursor);
                     }
                 } else {
@@ -286,8 +297,7 @@ impl Thread {
                     .find(|r| &r.id == id)
                     .ok_or(Failure::Invalid)?;
                 if full {
-                    // End this branch at the window limit. The discussion is still usable.
-                    parent.more = None;
+                    self.limited.insert(id.clone());
                     return Ok(Rows::Extended);
                 }
                 parent.more = page.more.take();
@@ -390,6 +400,7 @@ impl Thread {
             self.posted.clear();
         }
         self.open = None;
+        self.limited.clear();
         self.page = Some(page);
         Ok(Rows::Replaced)
     }

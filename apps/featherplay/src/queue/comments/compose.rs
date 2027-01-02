@@ -594,6 +594,7 @@ fn finish(s: &mut State, valid: &Arc<AtomicBool>, result: Outcome, created: Opti
                 t.removed.push_back(id.clone());
                 t.posted.retain(|id| !deleted.contains(id));
                 t.expanded.retain(|id| !deleted.contains(id));
+                t.limited.retain(|id| !deleted.contains(id));
                 t.long.retain(|id| !deleted.contains(id));
                 d.generation = d.generation.wrapping_add(1);
             }
