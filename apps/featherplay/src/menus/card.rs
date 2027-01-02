@@ -577,7 +577,7 @@ pub(crate) fn many(s: &mut State, source: Arc<Source>, items: Vec<HomeItem>, wha
 
 fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: &Pick) {
     let next = matches!(pick, Pick::Next);
-    let radio = matches!(pick, Pick::Radio);
+    let radio = matches!(pick, Pick::Radio).then(|| s.transport.catalog.request_play());
     let origin = source.clone();
     let login = s.source();
     let queue = s.transport.catalog.play_id();
@@ -595,18 +595,27 @@ fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: &Pick) {
         if !Arc::ptr_eq(&s.source(), &login)
             || s.following()
             || s.transport.catalog.play_id() != queue
+            || radio.is_some_and(|request| !s.transport.catalog.still_wanted(request))
             || account::pending(s)
         {
             return;
         }
-        match result {
-            Ok(tracks) if tracks.is_empty() => {
+        match (result, radio) {
+            (Ok(tracks), _) if tracks.is_empty() => {
                 s.tell(Message::of(title.clone(), tr!("No songs yet")).glyph(Glyph::Note));
             }
-            Ok(tracks) if radio => {
-                artist_radio(s, tracks.into_iter().find(crate::state::radio_seed), origin);
+            (Ok(tracks), Some(request)) => {
+                if let Some(seed) = tracks.into_iter().find(crate::state::radio_seed) {
+                    s.send(super::Action::Radio {
+                        seed: seed.id,
+                        origin,
+                        request,
+                    });
+                } else {
+                    s.notice(s.tr("Couldn't load the artist."));
+                }
             }
-            Ok(tracks) => {
+            (Ok(tracks), None) => {
                 let edit = if next {
                     QueueAction::PlayNextAll(tracks)
                 } else {
@@ -614,7 +623,7 @@ fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: &Pick) {
                 };
                 messages::queue(s, edit, Some(&title), &[], origin);
             }
-            Err(e) => super::failure(s, failure, &e),
+            (Err(e), _) => super::failure(s, failure, &e),
         }
     };
     match item {
@@ -658,6 +667,29 @@ fn queue(s: &State, item: &HomeItem, source: Arc<Source>, pick: &Pick) {
         }
         HomeItem::Track(_) => {}
     }
+}
+
+#[cfg(all(test, feature = "probe"))]
+#[test]
+fn an_older_artist_reply_cannot_start_radio_over_a_newer_pick() {
+    use featherplay_controller::controller::Action;
+    let mut s = crate::probe::start("library", true).unwrap();
+    let f = s.transport.catalog.fixtures().unwrap();
+    let mut artists = f.library_artists().unwrap().into_iter();
+    let mut ask = |s: &mut State| {
+        let item = HomeItem::Artist(artists.next().unwrap());
+        s.hold_reply(|s| queue(s, &item, s.source(), &Pick::Radio))
+    };
+    let mut sent = s.transport.capture_actions();
+    let first = ask(&mut s);
+    let second = ask(&mut s);
+    second(&mut s);
+    let Action::Radio { request, .. } = sent.try_recv().unwrap() else {
+        panic!("missing radio");
+    };
+    first(&mut s);
+    assert!(s.transport.catalog.still_wanted(request));
+    assert!(sent.try_recv().is_err());
 }
 
 /// One playlist goes in whole, as from its menu. Several give so many songs, and
