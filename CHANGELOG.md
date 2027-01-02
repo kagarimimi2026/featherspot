@@ -84,6 +84,7 @@ Notable changes to featherplay, newest first. The format follows
 - A refused **Liked videos** request no longer says your session has ended.
 - Retrying missing songs after creating a playlist shows progress again. You can stop the search and continue later.
 - A preview refused by the player or the service no longer looks like it’s playing.
+- The **songs found** message appears when you’re looking at another playlist, **Now playing** or **Lyrics**.
 
 ## [0.14.2] - 2027-01-02
 
