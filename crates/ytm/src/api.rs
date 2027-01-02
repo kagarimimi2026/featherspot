@@ -688,34 +688,17 @@ impl YtMusic {
         id: &PlaylistId,
         card: Option<&PlaylistSummary>,
     ) -> Result<(Playlist, Option<PlaylistRest>), ApiError> {
-        if id.0.starts_with("MPSPPL") && self.signed_in() {
-            let read = |key: PlaylistId| async move { self.raw(&playlist_query(&key)).await };
-            return podcasts::open(id, card, self.web_lists(), read).await;
-        }
         if convert::bare_playlist_id(&id.0) == convert::LIKED_VIDEOS {
             return self.liked_videos(None).await;
         }
-        let signed_in = convert::account_playlist(&id.0);
-        if signed_in {
+        if convert::account_playlist(&id.0) {
             self.account()?;
+            let raw = self.account_read(&Post::of(&playlist_query(id))).await?;
+            return convert::first_page(&raw, id, true);
         }
-        let raw = if signed_in {
-            self.account_read(&Post::of(&playlist_query(id))).await?
-        } else {
-            self.raw(&playlist_query(id)).await?
-        };
-        match convert::first_page(&raw, id, signed_in) {
-            // A podcast's list (a pasted `playlist?list=PL…`) has no header there: its show
-            // page has, one more request.
-            Err(e) => match convert::podcast_show(&raw, &id.0) {
-                Some(show) => {
-                    let show = PlaylistId(show);
-                    convert::first_page(&self.raw(&playlist_query(&show)).await?, &show, false)
-                }
-                None => Err(e),
-            },
-            ok => ok,
-        }
+        let read = |key: PlaylistId| async move { self.raw(&playlist_query(&key)).await };
+        let saved = self.signed_in().then(|| self.web_lists());
+        podcasts::open(id, card, saved, read).await
     }
 
     /// One explicitly requested page. The caller keeps its cursor for Retry.

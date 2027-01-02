@@ -78,6 +78,7 @@ Notable changes to featherplay, newest first. The format follows
 - In **All**, songs and videos keep the right artist when the account language changes.
 - An explicit single no longer jumps ahead of an album with the same title and artist.
 - Live broadcasts appear under **Videos** in **All**.
+- Pasting a playlist link to a show saved only on YouTube works before you open **Library**.
 
 ## [0.14.2] - 2027-01-02
 
