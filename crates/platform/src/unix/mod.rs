@@ -1,5 +1,6 @@
 //! Shared Linux and macOS implementations, including Windows-only feature stubs.
 
+#[cfg(not(target_os = "android"))]
 pub(crate) mod cookies;
 pub mod display;
 pub mod files;
